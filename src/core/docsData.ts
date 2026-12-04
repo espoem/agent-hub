@@ -141,7 +141,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     RUN->>DB: Načíst sdílenou paměť (FTS5 + hybrid) a handoff kapsli
     RUN->>SB: Vytvořit izolovaný worktree + obalit příkaz (srt / msb / container)
     SB-->>RUN: Výstup agenta + unified diff (při 429 -> breaker OPEN + fallback další agent)
-    opt Izolovaný zápis (role coder / isolate=true)
+    opt Izolovaný zápis (role implementer / isolate=true)
       RUN->>GATE: Spustit test & lint nad worktree + detekce worktree konfliktů
       GATE-->>RUN: VerificationGateReport (pass/fail)
       RUN->>DB: Uložit úkol ve stavu INPUT_REQUIRED (čeká na review)
@@ -154,7 +154,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     keyTakeaways: [
       'Při dosažení 85 % klouzavého okna kvóty se automaticky vytvoří kompaktní handoff kapsle ještě před tvrdým rate-limitem.',
       'Selhání primárního agenta (exit code / 429 / timeout) otevře circuit breaker a plynule přepne na dalšího zdravého agenta v EWMA pořadí.',
-      'Všechny zápisové změny v roli coder projdou Test & Lint bránou a čekají na explicitní schválení celého diffu nebo vybraných hunků.',
+      'Všechny zápisové změny v roli implementer projdou Test & Lint bránou a čekají na explicitní schválení celého diffu nebo vybraných hunků.',
     ],
   },
   {
@@ -361,7 +361,7 @@ export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> =
   {
     title: 'Defense-in-Depth pro zápisy kódu',
     detail:
-      'Každý zápis role coder kombinuje izolovaný git worktree, konfigurovatelný sandbox (srt / Microsandbox / container / OS), Test & Lint Gate, detekci konfliktů a povinné schválení člověkem.',
+      'Každý zápis role implementer kombinuje izolovaný git worktree, konfigurovatelný sandbox (srt / Microsandbox / container / OS), Test & Lint Gate, detekci konfliktů a povinné schválení člověkem.',
   },
   {
     title: 'Standardní otevřené protokoly',
@@ -487,7 +487,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
     severity: 'P1',
     title: 'Selhání Sandbox backendu (srt / microsandbox / docker / bwrap nedostupný)',
     symptoms: [
-      'Spuštění role coder selže s chybou nedostupné binárky nebo síťového blokování uvnitř sandboxu.',
+      'Spuštění role implementer selže s chybou nedostupné binárky nebo síťového blokování uvnitř sandboxu.',
       'Sonda sandboxů hlásí vybraný backend jako nedostupný.',
     ],
     diagnostics: [
@@ -609,7 +609,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
       {
         heading: '3. První úkol a test fallbacku',
         detail:
-          'V záložce „Přehled a spuštění“ zvol roli (např. `scout` pro rychlý průzkum nebo `coder` pro izolovaný diff), zadej prompt a klikni na Spustit úkol. Pro bezpečný nácvik fallbacku zaškrtni simulaci limitu primárního agenta.',
+          'V záložce „Přehled a spuštění“ zvol roli (např. `scout` pro rychlý průzkum nebo `implementer` pro izolovaný diff), zadej prompt a klikni na Spustit úkol. Pro bezpečný nácvik fallbacku zaškrtni simulaci limitu primárního agenta.',
       },
     ],
     tips: [
@@ -632,7 +632,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
       {
         heading: '2. Google Antigravity & interaktivní MCP App',
         detail:
-          'Agent Hub registruje MCP App (`ui://agent-hub/diff-review`) přes `@modelcontextprotocol/ext-apps`. V Google Antigravity, Claude Code nebo MCP klientech se tak po dokončení role `coder` vykreslí interaktivní diff & approval widget přímo v chatu.',
+          'Agent Hub registruje MCP App (`ui://agent-hub/diff-review`) přes `@modelcontextprotocol/ext-apps`. V Google Antigravity, Claude Code nebo MCP klientech se tak po dokončení role `implementer` vykreslí interaktivní diff & approval widget přímo v chatu.',
       },
       {
         heading: '3. Jednotné instrukce projektu (AGENTS.md / CLAUDE.md)',
@@ -680,7 +680,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
       {
         heading: '1. Spuštění v izolovaném worktree',
         detail:
-          'Role `coder` vždy pracuje ve vlastní dočasné git worktree větvi mimo tvůj hlavní pracovní strom. Souběžné úkoly se navzájem nepřepisují a hub automaticky hlídá překryv upravovaných souborů.',
+          'Role `implementer` vždy pracuje ve vlastní dočasné git worktree větvi mimo tvůj hlavní pracovní strom. Souběžné úkoly se navzájem nepřepisují a hub automaticky hlídá překryv upravovaných souborů.',
       },
       {
         heading: '2. Automatická brána Test & Lint Gate',

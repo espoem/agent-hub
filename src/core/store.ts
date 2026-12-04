@@ -92,15 +92,33 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`Neplatná konfigurace agentů v "${configPath}": očekáván JSON objekt.`);
   }
-  const parsed = raw as Partial<HubConfig>;
-  const roleProfiles =
-    parsed.roleProfiles && typeof parsed.roleProfiles === 'object' && !Array.isArray(parsed.roleProfiles)
-      ? parsed.roleProfiles
-      : {};
-  const backends =
-    parsed.backends && typeof parsed.backends === 'object' && !Array.isArray(parsed.backends)
-      ? parsed.backends
-      : {};
+  const rawObj = raw as Record<string, unknown>;
+  if ('roles' in rawObj || 'agents' in rawObj) {
+    throw new Error(
+      `Neplatná konfigurace agentů v "${configPath}": legacy klíče "roles"/"agents" již nejsou podporovány, použijte "roleProfiles" a "backends".`,
+    );
+  }
+  if (
+    !rawObj.roleProfiles ||
+    typeof rawObj.roleProfiles !== 'object' ||
+    Array.isArray(rawObj.roleProfiles)
+  ) {
+    throw new Error(
+      `Neplatná konfigurace agentů v "${configPath}": chybí nebo je neplatný objekt "roleProfiles".`,
+    );
+  }
+  if (
+    !rawObj.backends ||
+    typeof rawObj.backends !== 'object' ||
+    Array.isArray(rawObj.backends)
+  ) {
+    throw new Error(
+      `Neplatná konfigurace agentů v "${configPath}": chybí nebo je neplatný objekt "backends".`,
+    );
+  }
+  const parsed = rawObj as Partial<HubConfig>;
+  const roleProfiles = parsed.roleProfiles as HubConfig['roleProfiles'];
+  const backends = parsed.backends as HubConfig['backends'];
   return {
     defaults: {
       timeoutMs: 180_000,
@@ -555,11 +573,102 @@ export class HubStore {
       }
     }
 
+    this.#migrateLegacyNames(db);
     this.#db = db;
     this.seedDefaultBudgetsIfEmpty();
     this.seedDefaultPoliciesIfEmpty();
     this.seedDefaultScheduledJobsIfEmpty();
     return db;
+  }
+
+  /** Idempotent transactional startup migration for legacy role/harness identifiers. */
+  #migrateLegacyNames(db: DatabaseSync): void {
+    const roleMap: Record<string, string> = {
+      coder: 'implementer',
+      council: 'reviewer',
+    };
+    const harnessMap: Record<string, string> = {
+      'pi-agent': 'pi',
+      'github-copilot': 'copilot',
+    };
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const policyRows = db
+        .prepare('SELECT id, rule_json FROM routing_policies')
+        .all() as Array<{ id: string; rule_json: string }>;
+      const updPolicy = db.prepare('UPDATE routing_policies SET rule_json = ? WHERE id = ?');
+      for (const row of policyRows) {
+        const parsed = safeJsonParse<Record<string, unknown> | null>(row.rule_json, null);
+        if (!parsed || typeof parsed.targetRole !== 'string') continue;
+        const mapped = roleMap[parsed.targetRole];
+        if (mapped) {
+          parsed.targetRole = mapped;
+          updPolicy.run(JSON.stringify(parsed), row.id);
+        }
+      }
+
+      const updJob = db.prepare('UPDATE scheduled_jobs SET role = ? WHERE role = ?');
+      for (const [legacy, canonical] of Object.entries(roleMap)) {
+        updJob.run(canonical, legacy);
+      }
+
+      const updBudget = db.prepare(
+        'UPDATE finops_budgets SET harness = ? WHERE harness = ? AND NOT EXISTS (SELECT 1 FROM finops_budgets WHERE harness = ?)',
+      );
+      for (const [legacy, canonical] of Object.entries(harnessMap)) {
+        updBudget.run(canonical, legacy, canonical);
+      }
+
+      const updBreaker = db.prepare(
+        'UPDATE breakers SET key = ? WHERE key = ? AND NOT EXISTS (SELECT 1 FROM breakers WHERE key = ?)',
+      );
+      for (const [legacy, canonical] of Object.entries(harnessMap)) {
+        updBreaker.run(canonical, legacy, canonical);
+      }
+
+      const updSession = db.prepare(
+        'UPDATE sessions SET agent_id = ? WHERE agent_id = ? AND NOT EXISTS (SELECT 1 FROM sessions s2 WHERE s2.context_id = sessions.context_id AND s2.agent_id = ?)',
+      );
+      for (const [legacy, canonical] of Object.entries(harnessMap)) {
+        updSession.run(canonical, legacy, canonical);
+      }
+
+      const updTaskHarness = db.prepare('UPDATE tasks SET source_harness = ? WHERE source_harness = ?');
+      for (const [legacy, canonical] of Object.entries(harnessMap)) {
+        updTaskHarness.run(canonical, legacy);
+      }
+
+      const updTaskRole = db.prepare('UPDATE tasks SET role = ? WHERE role = ?');
+      for (const [legacy, canonical] of Object.entries(roleMap)) {
+        updTaskRole.run(canonical, legacy);
+      }
+
+      const peerRows = db
+        .prepare('SELECT id, roles_json FROM federation_peers')
+        .all() as Array<{ id: string; roles_json: string }>;
+      const updPeer = db.prepare('UPDATE federation_peers SET roles_json = ? WHERE id = ?');
+      for (const row of peerRows) {
+        const roles = safeJsonParse<unknown>(row.roles_json, null);
+        if (!Array.isArray(roles)) continue;
+        let changed = false;
+        const mappedRoles = roles.map((r) => {
+          if (typeof r === 'string' && roleMap[r]) {
+            changed = true;
+            return roleMap[r];
+          }
+          return r;
+        });
+        if (changed) {
+          updPeer.run(JSON.stringify([...new Set(mappedRoles)]), row.id);
+        }
+      }
+
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   close(): void {

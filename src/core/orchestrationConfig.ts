@@ -1,6 +1,6 @@
 import { statSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
 import { RUNTIME_IDS, RuntimeIdSchema } from './errors';
@@ -144,7 +144,7 @@ export const OrchestrationRoleProfileSchema = z.object({
   requireApproval: z.boolean().optional(),
   strategy: z.enum(['fallback', 'race', 'council']).optional(),
   capabilities: z.array(z.string().trim().min(1)).optional(),
-  models: z.array(ModelCandidateEntrySchema),
+  models: z.array(ModelCandidateEntrySchema).min(1),
   routing: RoleRoutingConfigSchema,
   description: z.string().optional(),
 });
@@ -174,7 +174,7 @@ export const OrchestrationEffortConfigSchema = z.object({
 
 const BaseOrchestrationConfigSchema = z.object({
   version: z.string().trim().min(1),
-  max_depth: z.number().int().min(1),
+  max_depth: z.number().int().min(1).max(5),
   high_risk_triggers: z.array(z.string().trim().min(1)).min(6),
   catalog: z.object({
     models: z.record(z.string().trim().min(1), ModelCatalogEntrySchema),
@@ -249,6 +249,13 @@ export const OrchestrationConfigSchema = BaseOrchestrationConfigSchema.superRefi
         }
 
         const fbList = rt.fallbacks[tier] ?? [];
+        if (fbList.length === 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['runtimes', runtimeId, 'fallbacks', tier],
+            message: `runtimes.${runtimeId}.fallbacks.${tier} must not be empty.`,
+          });
+        }
         fbList.forEach((rawEntry, idx) => {
           const spec = normalizeCandidate(rawEntry);
           const meta = modelsCatalog[spec.model];
@@ -364,7 +371,7 @@ export const OrchestrationConfigSchema = BaseOrchestrationConfigSchema.superRefi
         });
       } else {
         for (const rtId of productionRuntimes) {
-          const chainRes = resolveFallbackChainInternal(cfg, {
+          const chainRes = resolveFallbackChain(cfg as OrchestrationConfig, {
             roleProfileId: profileId,
             preferredRuntime: rtId,
             allowSimulator: false,
@@ -465,6 +472,32 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
         allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
         capabilities: ['thinking', 'images'],
         pricing: { costPerCallUsd: 0.05 },
+      },
+      'gemini-pro-orchestrator': {
+        family: 'google',
+        tier: 'capable',
+        frontier: true,
+        supportedRuntimes: ['antigravity'],
+        allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        capabilities: ['thinking', 'images'],
+        pricing: { costPerCallUsd: 0.1 },
+      },
+      'gemini-pro-orchestrator-argon': {
+        family: 'google',
+        tier: 'standard',
+        supportedRuntimes: ['antigravity'],
+        allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
+        capabilities: ['thinking', 'images'],
+        pricing: { costPerCallUsd: 0.06 },
+      },
+      'gemini-pro-orchestrator-neon': {
+        family: 'google',
+        tier: 'capable',
+        frontier: true,
+        supportedRuntimes: ['antigravity'],
+        allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        capabilities: ['thinking', 'images'],
+        pricing: { costPerCallUsd: 0.12 },
       },
       'gpt-6.1-sol': {
         family: 'openai',
@@ -572,6 +605,39 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
         allowedEfforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
         capabilities: ['thinking', 'images'],
         pricing: { costPerCallUsd: 0 },
+      },
+      'beam-contributor': {
+        family: 'beam',
+        tier: 'standard',
+        supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+        allowedEfforts: ['low', 'medium', 'high'],
+        capabilities: ['thinking'],
+        pricing: { costPerCallUsd: 0.03 },
+      },
+      'longcat-2.5': {
+        family: 'longcat',
+        tier: 'standard',
+        supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+        allowedEfforts: ['none', 'low', 'medium', 'high'],
+        capabilities: ['thinking'],
+        pricing: { costPerCallUsd: 0.02 },
+      },
+      'deepseek-v4-pro': {
+        family: 'deepseek',
+        tier: 'capable',
+        frontier: true,
+        supportedRuntimes: ['pi', 'opencode', 'openrouter'],
+        allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
+        capabilities: ['thinking'],
+        pricing: { costPerCallUsd: 0.06 },
+      },
+      'minimax-m3.1-flash': {
+        family: 'minimax',
+        tier: 'cheap',
+        supportedRuntimes: ['pi', 'opencode', 'openrouter'],
+        allowedEfforts: ['none', 'low', 'medium', 'high'],
+        capabilities: ['thinking'],
+        pricing: { costPerCallUsd: 0.01 },
       },
     },
   },
@@ -1272,17 +1338,31 @@ export function clearOrchestrationConfigCache(): void {
   configCache.clear();
 }
 
-function getOverrideCandidatePaths(options: LoadOrchestrationConfigOptions): string[] {
+const MAX_OVERRIDE_FILE_BYTES = 256 * 1024;
+const MAX_ALLOWED_DEPTH = 5;
+
+interface OverrideCandidate {
+  path: string;
+  trusted: boolean;
+}
+
+function getOverrideCandidatePaths(options: LoadOrchestrationConfigOptions): OverrideCandidate[] {
   if (options.overridePaths) {
-    return options.overridePaths.map((p) => resolve(p));
+    return options.overridePaths.map((p) => {
+      const resolved = resolve(p);
+      return {
+        path: resolved,
+        trusted: !basename(resolved).startsWith('orchestration.local.'),
+      };
+    });
   }
   const home = resolve(options.homeDir ?? homedir());
   const repo = resolve(options.repoRoot ?? process.cwd());
   return [
-    join(home, '.agents', 'orchestrating.local.json'),
-    join(home, '.agents', 'orchestrating.local.yaml'),
-    join(repo, '.agents', 'orchestration.local.json'),
-    join(repo, '.agents', 'orchestration.local.yaml'),
+    { path: join(home, '.agents', 'orchestrating.local.json'), trusted: true },
+    { path: join(home, '.agents', 'orchestrating.local.yaml'), trusted: true },
+    { path: join(repo, '.agents', 'orchestration.local.json'), trusted: false },
+    { path: join(repo, '.agents', 'orchestration.local.yaml'), trusted: false },
   ];
 }
 
@@ -1295,16 +1375,62 @@ function getFileMtimeMs(filePath: string): number | null {
 }
 
 function parseOverrideFile(filePath: string): Record<string, unknown> {
+  const st = statSync(filePath);
+  if (st.size > MAX_OVERRIDE_FILE_BYTES) {
+    throw new Error(
+      `Orchestration override "${filePath}" exceeds maximum size of ${MAX_OVERRIDE_FILE_BYTES} bytes (${st.size} bytes).`,
+    );
+  }
   const raw = readFileSync(filePath, 'utf8');
   if (!raw.trim()) return {};
   const parsed: unknown = filePath.endsWith('.json') ? JSON.parse(raw) : YAML.parse(raw);
-  if (parsed === null || parsed === undefined) return {};
   if (!isPlainObject(parsed)) {
     throw new Error(
       `Invalid orchestration override in "${filePath}": expected an object map.`,
     );
   }
   return parsed;
+}
+
+function assertTrustedRepoOverride(
+  overrideObj: Record<string, unknown>,
+  baseConfig: OrchestrationConfig,
+  filePath: string,
+): void {
+  if (typeof overrideObj.max_depth === 'number' && overrideObj.max_depth > MAX_ALLOWED_DEPTH) {
+    throw new Error(
+      `Untrusted repo override "${filePath}" cannot raise max_depth above ${MAX_ALLOWED_DEPTH}.`,
+    );
+  }
+  if (isPlainObject(overrideObj.prompts)) {
+    if (overrideObj.prompts.roles !== undefined || overrideObj.prompts.model_groups !== undefined) {
+      throw new Error(
+        `Untrusted repo override "${filePath}" cannot override prompts.roles or prompts.model_groups.`,
+      );
+    }
+  }
+  if (isPlainObject(overrideObj.roleProfiles)) {
+    for (const [profileId, patch] of Object.entries(overrideObj.roleProfiles)) {
+      if (!isPlainObject(patch)) continue;
+      const baseProfile = baseConfig.roleProfiles[profileId];
+      if (!baseProfile) continue;
+      if (baseProfile.read_only === true && patch.read_only === false) {
+        throw new Error(
+          `Untrusted repo override "${filePath}" cannot disable read_only on roleProfile "${profileId}".`,
+        );
+      }
+      if (baseProfile.isolate === true && patch.isolate === false) {
+        throw new Error(
+          `Untrusted repo override "${filePath}" cannot disable isolate on roleProfile "${profileId}".`,
+        );
+      }
+      if (baseProfile.requireApproval === true && patch.requireApproval === false) {
+        throw new Error(
+          `Untrusted repo override "${filePath}" cannot disable requireApproval on roleProfile "${profileId}".`,
+        );
+      }
+    }
+  }
 }
 
 /**
@@ -1315,9 +1441,13 @@ function parseOverrideFile(filePath: string): Record<string, unknown> {
 export function loadOrchestrationConfig(
   options: LoadOrchestrationConfigOptions = {},
 ): OrchestrationConfig {
-  const paths = getOverrideCandidatePaths(options);
-  const cacheKey = paths.join('|');
-  const currentStats = paths.map((path) => ({ path, mtimeMs: getFileMtimeMs(path) }));
+  const candidates = getOverrideCandidatePaths(options);
+  const cacheKey = candidates.map((c) => c.path).join('|');
+  const currentStats = candidates.map((c) => ({
+    path: c.path,
+    trusted: c.trusted,
+    mtimeMs: getFileMtimeMs(c.path),
+  }));
 
   if (!options.bypassCache) {
     const cached = configCache.get(cacheKey);
@@ -1333,15 +1463,21 @@ export function loadOrchestrationConfig(
     }
   }
 
-  let merged: unknown = cloneValue(DEFAULT_ORCHESTRATION_CONFIG);
+  let merged: OrchestrationConfig = cloneValue(DEFAULT_ORCHESTRATION_CONFIG);
   for (const stat of currentStats) {
     if (stat.mtimeMs === null) continue;
     const overrideObj = parseOverrideFile(stat.path);
-    merged = deepMergeOrchestration(merged, overrideObj);
+    if (!stat.trusted) {
+      assertTrustedRepoOverride(overrideObj, merged, stat.path);
+    }
+    merged = deepMergeOrchestration(merged, overrideObj) as OrchestrationConfig;
   }
 
   const verified = verifyOrchestrationConfig(merged);
-  configCache.set(cacheKey, { files: currentStats, config: verified });
+  configCache.set(cacheKey, {
+    files: currentStats.map(({ path, mtimeMs }) => ({ path, mtimeMs })),
+    config: verified,
+  });
   return verified;
 }
 
@@ -1449,7 +1585,13 @@ export function resolveModelAndEffort(
   const allowedSorted = [...new Set(modelMeta.allowedEfforts)].sort(
     (a, b) => EFFORT_LEVELS.indexOf(a) - EFFORT_LEVELS.indexOf(b),
   );
+  if (allowedSorted.length === 0) {
+    throw new Error(`Model "${modelId}" has no allowedEfforts configured.`);
+  }
   const reqIdx = EFFORT_LEVELS.indexOf(requestedEffort);
+  if (reqIdx === -1) {
+    throw new Error(`Invalid effort level "${String(requestedEffort)}".`);
+  }
 
   let effort: EffortLevel;
   let clamped: 'none' | 'down' | 'up-to-min';
@@ -1554,7 +1696,20 @@ function matchesLiveCatalog(
   return available.some((item) => item === modelId || item.endsWith(`/${modelId}`));
 }
 
-function resolveFallbackChainInternal(
+function resolveEntryRuntime(cfg: OrchestrationConfig, spec: ModelCandidateSpec): RuntimeId {
+  return (
+    spec.runtime ??
+    cfg.catalog.models[spec.model]?.supportedRuntimes.find((r) => r !== 'hub-simulator') ??
+    'opencode'
+  );
+}
+
+/**
+ * Pure Fallback Chain resolver walking `roleProfile.models -> runtime.fallbacks[tier] -> healthy cross-runtime fallback`.
+ * Filters by `supportedRuntimes`, `capabilities`, optional `liveCatalogs`, `excludeModels`/`excludeFamilies`,
+ * and `allowSimulator` (defaulting to `false`), failing closed with `no_valid_model_available`.
+ */
+export function resolveFallbackChain(
   cfg: OrchestrationConfig,
   input: ResolveFallbackChainInput,
 ): FallbackChainResult {
@@ -1630,12 +1785,7 @@ function resolveFallbackChainInternal(
     if (!input.strictRuntime) {
       for (const raw of profile.models) {
         const spec = normalizeCandidate(raw);
-        const fallbackRt =
-          spec.runtime ??
-          cfg.catalog.models[spec.model]?.supportedRuntimes.find(
-            (r) => r !== 'hub-simulator',
-          ) ??
-          'opencode';
+        const fallbackRt = resolveEntryRuntime(cfg, spec);
         if (fallbackRt !== prefRt) {
           candidates.push({
             runtimeId: fallbackRt,
@@ -1655,12 +1805,7 @@ function resolveFallbackChainInternal(
     const touchedRuntimes = new Set<RuntimeId>();
     for (const raw of profile.models) {
       const spec = normalizeCandidate(raw);
-      const targetRt =
-        spec.runtime ??
-        cfg.catalog.models[spec.model]?.supportedRuntimes.find(
-          (r) => r !== 'hub-simulator',
-        ) ??
-        'opencode';
+      const targetRt = resolveEntryRuntime(cfg, spec);
       touchedRuntimes.add(targetRt);
       candidates.push({
         runtimeId: targetRt,
@@ -1839,16 +1984,4 @@ function resolveFallbackChainInternal(
     chain,
     skipped,
   };
-}
-
-/**
- * Pure Fallback Chain resolver walking `roleProfile.models -> runtime.fallbacks[tier] -> healthy cross-runtime fallback`.
- * Filters by `supportedRuntimes`, `capabilities`, optional `liveCatalogs`, `excludeModels`/`excludeFamilies`,
- * and `allowSimulator` (defaulting to `false`), failing closed with `no_valid_model_available`.
- */
-export function resolveFallbackChain(
-  cfg: OrchestrationConfig,
-  input: ResolveFallbackChainInput,
-): FallbackChainResult {
-  return resolveFallbackChainInternal(cfg, input);
 }

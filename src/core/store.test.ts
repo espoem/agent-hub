@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { HubStore } from './store';
+import { DatabaseSync } from 'node:sqlite';
+import { HubStore, loadConfig } from './store';
 
 test('HubStore circuit breaker opens on threshold and resets cleanly', () => {
   const s = new HubStore(':memory:');
@@ -104,5 +108,87 @@ test('HubStore unified memory, unified event log, and cross-harness handoff caps
     unsub();
   } finally {
     s.close();
+  }
+});
+
+test('loadConfig throws on legacy roles/agents keys and missing roleProfiles/backends', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahub-store-cfg-'));
+  try {
+    const legacyPath = join(dir, 'legacy.json');
+    writeFileSync(
+      legacyPath,
+      JSON.stringify({
+        agents: { 'claude-sub': { type: 'cli' } },
+        roles: { coder: { agents: ['claude-sub'] } },
+      }),
+      'utf8',
+    );
+    assert.throws(() => loadConfig(legacyPath), /legacy klíče|roles|agents/i);
+
+    const missingProfilesPath = join(dir, 'missing-profiles.json');
+    writeFileSync(missingProfilesPath, JSON.stringify({ backends: {} }), 'utf8');
+    assert.throws(() => loadConfig(missingProfilesPath), /roleProfiles/);
+
+    const missingBackendsPath = join(dir, 'missing-backends.json');
+    writeFileSync(missingBackendsPath, JSON.stringify({ roleProfiles: {} }), 'utf8');
+    assert.throws(() => loadConfig(missingBackendsPath), /backends/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempotently on startup', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahub-store-mig-'));
+  const dbPath = join(dir, 'legacy.sqlite');
+  try {
+    const rawDb = new DatabaseSync(dbPath);
+    rawDb.exec(`
+      CREATE TABLE routing_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 100, rule_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger_type TEXT NOT NULL, cron_expr TEXT, git_hook TEXT, role TEXT NOT NULL, prompt TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, last_run_at TEXT, next_run_at TEXT, last_status TEXT NOT NULL DEFAULT 'idle', last_output TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+      CREATE TABLE finops_budgets (harness TEXT PRIMARY KEY, daily_limit_usd REAL NOT NULL DEFAULT 5.0, weekly_limit_usd REAL NOT NULL DEFAULT 25.0, soft_warn_ratio REAL NOT NULL DEFAULT 0.8, hard_fallback_to_free INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+      CREATE TABLE breakers (key TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0, trips INTEGER NOT NULL DEFAULT 0, open_until INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
+      CREATE TABLE sessions (context_id TEXT NOT NULL, agent_id TEXT NOT NULL, native_session_id TEXT, last_harness TEXT, history_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL, PRIMARY KEY (context_id, agent_id));
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, context_id TEXT NOT NULL, state TEXT NOT NULL, role TEXT, source_harness TEXT NOT NULL DEFAULT 'ui', handled_by TEXT, output_text TEXT NOT NULL DEFAULT '', diff_text TEXT NOT NULL DEFAULT '', status_text TEXT NOT NULL DEFAULT '', pending_json TEXT, history_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL);
+      CREATE TABLE federation_peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, roles_json TEXT NOT NULL DEFAULT '[]', auth_mode TEXT NOT NULL DEFAULT 'none', auth_env_var TEXT, enabled INTEGER NOT NULL DEFAULT 1, timeout_ms INTEGER NOT NULL DEFAULT 12000, last_health_status TEXT NOT NULL DEFAULT 'unknown', last_latency_ms INTEGER, last_agent_card_name TEXT, last_checked_at TEXT, last_error TEXT, updated_at TEXT NOT NULL);
+
+      INSERT INTO routing_policies VALUES ('pol-1', 'Core', 1, 10, '{"id":"pol-1","name":"Core","enabled":true,"priority":10,"targetRole":"coder","reason":"r"}', '2026-01-01T00:00:00Z');
+      INSERT INTO routing_policies VALUES ('pol-2', 'Sec', 1, 5, '{"id":"pol-2","name":"Sec","enabled":true,"priority":5,"targetRole":"council","reason":"r"}', '2026-01-01T00:00:00Z');
+      INSERT INTO scheduled_jobs VALUES ('job-1', 'Prepush', 'git-hook', NULL, 'pre-push', 'council', 'Review', 1, NULL, NULL, 'idle', '', '2026-01-01T00:00:00Z');
+      INSERT INTO finops_budgets VALUES ('pi-agent', 5.0, 25.0, 0.8, 1, '2026-01-01T00:00:00Z');
+      INSERT INTO finops_budgets VALUES ('github-copilot', 5.0, 25.0, 0.8, 1, '2026-01-01T00:00:00Z');
+      INSERT INTO breakers VALUES ('pi-agent', 2, 1, 999999, '403', 1000);
+      INSERT INTO sessions VALUES ('ctx-1', 'github-copilot', NULL, NULL, '[]', 1000);
+      INSERT INTO tasks VALUES ('task-1', 'ctx-1', 'completed', 'coder', 'pi-agent', NULL, '', '', '', NULL, '[]', '2026-01-01T00:00:00Z');
+      INSERT INTO federation_peers VALUES ('peer-1', 'Peer', 'http://127.0.0.1:4444', '["coder","council","scout"]', 'none', NULL, 1, 12000, 'unknown', NULL, NULL, NULL, NULL, '2026-01-01T00:00:00Z');
+    `);
+    rawDb.close();
+
+    const s1 = new HubStore(dbPath);
+    const policies = s1.listRoutingPolicies();
+    assert.equal(policies.find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
+    assert.equal(policies.find((p) => p.id === 'pol-2')?.targetRole, 'reviewer');
+    assert.equal(s1.getScheduledJob('job-1')?.role, 'reviewer');
+    assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'pi'").get());
+    assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'copilot'").get());
+    assert.ok(s1.db.prepare("SELECT * FROM breakers WHERE key = 'pi'").get());
+    assert.ok(s1.db.prepare("SELECT * FROM sessions WHERE agent_id = 'copilot'").get());
+    const taskRow = s1.db.prepare("SELECT role, source_harness FROM tasks WHERE id = 'task-1'").get() as {
+      role: string;
+      source_harness: string;
+    };
+    assert.equal(taskRow.role, 'implementer');
+    assert.equal(taskRow.source_harness, 'pi');
+    const peerRow = s1.db.prepare("SELECT roles_json FROM federation_peers WHERE id = 'peer-1'").get() as {
+      roles_json: string;
+    };
+    assert.deepEqual(JSON.parse(peerRow.roles_json), ['implementer', 'reviewer', 'scout']);
+    s1.close();
+
+    // Second startup is idempotent
+    const s2 = new HubStore(dbPath);
+    assert.equal(s2.listRoutingPolicies().find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
+    s2.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

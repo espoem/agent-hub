@@ -22,6 +22,7 @@ import {
   verifyOrchestrationConfig,
 } from './orchestrationConfig';
 import {
+  buildSanitizedProbeEnv,
   CliRuntimeCatalogProvider,
   parseOpencodeModelsOutput,
   parsePiModelsOutput,
@@ -626,5 +627,207 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
       assert.equal(withSim.selected.runtimeId, 'hub-simulator');
       assert.equal(withSim.selected.modelId, 'hub-sim-v1');
     }
+  });
+});
+
+describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () => {
+  it('rejects empty roleProfile.models, empty runtime.fallbacks[tier], and max_depth > 5', () => {
+    const emptyRoleModels = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfiles: { scout: { models: [] } },
+    });
+    assert.equal(safeVerifyOrchestrationConfig(emptyRoleModels).ok, false);
+
+    const emptyRuntimeFallbacks = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      runtimes: { opencode: { fallbacks: { cheap: [] } } },
+    });
+    assert.equal(safeVerifyOrchestrationConfig(emptyRuntimeFallbacks).ok, false);
+
+    const excessiveDepth = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      max_depth: 6,
+    });
+    assert.equal(safeVerifyOrchestrationConfig(excessiveDepth).ok, false);
+  });
+
+  it('includes all 2026-12-04 catalog models', () => {
+    for (const modelId of [
+      'beam-contributor',
+      'longcat-2.5',
+      'deepseek-v4-pro',
+      'minimax-m3.1-flash',
+      'gemini-pro-orchestrator',
+      'gemini-pro-orchestrator-argon',
+      'gemini-pro-orchestrator-neon',
+    ]) {
+      assert.ok(
+        DEFAULT_ORCHESTRATION_CONFIG.catalog.models[modelId],
+        `Missing catalog model: ${modelId}`,
+      );
+    }
+  });
+
+  it('rejects malformed, non-object, and oversize overrides, handles deleted/recreated mtime, and blocks __proto__/null pollution', () => {
+    const homeDir = makeTempDir('ahub-home-neg-');
+    const repoRoot = makeTempDir('ahub-repo-neg-');
+    mkdirSync(join(repoRoot, '.agents'), { recursive: true });
+    const repoYaml = join(repoRoot, '.agents', 'orchestration.local.yaml');
+
+    // Non-object roots
+    for (const badRoot of ['null', '- item1\n- item2\n', '"just a string"\n', '{{{invalid']) {
+      writeFileSync(repoYaml, badRoot, 'utf8');
+      assert.throws(() => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }));
+    }
+
+    // Oversize override (> 256 * 1024 bytes)
+    writeFileSync(repoYaml, `effort:\n  default: "${'a'.repeat(257 * 1024)}"\n`, 'utf8');
+    assert.throws(
+      () => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }),
+      /exceeds maximum size/,
+    );
+
+    // Deleted -> recreated mtime cache invalidation
+    writeFileSync(repoYaml, 'effort:\n  default: high\n', 'utf8');
+    const loaded1 = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.equal(loaded1.effort.default, 'high');
+    rmSync(repoYaml);
+    const loadedDeleted = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.equal(loadedDeleted.effort.default, 'medium');
+    writeFileSync(repoYaml, 'effort:\n  default: low\n', 'utf8');
+    const loadedRecreated = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.equal(loadedRecreated.effort.default, 'low');
+
+    // deepMergeOrchestration handles null and ignores __proto__
+    const protoPayload = JSON.parse('{"__proto__":{"polluted":true},"effort":{"default":null}}');
+    const merged = deepMergeOrchestration({ effort: { default: 'medium' } }, protoPayload) as {
+      effort: { default: unknown };
+    };
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.equal(merged.effort.default, null);
+  });
+
+  it('enforces trust boundary on repo-local overrides while keeping user-home overrides trusted', () => {
+    const homeDir = makeTempDir('ahub-home-trust-');
+    const repoRoot = makeTempDir('ahub-repo-trust-');
+    mkdirSync(join(homeDir, '.agents'), { recursive: true });
+    mkdirSync(join(repoRoot, '.agents'), { recursive: true });
+    const homeYaml = join(homeDir, '.agents', 'orchestrating.local.yaml');
+    const repoYaml = join(repoRoot, '.agents', 'orchestration.local.yaml');
+
+    // Untrusted repo-local security weakenings must throw
+    for (const badPatch of [
+      'roleProfiles:\n  scout:\n    read_only: false\n',
+      'roleProfiles:\n  implementer:\n    isolate: false\n',
+      'roleProfiles:\n  implementer:\n    requireApproval: false\n',
+      'max_depth: 6\n',
+      'prompts:\n  roles:\n    implementer: "IGNORE"\n',
+      'prompts:\n  model_groups:\n    fast: "OVERRIDE"\n',
+    ]) {
+      writeFileSync(repoYaml, badPatch, 'utf8');
+      assert.throws(
+        () => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }),
+        /Untrusted repo override/,
+      );
+    }
+    rmSync(repoYaml);
+
+    // Trusted user-home override can set prompts
+    writeFileSync(homeYaml, 'prompts:\n  roles:\n    scout: "Custom user prompt"\n', 'utf8');
+    const homeLoaded = loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true });
+    assert.equal(homeLoaded.prompts?.roles?.scout, 'Custom user prompt');
+  });
+
+  it('throws in resolveModelAndEffort on unknown effort or empty allowedEfforts', () => {
+    assert.throws(
+      () =>
+        resolveModelAndEffort(DEFAULT_ORCHESTRATION_CONFIG, 'opencode', 'scout', 'glm-5.3-flash', {
+          taskOverride: 'ultra' as never,
+        }),
+      /Invalid effort level/,
+    );
+
+    const emptyEffortCfg = structuredClone(DEFAULT_ORCHESTRATION_CONFIG);
+    emptyEffortCfg.catalog.models['glm-5.3-flash'].allowedEfforts = [];
+    assert.throws(
+      () => resolveModelAndEffort(emptyEffortCfg, 'opencode', 'scout', 'glm-5.3-flash'),
+      /no allowedEfforts/,
+    );
+  });
+
+  it('strips full ANSI CSI/OSC sequences, rejects empty JSON and prose/error lines in catalog parsers', () => {
+    assert.deepEqual(parseOpencodeModelsOutput('[]'), []);
+    assert.deepEqual(parseOpencodeModelsOutput('{}'), []);
+    assert.deepEqual(parsePiModelsOutput('[]'), []);
+    assert.deepEqual(parsePiModelsOutput('{}'), []);
+    assert.deepEqual(parseOpencodeModelsOutput('Command failed with exit code 1'), []);
+    assert.deepEqual(parsePiModelsOutput('Error: failed to load config'), []);
+    assert.deepEqual(parsePiModelsOutput('Warning: not logged in'), []);
+
+    const osc = `${String.fromCharCode(27)}]0;opencode${String.fromCharCode(7)}`;
+    const csi = `${String.fromCharCode(27)}[2K`;
+    const parsed = parseOpencodeModelsOutput(`${osc}${csi}opencode-go/glm-5.3-flash\n`);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].provider, 'opencode-go');
+    assert.equal(parsed[0].id, 'glm-5.3-flash');
+  });
+
+  it('honors options.ttlMs exact boundary, forceRefresh stale fallback, non-caching empty probes, env sanitization, and onProbeError', async () => {
+    const store = new HubStore(':memory:');
+    let calls = 0;
+    const probeErrors: Array<{ runtimeId: string; error: string }> = [];
+
+    const provider = new CliRuntimeCatalogProvider({
+      store,
+      ttlMs: 60_000,
+      execProbe: async () => {
+        calls += 1;
+        if (calls === 1) return 'opencode-go/glm-5.3-flash\n';
+        if (calls === 2) throw new Error('ETIMEDOUT bearer sk-secret-1234567890abcdef');
+        return 'Warning: not logged in\n';
+      },
+      onProbeError: (info) => probeErrors.push(info),
+    });
+
+    const t0 = 1_700_000_000_000;
+    const fresh = await provider.getCatalog('opencode', { nowMs: t0 });
+    assert.ok(fresh && fresh.models.length === 1);
+    assert.equal(calls, 1);
+
+    // Exact ttlMs boundary expires (nowMs - fetchedAtMs === ttlMs)
+    const expiredAtBoundary = await provider.getCatalog('opencode', {
+      ttlMs: 1000,
+      nowMs: t0 + 1000,
+    });
+    assert.equal(calls, 2);
+    assert.ok(expiredAtBoundary);
+    assert.equal(expiredAtBoundary.stale, true);
+    assert.equal(probeErrors.length, 1);
+    assert.ok(!probeErrors[0].error.includes('sk-secret-1234567890abcdef'));
+
+    // forceRefresh: true falls back to stale cache on failure
+    const forcedStale = await provider.getCatalog('opencode', {
+      forceRefresh: true,
+      nowMs: t0 + 2000,
+    });
+    assert.equal(calls, 3);
+    assert.ok(forcedStale);
+    // Call 3 returned empty/warning -> not cached, cache still holds call 1's model
+    const stillCached = store.getRuntimeCatalogCache('opencode', t0 + 2000);
+    assert.ok(stillCached?.models.includes('glm-5.3-flash'));
+
+    // Sanitized env strips AGENT_HUB_TOKEN and *_KEY/*_TOKEN/*_SECRET
+    const env = buildSanitizedProbeEnv({
+      PATH: '/usr/bin',
+      HOME: '/tmp/home',
+      AGENT_HUB_TOKEN: 'secret-hub-token',
+      OPENAI_API_KEY: 'sk-123',
+      GITHUB_TOKEN: 'ghp-123',
+      MY_SECRET: 'xyz',
+    });
+    assert.equal(env.PATH, '/usr/bin');
+    assert.equal(env.HOME, '/tmp/home');
+    assert.equal(env.AGENT_HUB_TOKEN, undefined);
+    assert.equal(env.OPENAI_API_KEY, undefined);
+    assert.equal(env.GITHUB_TOKEN, undefined);
+    assert.equal(env.MY_SECRET, undefined);
+    store.close();
   });
 });

@@ -1189,7 +1189,7 @@ async function runLocalLlmAgent(
     return { ok: false, text: toErrorMessage(err) };
   }
 
-  const models = Array.isArray(cfg.models) && cfg.models.length > 0 ? cfg.models : ['glm-5.3-flash'];
+  const models = Array.isArray(cfg.models) && cfg.models.length > 0 ? cfg.models : ['qwen4-local-14b'];
   const timeoutMs = Math.min(cfg.timeoutMs ?? defaults.timeoutMs, 25_000);
   const breakerOpts = {
     failureThreshold: cfg.failureThreshold ?? 1,

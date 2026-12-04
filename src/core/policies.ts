@@ -4,6 +4,7 @@ import type {
   AdaptiveAgentScore,
   HubConfig,
   QuotaCheck,
+  RoleProfileConfig,
   RoutingPolicyDecision,
   RoutingPolicyRule,
   SandboxNetworkPolicy,
@@ -89,9 +90,24 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
   },
 ];
 
-export function defaultNetworkPolicyForRole(role: string): SandboxNetworkPolicy {
-  if (role === 'scout') return { mode: 'deny-all' };
-  if (role === 'implementer') return { mode: 'localhost-only' };
+const READ_ONLY_ROLES = new Set([
+  'dispatcher',
+  'scout',
+  'researcher',
+  'visual',
+  'juror',
+  'verifier',
+  'reviewer',
+  'challenger',
+  'advisor',
+]);
+
+export function defaultNetworkPolicyForRole(
+  role: string,
+  roleCfg?: Pick<RoleProfileConfig, 'readOnly'>,
+): SandboxNetworkPolicy {
+  if (roleCfg?.readOnly || READ_ONLY_ROLES.has(role)) return { mode: 'deny-all' };
+  if (role === 'implementer' || role === 'integrator') return { mode: 'localhost-only' };
   return { mode: 'allowlist', allowedHosts: ['localhost', '127.0.0.1', 'registry.npmjs.org'] };
 }
 
@@ -172,7 +188,7 @@ export function evaluateRoutingPolicy(
   const networkPolicy =
     input.explicitNetworkPolicy ??
     matched?.networkPolicy ??
-    defaultNetworkPolicyForRole(effectiveRole);
+    defaultNetworkPolicyForRole(effectiveRole, effectiveRoleCfg);
 
   const reasons: string[] = [];
   if (matched) {

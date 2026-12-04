@@ -11,6 +11,7 @@ import {
   computeLocalEmbedding,
   cosineSimilarity,
   DEFAULT_ROUTING_POLICIES,
+  defaultNetworkPolicyForRole,
   evaluateRoutingPolicy,
   rankAgentsAdaptive,
 } from './policies';
@@ -459,4 +460,23 @@ test('IDEA-30: Plugin SDK discovers sample plugin safely and blocks path travers
   assert.equal(secPlugin.kind, 'strategy');
 
   assert.throws(() => discoverPlugins('../../etc', process.cwd()), /mimo povolený pracovní adresář/);
+});
+
+test('defaultNetworkPolicyForRole enforces deny-all on all readOnly roles and localhost-only on implementer/integrator', () => {
+  for (const roRole of [
+    'dispatcher',
+    'scout',
+    'researcher',
+    'visual',
+    'juror',
+    'verifier',
+    'reviewer',
+    'challenger',
+    'advisor',
+  ]) {
+    assert.equal(defaultNetworkPolicyForRole(roRole).mode, 'deny-all', `Expected deny-all for ${roRole}`);
+  }
+  assert.equal(defaultNetworkPolicyForRole('custom-ro', { readOnly: true }).mode, 'deny-all');
+  assert.equal(defaultNetworkPolicyForRole('implementer').mode, 'localhost-only');
+  assert.equal(defaultNetworkPolicyForRole('integrator').mode, 'localhost-only');
 });

@@ -400,7 +400,10 @@ async function startServer() {
     const roleNetworkPolicies: Record<string, ReturnType<typeof defaultNetworkPolicyForRole>> = {};
     for (const roleName of Object.keys(cfg.roleProfiles)) {
       adaptiveScores[roleName] = getAdaptiveRoleRanking(cfg, roleName, store).scores;
-      roleNetworkPolicies[roleName] = defaultNetworkPolicyForRole(roleName);
+      roleNetworkPolicies[roleName] = defaultNetworkPolicyForRole(
+        roleName,
+        cfg.roleProfiles[roleName],
+      );
     }
 
     res.json({

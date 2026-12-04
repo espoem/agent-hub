@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { HubStore } from './store';
+import { debugLog, type HubStore } from './store';
+import { redactSecrets } from './security';
 import type {
   RuntimeCatalogModelEntry,
   RuntimeCatalogSnapshot,
@@ -27,7 +28,15 @@ export interface RuntimeCatalogProvider {
   ): Promise<RuntimeCatalogSnapshot | null>;
 }
 
-const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI_PATTERN = new RegExp(
+  `${ESC}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^${BEL}]*${BEL})`,
+  'g',
+);
+
+const ERROR_OR_PROSE_LINE_PATTERN =
+  /^(?:error|warn(?:ing)?|fatal|usage|help|command failed|failed to|not logged in|unauthorized|forbidden)\b/i;
 
 function stripAnsi(text: string): string {
   return text.replace(ANSI_PATTERN, '');
@@ -93,6 +102,78 @@ function dedupeEntries(entries: RuntimeCatalogModelEntry[]): RuntimeCatalogModel
   return [...byId.values()];
 }
 
+function isNoiseLine(line: string): boolean {
+  if (!line || line.startsWith('#') || /^[-=_|+ ]+$/.test(line)) return true;
+  if (ERROR_OR_PROSE_LINE_PATTERN.test(line)) return true;
+  const firstToken = line.split(/\s+/)[0] ?? '';
+  if (!firstToken || firstToken.endsWith(':')) return true;
+  return false;
+}
+
+function normalizeJsonCatalogEntries(
+  parsed: unknown,
+  options: { includePiFields?: boolean } = {},
+): RuntimeCatalogModelEntry[] {
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { models?: unknown }).models)
+      ? (parsed as { models: unknown[] }).models
+      : [];
+  const entries: RuntimeCatalogModelEntry[] = [];
+  for (const item of list) {
+    if (typeof item === 'string') {
+      const entry = normalizeModelEntry(item);
+      if (entry) entries.push(entry);
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      const rawId =
+        typeof obj.model === 'string'
+          ? obj.model
+          : typeof obj.id === 'string'
+            ? obj.id
+            : '';
+      const provider = typeof obj.provider === 'string' ? obj.provider : undefined;
+      const caps: string[] = Array.isArray(obj.capabilities)
+        ? obj.capabilities.filter((c): c is string => typeof c === 'string')
+        : [];
+      let contextWindow: number | undefined;
+      if (options.includePiFields) {
+        if (obj.thinking === true || isTruthyFlag(String(obj.thinking ?? ''))) {
+          caps.push('thinking');
+        }
+        if (obj.images === true || isTruthyFlag(String(obj.images ?? ''))) {
+          caps.push('images');
+        }
+        contextWindow =
+          typeof obj.contextWindow === 'number'
+            ? obj.contextWindow
+            : parseContextToken(typeof obj.context === 'string' ? obj.context : undefined);
+      }
+      const entry = normalizeModelEntry(rawId, {
+        provider,
+        capabilities: caps.length > 0 ? caps : undefined,
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
+      });
+      if (entry) entries.push(entry);
+    }
+  }
+  return dedupeEntries(entries);
+}
+
+function tryParseJsonCatalog(
+  clean: string,
+  options: { includePiFields?: boolean } = {},
+): RuntimeCatalogModelEntry[] | null {
+  if (!clean.startsWith('[') && !clean.startsWith('{')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(clean);
+  } catch {
+    return null;
+  }
+  return normalizeJsonCatalogEntries(parsed, options);
+}
+
 /**
  * Parses stdout from `opencode models` (line-based `<provider>/<model>` or JSON) into normalized catalog entries.
  */
@@ -100,44 +181,13 @@ export function parseOpencodeModelsOutput(stdout: string): RuntimeCatalogModelEn
   const clean = stripAnsi(stdout).trim();
   if (!clean) return [];
 
-  if (clean.startsWith('[') || clean.startsWith('{')) {
-    try {
-      const parsed: unknown = JSON.parse(clean);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { models?: unknown }).models)
-          ? (parsed as { models: unknown[] }).models
-          : [];
-      const entries: RuntimeCatalogModelEntry[] = [];
-      for (const item of list) {
-        if (typeof item === 'string') {
-          const entry = normalizeModelEntry(item);
-          if (entry) entries.push(entry);
-        } else if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          const rawId = typeof obj.id === 'string'
-            ? obj.id
-            : typeof obj.model === 'string'
-              ? obj.model
-              : '';
-          const provider = typeof obj.provider === 'string' ? obj.provider : undefined;
-          const caps = Array.isArray(obj.capabilities)
-            ? obj.capabilities.filter((c): c is string => typeof c === 'string')
-            : undefined;
-          const entry = normalizeModelEntry(rawId, { provider, capabilities: caps });
-          if (entry) entries.push(entry);
-        }
-      }
-      if (entries.length > 0) return dedupeEntries(entries);
-    } catch {
-      // Fall through to line parser if stdout wasn't valid JSON
-    }
-  }
+  const jsonEntries = tryParseJsonCatalog(clean);
+  if (jsonEntries !== null) return jsonEntries;
 
   const entries: RuntimeCatalogModelEntry[] = [];
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('#') || /^[-=_|+]+$/.test(line)) continue;
+    if (isNoiseLine(line)) continue;
     if (/^(available models|models|provider\b)/i.test(line)) continue;
 
     const bracketMatch = /\[([^\]]+)\]/.exec(line);
@@ -149,7 +199,8 @@ export function parseOpencodeModelsOutput(stdout: string): RuntimeCatalogModelEn
       : undefined;
 
     const firstToken = line.split(/\s+/)[0] ?? '';
-    if (!firstToken || firstToken.endsWith(':')) continue;
+    // Reject multi-word prose lines without provider/model slash or capability brackets
+    if (line.includes(' ') && !firstToken.includes('/') && !bracketMatch) continue;
 
     const entry = normalizeModelEntry(firstToken, {
       ...(capabilities && capabilities.length > 0 ? { capabilities } : {}),
@@ -167,53 +218,8 @@ export function parsePiModelsOutput(stdout: string): RuntimeCatalogModelEntry[] 
   const clean = stripAnsi(stdout).trim();
   if (!clean) return [];
 
-  if (clean.startsWith('[') || clean.startsWith('{')) {
-    try {
-      const parsed: unknown = JSON.parse(clean);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { models?: unknown }).models)
-          ? (parsed as { models: unknown[] }).models
-          : [];
-      const entries: RuntimeCatalogModelEntry[] = [];
-      for (const item of list) {
-        if (typeof item === 'string') {
-          const entry = normalizeModelEntry(item);
-          if (entry) entries.push(entry);
-        } else if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          const modelRaw = typeof obj.model === 'string'
-            ? obj.model
-            : typeof obj.id === 'string'
-              ? obj.id
-              : '';
-          const provider = typeof obj.provider === 'string' ? obj.provider : undefined;
-          const caps: string[] = Array.isArray(obj.capabilities)
-            ? obj.capabilities.filter((c): c is string => typeof c === 'string')
-            : [];
-          if (obj.thinking === true || isTruthyFlag(String(obj.thinking ?? ''))) {
-            caps.push('thinking');
-          }
-          if (obj.images === true || isTruthyFlag(String(obj.images ?? ''))) {
-            caps.push('images');
-          }
-          const contextWindow =
-            typeof obj.contextWindow === 'number'
-              ? obj.contextWindow
-              : parseContextToken(typeof obj.context === 'string' ? obj.context : undefined);
-          const entry = normalizeModelEntry(modelRaw, {
-            provider,
-            capabilities: caps.length > 0 ? caps : undefined,
-            contextWindow,
-          });
-          if (entry) entries.push(entry);
-        }
-      }
-      if (entries.length > 0) return dedupeEntries(entries);
-    } catch {
-      // Fall through to tabular/line parser
-    }
-  }
+  const jsonEntries = tryParseJsonCatalog(clean, { includePiFields: true });
+  if (jsonEntries !== null) return jsonEntries;
 
   const entries: RuntimeCatalogModelEntry[] = [];
   let columnIndex: {
@@ -226,7 +232,7 @@ export function parsePiModelsOutput(stdout: string): RuntimeCatalogModelEntry[] 
 
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('#') || /^[-=_|+ ]+$/.test(line)) continue;
+    if (isNoiseLine(line)) continue;
 
     const cols = line.split(/\s+/);
     const lowerCols = cols.map((c) => c.toLowerCase());
@@ -271,6 +277,9 @@ export function parsePiModelsOutput(stdout: string): RuntimeCatalogModelEntry[] 
 
     // Fallback when pi outputs `provider  model  ...` without header or `provider/model`
     if (cols.length >= 2 && !cols[0].includes('/')) {
+      if (cols.length > 2 && !parseContextToken(cols[2]) && !['yes', 'no', 'true', 'false', '-'].includes(cols[2].toLowerCase())) {
+        continue;
+      }
       const provider = cols[0];
       const modelToken = cols[1];
       const caps: string[] = [];
@@ -283,7 +292,7 @@ export function parsePiModelsOutput(stdout: string): RuntimeCatalogModelEntry[] 
         contextWindow: cols.length >= 3 ? parseContextToken(cols[2]) : undefined,
       });
       if (entry) entries.push(entry);
-    } else if (cols[0]) {
+    } else if (cols.length === 1 && cols[0]) {
       const entry = normalizeModelEntry(cols[0]);
       if (entry) entries.push(entry);
     }
@@ -311,6 +320,18 @@ const CLI_PROBES: Partial<Record<RuntimeId, CliProbeSpec>> = {
   },
 };
 
+const SAFE_PROBE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LANG', 'TERM', 'TMPDIR', 'SHELL'] as const;
+
+export function buildSanitizedProbeEnv(sourceEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const cleanEnv: NodeJS.ProcessEnv = {};
+  for (const key of SAFE_PROBE_ENV_KEYS) {
+    if (sourceEnv[key] !== undefined) {
+      cleanEnv[key] = sourceEnv[key];
+    }
+  }
+  return cleanEnv;
+}
+
 async function defaultExecProbe(
   cmd: string,
   args: string[],
@@ -320,6 +341,7 @@ async function defaultExecProbe(
     timeout: timeoutMs,
     maxBuffer: 1024 * 1024,
     windowsHide: true,
+    env: buildSanitizedProbeEnv(),
   });
   return String(stdout ?? '');
 }
@@ -329,6 +351,7 @@ export interface CliRuntimeCatalogProviderOptions {
   ttlMs?: number;
   timeoutMs?: number;
   execProbe?: RuntimeCatalogExecProbe;
+  onProbeError?: (info: { runtimeId: RuntimeId; error: string }) => void;
 }
 
 /**
@@ -340,31 +363,38 @@ export class CliRuntimeCatalogProvider implements RuntimeCatalogProvider {
   readonly #ttlMs: number;
   readonly #timeoutMs: number;
   readonly #execProbe: RuntimeCatalogExecProbe;
+  readonly #onProbeError?: (info: { runtimeId: RuntimeId; error: string }) => void;
 
   constructor(options: CliRuntimeCatalogProviderOptions = {}) {
     this.#store = options.store;
     this.#ttlMs = options.ttlMs ?? DEFAULT_RUNTIME_CATALOG_TTL_MS;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_RUNTIME_PROBE_TIMEOUT_MS;
     this.#execProbe = options.execProbe ?? defaultExecProbe;
+    this.#onProbeError = options.onProbeError;
   }
 
   async getCatalog(
     runtimeId: RuntimeId,
-    options?: { forceRefresh?: boolean; ttlMs?: number },
+    options?: { forceRefresh?: boolean; ttlMs?: number; nowMs?: number },
   ): Promise<RuntimeCatalogSnapshot | null> {
-    const ttlMs = options?.ttlMs ?? this.#ttlMs;
-    const cached =
-      !options?.forceRefresh && this.#store
-        ? this.#store.getRuntimeCatalogCache(runtimeId)
-        : null;
+    const effectiveTtlMs = options?.ttlMs ?? this.#ttlMs;
+    const nowMs = options?.nowMs ?? Date.now();
+    const staleCached = this.#store ? this.#store.getRuntimeCatalogCache(runtimeId, nowMs) : null;
 
-    if (cached && !cached.stale) {
-      return cached;
+    if (!options?.forceRefresh && staleCached) {
+      const fetchedAtMs = Date.parse(staleCached.fetchedAt);
+      const isFresh =
+        !Number.isNaN(fetchedAtMs) &&
+        effectiveTtlMs > 0 &&
+        nowMs - fetchedAtMs < effectiveTtlMs;
+      if (isFresh) {
+        return { ...staleCached, stale: false };
+      }
     }
 
     const probe = CLI_PROBES[runtimeId];
     if (!probe) {
-      return cached;
+      return staleCached;
     }
 
     try {
@@ -374,19 +404,24 @@ export class CliRuntimeCatalogProvider implements RuntimeCatalogProvider {
         runtimeId,
         models: entries.map((e) => e.id),
         entries,
-        fetchedAt: new Date().toISOString(),
-        ttlMs,
+        fetchedAt: new Date(nowMs).toISOString(),
+        ttlMs: effectiveTtlMs,
         source: 'cli',
         stale: false,
         error: null,
       };
-      this.#store?.setRuntimeCatalogCache(snapshot);
+      if (entries.length > 0) {
+        this.#store?.setRuntimeCatalogCache(snapshot);
+      }
       return snapshot;
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      if (cached) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const errorMsg = redactSecrets(rawMsg).redacted;
+      debugLog(`runtimeCatalog probe failed for ${runtimeId}: ${errorMsg}`);
+      this.#onProbeError?.({ runtimeId, error: errorMsg });
+      if (staleCached) {
         return {
-          ...cached,
+          ...staleCached,
           stale: true,
           error: errorMsg,
         };

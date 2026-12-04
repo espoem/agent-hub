@@ -160,7 +160,7 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
     effort: 'S',
     targetLayer: 'src/core/finops.ts · server.ts',
     description:
-      'Definice cílových SLO (např. 99 % úspěšnost role coder, p95 TTFT < 4 s) s výpočtem multi-window burn rate (5 min / 1 h) a včasným varováním ještě před vyčerpáním chybového rozpočtu.',
+      'Definice cílových SLO (např. 99 % úspěšnost role implementer, p95 TTFT < 4 s) s výpočtem multi-window burn rate (5 min / 1 h) a včasným varováním ještě před vyčerpáním chybového rozpočtu.',
     productionImpact: 'Nahrazuje reaktivní ladění výpadků proaktivním řízením kvality služby s přesnými signály pro SRE.',
     verdict: 'Vysoká přidaná hodnota nad již existující telemetrií v SQLite.',
     councilVotes: {
@@ -552,7 +552,7 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
     targetLayer: 'src/transports/mcpServer.ts · src/transports/acpStdio.ts',
     description:
       'Napojení na živé typové chyby, varování a reference z Language Serveru (TypeScript, Rust, Go, Python), takže agenti dostávají přesné diagnostiky v reálném čase bez spouštění celého buildu.',
-    productionImpact: 'Snižuje počet opravných iterací agenta `coder` a urychluje průchod Test & Lint bránou.',
+    productionImpact: 'Snižuje počet opravných iterací agenta `implementer` a urychluje průchod Test & Lint bránou.',
     verdict: 'Silná kvalitativní výhoda pro vývojářské workflow v IDE.',
     councilVotes: {
       reliability: { importance: 8.4, feasibility: 7.7 },
