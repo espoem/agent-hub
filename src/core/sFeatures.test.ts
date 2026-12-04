@@ -285,11 +285,11 @@ test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honor
   const baseCfg = loadConfig();
   const cfg = {
     ...baseCfg,
-    roles: {
-      ...baseCfg.roles,
+    roleProfiles: {
+      ...baseCfg.roleProfiles,
       scout: {
-        ...baseCfg.roles.scout,
-        agents: ['local-simulator'],
+        ...baseCfg.roleProfiles.scout,
+        backends: ['local-simulator'],
       },
     },
   };
@@ -461,8 +461,12 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
     }
 
     // 3. Dynamic pre-handoff target harness & FinOps 80% soft-warning event
-    const cfg = loadConfig();
-    const openCfg = cfg.agents['opencode-go'];
+    const cfg = structuredClone(loadConfig());
+    cfg.roleProfiles.architect = {
+      ...cfg.roleProfiles.architect,
+      backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot', 'local-simulator'],
+    };
+    const openCfg = cfg.backends['opencode-go'];
     const quotaMax = openCfg?.quota?.maxCalls ?? 60;
     const targetCalls = Math.ceil(quotaMax * 0.85);
     for (let i = 0; i < targetCalls; i++) {
@@ -481,7 +485,7 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
       cfg,
       'opencode-go',
       {
-        role: 'coder',
+        role: 'implementer',
         prompt: 'Krátký test pre-handoff a budget warningu',
         contextId: 'ctx-c4-dyn',
         sourceHarness: 'opencode',
@@ -495,10 +499,10 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
     assert.ok(events.some((e) => e.eventType === 'finops.budget_warning'));
     const preEvt = events.find((e) => e.eventType === 'quota.pre_handoff');
     assert.ok(preEvt !== undefined);
-    assert.equal(preEvt.metadata.targetHarness, 'claude-code');
+    assert.equal(preEvt.metadata.targetHarness, 'pi');
     const handoffs = s.listHandoffs(10);
     const preCap = handoffs.find((h) => h.contextId === 'ctx-c4-dyn');
-    assert.equal(preCap?.toHarness, 'claude-code');
+    assert.equal(preCap?.toHarness, 'pi');
     assert.equal(preCap?.compacted, true);
 
     // 4. Automatic fallback chain uses semantic compaction
@@ -509,7 +513,7 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
         prompt: 'Ověř komprimovaný automatický fallback',
         contextId: 'ctx-c4-fb',
         sourceHarness: 'claude-code',
-        simulateLimitAgents: ['claude-sub', 'antigravity', 'opencode-go', 'pi-agent', 'github-copilot'],
+        simulateLimitAgents: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot'],
       },
       {},
       s,
@@ -550,13 +554,18 @@ test('Implicit state audit: env vars are read dynamically (no import-time freeze
     // Dynamic AGENT_HUB_SELF skips claude-sub inside fallback chain without restarting process
     process.env.AGENT_HUB_DEPTH = '0';
     process.env.AGENT_HUB_SELF = 'claude-sub';
+    const simCfg = structuredClone(cfg);
+    simCfg.roleProfiles.architect = {
+      ...simCfg.roleProfiles.architect,
+      backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot', 'local-simulator'],
+    };
     const res = await runRole(
-      cfg,
+      simCfg,
       {
         role: 'architect',
         prompt: 'Ověř přeskočení SELF agenta',
         contextId: 'ctx-self-skip',
-        simulateLimitAgents: ['antigravity', 'opencode-go', 'pi-agent', 'github-copilot'],
+        simulateLimitAgents: ['antigravity', 'pi', 'opencode-go', 'copilot'],
       },
       {},
       s,

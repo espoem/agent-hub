@@ -4,6 +4,7 @@ import type {
   AdaptiveAgentScore,
   HubConfig,
   QuotaCheck,
+  RoleProfileConfig,
   RoutingPolicyDecision,
   RoutingPolicyRule,
   SandboxNetworkPolicy,
@@ -50,7 +51,7 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
     priority: 10,
     fileGlobs: ['**/auth/**', '**/security/**', '**/*secret*', '**/*token*'],
     promptPattern: '(auth|oauth|token|secret|security|sandbox)',
-    targetRole: 'council',
+    targetRole: 'reviewer',
     isolate: true,
     requireApproval: true,
     runGate: true,
@@ -64,7 +65,7 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
     enabled: true,
     priority: 30,
     fileGlobs: ['src/core/**', 'src/transports/**', 'server.ts'],
-    targetRole: 'coder',
+    targetRole: 'implementer',
     isolate: true,
     requireApproval: true,
     runGate: true,
@@ -89,9 +90,24 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
   },
 ];
 
-export function defaultNetworkPolicyForRole(role: string): SandboxNetworkPolicy {
-  if (role === 'scout') return { mode: 'deny-all' };
-  if (role === 'coder') return { mode: 'localhost-only' };
+const READ_ONLY_ROLES = new Set([
+  'dispatcher',
+  'scout',
+  'researcher',
+  'visual',
+  'juror',
+  'verifier',
+  'reviewer',
+  'challenger',
+  'advisor',
+]);
+
+export function defaultNetworkPolicyForRole(
+  role: string,
+  roleCfg?: Pick<RoleProfileConfig, 'readOnly'>,
+): SandboxNetworkPolicy {
+  if (roleCfg?.readOnly || READ_ONLY_ROLES.has(role)) return { mode: 'deny-all' };
+  if (role === 'implementer' || role === 'integrator') return { mode: 'localhost-only' };
   return { mode: 'allowlist', allowedHosts: ['localhost', '127.0.0.1', 'registry.npmjs.org'] };
 }
 
@@ -125,7 +141,7 @@ export function evaluateRoutingPolicy(
   },
 ): RoutingPolicyDecision {
   const baseRole = input.requestedRole || cfg.defaults.defaultRole;
-  const roleCfg = cfg.roles[baseRole];
+  const roleCfg = cfg.roleProfiles[baseRole];
   const candidateFiles = [
     ...(input.targetFiles ?? []),
     ...extractFileHintsFromPrompt(input.prompt),
@@ -151,8 +167,8 @@ export function evaluateRoutingPolicy(
 
   const effectiveRole =
     input.requestedRole ||
-    (matched?.targetRole && cfg.roles[matched.targetRole] ? matched.targetRole : baseRole);
-  const effectiveRoleCfg = cfg.roles[effectiveRole] ?? roleCfg;
+    (matched?.targetRole && cfg.roleProfiles[matched.targetRole] ? matched.targetRole : baseRole);
+  const effectiveRoleCfg = cfg.roleProfiles[effectiveRole] ?? roleCfg;
 
   const isolate = Boolean(
     input.explicitIsolate ?? matched?.isolate ?? effectiveRoleCfg?.isolate ?? false,
@@ -172,7 +188,7 @@ export function evaluateRoutingPolicy(
   const networkPolicy =
     input.explicitNetworkPolicy ??
     matched?.networkPolicy ??
-    defaultNetworkPolicyForRole(effectiveRole);
+    defaultNetworkPolicyForRole(effectiveRole, effectiveRoleCfg);
 
   const reasons: string[] = [];
   if (matched) {

@@ -32,8 +32,10 @@ const HARNESS_LIST: Array<{ id: HarnessId; label: string }> = [
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'antigravity', label: 'Google Antigravity (agy)' },
   { id: 'opencode', label: 'OpenCode' },
-  { id: 'pi-agent', label: 'Pi Agent' },
-  { id: 'github-copilot', label: 'GitHub Copilot' },
+  { id: 'pi', label: 'Pi Agent' },
+  { id: 'copilot', label: 'GitHub Copilot' },
+  { id: 'amp', label: 'Amp' },
+  { id: 'codex', label: 'Codex' },
 ];
 
 export function MemoryHandoffView(props: MemoryHandoffViewProps) {

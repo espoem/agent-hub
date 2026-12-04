@@ -13,7 +13,7 @@ import {
 } from '../ui/api';
 
 interface McpAppSnapshot {
-  agents: Array<{ id: string; breaker: { status: string } }>;
+  backends: Array<{ id: string; breaker: { status: string } }>;
   pendingApprovals: OverviewResponse['pendingApprovals'];
   memoriesCount: number;
   checkpointsCount: number;
@@ -28,9 +28,9 @@ function parseSnapshotFromToolResult(raw: unknown): McpAppSnapshot | null {
   if (!textPart?.text) return null;
   try {
     const parsed = JSON.parse(textPart.text) as Partial<McpAppSnapshot>;
-    if (!Array.isArray(parsed.agents) || !Array.isArray(parsed.pendingApprovals)) return null;
+    if (!Array.isArray(parsed.backends) || !Array.isArray(parsed.pendingApprovals)) return null;
     return {
-      agents: parsed.agents,
+      backends: parsed.backends,
       pendingApprovals: parsed.pendingApprovals,
       memoriesCount: typeof parsed.memoriesCount === 'number' ? parsed.memoriesCount : 0,
       checkpointsCount: typeof parsed.checkpointsCount === 'number' ? parsed.checkpointsCount : 0,
@@ -112,7 +112,7 @@ function McpAppSurface() {
         nextFiles[taskId] = files;
       }
       applySnapshot({
-        agents: res.agents,
+        backends: res.backends,
         pendingApprovals: res.pendingApprovals,
         memoriesCount: res.memories.length,
         checkpointsCount: res.checkpoints.length,
@@ -257,7 +257,7 @@ function McpAppSurface() {
               <div class="border border-slate-200 rounded-md p-2.5">
                 <div class="text-slate-500">Agenti</div>
                 <div class="mt-0.5 text-base font-semibold font-mono tabular-nums">
-                  {ov().agents.filter((a) => a.breaker.status !== 'open').length}/{ov().agents.length}
+                  {ov().backends.filter((a) => a.breaker.status !== 'open').length}/{ov().backends.length}
                 </div>
               </div>
               <div class="border border-slate-200 rounded-md p-2.5">
@@ -288,7 +288,7 @@ function McpAppSurface() {
                 when={ov().pendingApprovals.length > 0}
                 fallback={
                   <div class="p-3 text-xs text-slate-500 border border-slate-200 rounded-md">
-                    Žádné patche nečekají na schválení. Spusť izolovaný úkol v roli coder pro hunk review.
+                    Žádné patche nečekají na schválení. Spusť izolovaný úkol v roli implementer pro hunk review.
                   </div>
                 }
               >

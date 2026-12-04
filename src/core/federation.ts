@@ -75,7 +75,7 @@ export const FederationPeerInputSchema = z
           return false;
         }
       }, 'URL musí být bezpečné HTTPS (nebo localhost HTTP) bez metadata adres a hesel.'),
-    roles: z.array(z.string().trim().min(1).max(48)).min(1).max(12).default(['scout', 'coder']),
+    roles: z.array(z.string().trim().min(1).max(48)).min(1).max(12).default(['scout', 'implementer']),
     authMode: z.enum(['none', 'bearer', 'mtls']).default('none'),
     authEnvVar: z
       .string()

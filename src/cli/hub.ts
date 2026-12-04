@@ -312,7 +312,7 @@ async function main(): Promise<void> {
           contextId: `job-${j.id}`,
           sourceHarness: 'mcp',
           executionOrigin: j.triggerType === 'git-hook' ? 'git-hook' : 'cron',
-          isolate: Boolean(cfg.roles[j.role]?.isolate),
+          isolate: Boolean(cfg.roleProfiles[j.role]?.isolate),
         });
         if (res.workspace) cleanupWorkspace(res.workspace);
         return { ok: res.ok, text: res.text };

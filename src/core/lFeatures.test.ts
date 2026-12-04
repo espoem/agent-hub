@@ -292,7 +292,7 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
         { objective: 'Test rollbacku při selhání vlny', abortOnFailure: true },
         async (req) => {
           calls += 1;
-          if (req.role === 'coder') {
+          if (req.role === 'implementer') {
             return { ok: false, text: 'Syntetická chyba implementace', durationMs: 8 };
           }
           return {
@@ -315,7 +315,7 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 
   it('enforces ToS guard modes on dag-node waves (blocks in strict-api-only, allows 1/vendor in cross-harness-official-cli)', () => {
     const cfg = loadConfig();
-    const claudeCfg = cfg.agents['claude-sub'];
+    const claudeCfg = cfg.backends['claude-sub'];
     const strictGuard = evaluateAgentTosGuard('claude-sub', claudeCfg, {
       origin: 'dag-node',
       mode: 'strict-api-only',
@@ -345,7 +345,7 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
     const badBearer = FederationPeerInputSchema.safeParse({
       name: 'Team Hub',
       url: 'https://hub.example.com',
-      roles: ['coder'],
+      roles: ['implementer'],
       authMode: 'bearer',
       authEnvVar: 'sk-raw-secret-not-allowed',
     });
@@ -354,7 +354,7 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
     const goodBearer = FederationPeerInputSchema.safeParse({
       name: 'Team Hub',
       url: 'https://hub.example.com',
-      roles: ['coder'],
+      roles: ['implementer'],
       authMode: 'bearer',
       authEnvVar: 'TEAM_HUB_TOKEN',
     });
@@ -368,7 +368,7 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
         res.end(
           JSON.stringify({
             name: 'Remote Loopback Hub',
-            skills: [{ id: 'scout' }, { id: 'coder' }],
+            skills: [{ id: 'scout' }, { id: 'implementer' }],
           }),
         );
         return;

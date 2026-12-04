@@ -29,8 +29,10 @@ const HARNESS_TARGET_FILES: Record<string, string> = {
   'claude-code': '.mcp.json',
   antigravity: '.agents/mcp_config.json',
   opencode: 'opencode.json',
-  'pi-agent': '.pi/mcp.json',
-  'github-copilot': '.vscode/mcp.json',
+  pi: '.pi/mcp.json',
+  copilot: '.vscode/mcp.json',
+  amp: '.amp/settings.json',
+  codex: '.codex/mcp.json',
   acp: '.zed/agent-hub-acp.json',
 };
 
@@ -155,8 +157,8 @@ export function buildProjectInstructions(
     (m) => m.kind === 'code_pattern' || m.kind === 'fact',
   );
 
-  const roleLines = Object.entries(cfg.roles).map(([roleId, rc]) => {
-    const chain = (rc.agents ?? rc.members ?? []).join(' -> ');
+  const roleLines = Object.entries(cfg.roleProfiles).map(([roleId, rc]) => {
+    const chain = (rc.backends ?? rc.members ?? []).join(' -> ');
     return `- \`${roleId}\` (${rc.strategy}${rc.isolate ? ', git worktree + INPUT_REQUIRED' : ''}): ${chain}`;
   });
 
@@ -182,7 +184,7 @@ export function buildProjectInstructions(
     '',
     '## Cross-Harness Handoff protokol',
     '- Při dosažení 85 % kvóty nebo přepínání harnessu zavolej MCP nástroj `session_handoff` nebo `memory_write`.',
-    '- Veškeré zápisy do kódu role `coder` musí projít přes izolovaný `git worktree` a lidské schválení (`review_patch`).',
+    '- Veškeré zápisy do kódu role `implementer` musí projít přes izolovaný `git worktree` a lidské schválení (`review_patch`).',
     '',
     '## Pravidla souladu s ToS (ochrana účtů a podporovaná rozhraní)',
     '- Nikdy neextrahuj ani neproxyuj OAuth tokeny spotřebitelských předplatných (Claude Pro/Max, Antigravity, Copilot, OpenCode Go) a nepoužívej Antigravity jako raw model proxy pro cizí agentní smyčku.',
@@ -201,7 +203,7 @@ export function buildProjectInstructions(
       id: 'agents-md',
       label: 'AGENTS.md (OpenCode / Pi / Antigravity / Univerzální)',
       targetFile: 'AGENTS.md',
-      harness: 'opencode / pi-agent / antigravity',
+      harness: 'opencode / pi / antigravity',
       header: '# AGENTS.md — Kanonické instrukce projektu (Agent Hub)\n',
     },
     {
@@ -215,7 +217,7 @@ export function buildProjectInstructions(
       id: 'copilot-md',
       label: '.github/copilot-instructions.md (GitHub Copilot)',
       targetFile: '.github/copilot-instructions.md',
-      harness: 'github-copilot',
+      harness: 'copilot',
       header: '# GitHub Copilot Instructions (Agent Hub)\n',
     },
     {
@@ -301,7 +303,7 @@ export async function runActiveHealthProbes(
 ): Promise<{ probedAt: string; results: HealthProbeItem[] }> {
   const results: HealthProbeItem[] = [];
 
-  for (const [agentId, a] of Object.entries(cfg.agents)) {
+  for (const [agentId, a] of Object.entries(cfg.backends)) {
     const t0 = Date.now();
     const brState = breakerStatusOf(agentId);
 
@@ -394,7 +396,7 @@ export interface PromptTemplate {
   id: string;
   title: string;
   category: 'Audit' | 'Migrace' | 'Review' | 'Handoff' | 'Refaktoring';
-  recommendedRole: 'architect' | 'coder' | 'scout' | 'council';
+  recommendedRole: 'architect' | 'implementer' | 'scout' | 'reviewer';
   description: string;
   arguments: Array<{ name: string; label: string; placeholder: string; required: boolean }>;
   render: (args: Record<string, string>) => string;
@@ -405,7 +407,7 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
     id: 'security-audit',
     title: 'Bezpečnostní audit modulu',
     category: 'Audit',
-    recommendedRole: 'council',
+    recommendedRole: 'reviewer',
     description: 'Víceagentní bezpečnostní revize vstupů, SQL dotazů, cest na disku, autentizace a práce s tajemstvími.',
     arguments: [
       { name: 'target_area', label: 'Cílová oblast / modul', placeholder: 'src/transports/a2aHttp.ts', required: true },
@@ -441,7 +443,7 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
     id: 'pr-review',
     title: 'Multi-Harness PR & Diff Review',
     category: 'Review',
-    recommendedRole: 'council',
+    recommendedRole: 'reviewer',
     description: 'Rychlé review diffu optikou architektury, výkonu, typové bezpečnosti a zpětné kompatibility.',
     arguments: [
       { name: 'scope', label: 'Popis změny / PR', placeholder: 'Přidání FinOps rozpočtů a hash-chain auditu', required: true },
@@ -457,7 +459,7 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
     id: 'solidjs-refactor',
     title: 'Optimalizace reaktivity SolidJS 2.x',
     category: 'Refaktoring',
-    recommendedRole: 'coder',
+    recommendedRole: 'implementer',
     description: 'Kontrola a refaktoring SolidJS 2.x komponent (keyed For, tracking scope v Show, nulová zbytečná re-tvorba DOM).',
     arguments: [
       { name: 'component_path', label: 'Cesta ke komponentě', placeholder: 'src/ui/components/AgentsView.tsx', required: true },

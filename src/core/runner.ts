@@ -24,18 +24,18 @@ import {
 } from './tosCompliance';
 import type {
   AdaptiveAgentScore,
-  AgentConfig,
   ExecutionHooks,
   ExecutionOrigin,
   ExecutionRequest,
   ExecutionResult,
+  ExecutorBackendConfig,
   HarnessId,
   HarnessQueueLaneSnapshot,
   HubConfig,
   HubDefaults,
   ProgressEvent,
   QuotaCheck,
-  RoleConfig,
+  RoleProfileConfig,
   ShadowBenchmarkResult,
   ShadowRunBranch,
   VerificationGateReport,
@@ -270,7 +270,7 @@ function buildSimulatedDiff(prompt: string): { diff: string; changedFiles: strin
 
 async function runSimulatorAgent(
   agentId: string,
-  cfg: AgentConfig,
+  cfg: ExecutorBackendConfig,
   req: ExecutionRequest,
   hubStore: HubStore,
   hooks: ExecutionHooks,
@@ -310,7 +310,7 @@ async function runSimulatorAgent(
   let diff = '';
   let changedFiles: string[] = [];
 
-  if (role === 'coder' || req.isolate) {
+  if (role === 'implementer' || req.isolate) {
     const sim = buildSimulatedDiff(userPrompt);
     diff = sim.diff;
     changedFiles = sim.changedFiles;
@@ -386,7 +386,7 @@ async function runSimulatorAgent(
 
 async function runCliAgent(
   agentId: string,
-  cfg: AgentConfig,
+  cfg: ExecutorBackendConfig,
   req: ExecutionRequest,
   defaults: HubDefaults,
   hubStore: HubStore,
@@ -884,7 +884,7 @@ async function readOpenRouterSseStream(
 
 async function runOpenRouterChain(
   agentId: string,
-  cfg: AgentConfig,
+  cfg: ExecutorBackendConfig,
   req: ExecutionRequest,
   defaults: HubDefaults,
   hubStore: HubStore,
@@ -1172,7 +1172,7 @@ async function runOpenRouterChain(
 
 async function runLocalLlmAgent(
   agentId: string,
-  cfg: AgentConfig,
+  cfg: ExecutorBackendConfig,
   req: ExecutionRequest,
   defaults: HubDefaults,
   hubStore: HubStore,
@@ -1189,7 +1189,7 @@ async function runLocalLlmAgent(
     return { ok: false, text: toErrorMessage(err) };
   }
 
-  const models = Array.isArray(cfg.models) && cfg.models.length > 0 ? cfg.models : ['qwen2.5-coder:7b'];
+  const models = Array.isArray(cfg.models) && cfg.models.length > 0 ? cfg.models : ['qwen4-local-14b'];
   const timeoutMs = Math.min(cfg.timeoutMs ?? defaults.timeoutMs, 25_000);
   const breakerOpts = {
     failureThreshold: cfg.failureThreshold ?? 1,
@@ -1333,12 +1333,12 @@ function resolveNextFallbackHarness(
   currentHarness: HarnessId,
   roleName?: string,
 ): HarnessId {
-  const roleCfg = roleName ? cfgDoc.roles[roleName] : undefined;
-  const chain = roleCfg?.agents ?? roleCfg?.members ?? Object.keys(cfgDoc.agents);
+  const roleCfg = roleName ? cfgDoc.roleProfiles[roleName] : undefined;
+  const chain = roleCfg?.backends ?? roleCfg?.members ?? Object.keys(cfgDoc.backends);
   const idx = chain.indexOf(currentAgentId);
   const ordered = idx >= 0 ? [...chain.slice(idx + 1), ...chain.slice(0, idx)] : chain;
   for (const nextId of ordered) {
-    const nextCfg = cfgDoc.agents[nextId];
+    const nextCfg = cfgDoc.backends[nextId];
     if (nextCfg && nextCfg.harness !== currentHarness) {
       return nextCfg.harness;
     }
@@ -1353,7 +1353,7 @@ export async function executeAgent(
   hooks: ExecutionHooks = {},
   hubStore: HubStore = defaultStore,
 ): Promise<ExecutionResult> {
-  const cfg = cfgDoc.agents[agentId];
+  const cfg = cfgDoc.backends[agentId];
   if (!cfg) return { ok: false, text: `Neznámý agent: ${agentId}` };
 
   const effectiveOrigin: ExecutionOrigin =
@@ -1628,13 +1628,13 @@ export function getAdaptiveRoleRanking(
   roleName: string,
   hubStore: HubStore = defaultStore,
 ): { ordered: string[]; scores: AdaptiveAgentScore[] } {
-  const roleCfg = cfgDoc.roles[roleName];
-  const baseAgents = roleCfg?.agents ?? roleCfg?.members ?? [];
+  const roleCfg = cfgDoc.roleProfiles[roleName];
+  const baseAgents = roleCfg?.backends ?? roleCfg?.members ?? [];
   if (baseAgents.length === 0) return { ordered: [], scores: [] };
   const samples = hubStore.getRecentTelemetrySamples(60);
   const quotaMap = new Map<string, QuotaCheck>();
   for (const agentId of baseAgents) {
-    const aCfg = cfgDoc.agents[agentId];
+    const aCfg = cfgDoc.backends[agentId];
     if (aCfg) quotaMap.set(agentId, hubStore.checkQuota(agentId, aCfg.quota));
   }
   return rankAgentsAdaptive(baseAgents, samples, quotaMap);
@@ -1664,7 +1664,7 @@ async function runFallbackChain(
     if (samples.length > 0) {
       const quotaMap = new Map<string, QuotaCheck>();
       for (const agentId of effectiveCandidates) {
-        const aCfg = cfgDoc.agents[agentId];
+        const aCfg = cfgDoc.backends[agentId];
         if (aCfg) quotaMap.set(agentId, hubStore.checkQuota(agentId, aCfg.quota));
       }
       effectiveCandidates = rankAgentsAdaptive(effectiveCandidates, samples, quotaMap).ordered;
@@ -1687,7 +1687,7 @@ async function runFallbackChain(
       continue;
     }
 
-    const candidateCfg = cfgDoc.agents[agentId];
+    const candidateCfg = cfgDoc.backends[agentId];
     const targetHarness: HarnessId = candidateCfg?.harness ?? 'ui';
 
     // Inject compacted cross-harness handoff capsule if switching harness mid-chain
@@ -1763,7 +1763,7 @@ async function runFallbackChain(
 
 async function runRaceStrategy(
   cfgDoc: HubConfig,
-  roleCfg: RoleConfig,
+  roleCfg: RoleProfileConfig,
   req: ExecutionRequest,
   hooks: ExecutionHooks,
   hubStore: HubStore,
@@ -1771,7 +1771,7 @@ async function runRaceStrategy(
   const excluded = new Set(Array.isArray(req.exclude_agents) ? req.exclude_agents : []);
   const { selfAgent } = getRuntimeContext();
   if (selfAgent) excluded.add(selfAgent);
-  const eligible = (roleCfg.agents ?? []).filter((id) => !excluded.has(id));
+  const eligible = (roleCfg.backends ?? []).filter((id) => !excluded.has(id));
 
   if (eligible.length <= 1) {
     return runFallbackChain(cfgDoc, eligible, req, hooks, hubStore);
@@ -1925,13 +1925,13 @@ async function runRaceStrategy(
 
 async function runCouncilStrategy(
   cfgDoc: HubConfig,
-  roleCfg: RoleConfig,
+  roleCfg: RoleProfileConfig,
   req: ExecutionRequest,
   hooks: ExecutionHooks,
   hubStore: HubStore,
 ): Promise<ExecutionResult> {
   const members = roleCfg.members ?? [];
-  const synthChain = roleCfg.synthesizer ?? roleCfg.agents ?? [];
+  const synthChain = roleCfg.synthesizer ?? roleCfg.backends ?? [];
 
   hooks.onProgress?.({
     phase: 'role_start',
@@ -1975,7 +1975,7 @@ async function runCouncilStrategy(
   if (opinions.length === 0) {
     const memberSet = new Set(members);
     const resilientFallback = synthChain.find(
-      (id) => !memberSet.has(id) && cfgDoc.agents[id]?.type === 'simulator',
+      (id) => !memberSet.has(id) && cfgDoc.backends[id]?.type === 'simulator',
     );
     if (resilientFallback) {
       const fbRes = await executeAgent(
@@ -2056,12 +2056,12 @@ export async function runRole(
   hubStore: HubStore = defaultStore,
 ): Promise<ExecutionResult> {
   const roleName = req.role || cfgDoc.defaults.defaultRole;
-  const roleCfg = cfgDoc.roles[roleName];
+  const roleCfg = cfgDoc.roleProfiles[roleName];
   if (!roleCfg) {
     return {
       ok: false,
       canceled: false,
-      text: `Neznámá role "${roleName}". Dostupné: ${Object.keys(cfgDoc.roles).join(', ')}`,
+      text: `Neznámá role "${roleName}". Dostupné: ${Object.keys(cfgDoc.roleProfiles).join(', ')}`,
     };
   }
   const strategy = roleCfg.strategy ?? 'fallback';
@@ -2069,7 +2069,7 @@ export async function runRole(
 
   if (strategy === 'race') return runRaceStrategy(cfgDoc, roleCfg, enrichedReq, hooks, hubStore);
   if (strategy === 'council') return runCouncilStrategy(cfgDoc, roleCfg, enrichedReq, hooks, hubStore);
-  return runFallbackChain(cfgDoc, roleCfg.agents ?? [], enrichedReq, hooks, hubStore);
+  return runFallbackChain(cfgDoc, roleCfg.backends ?? [], enrichedReq, hooks, hubStore);
 }
 
 // --- IDEA-21: Git Tree Hash & Semantic Cache Key Helpers for Read-Only Scout Queries ---
@@ -2120,7 +2120,7 @@ export async function runTaskWithIsolation(
   });
 
   const effectiveRole = req.agent ? req.role : policyDecision.effectiveRole;
-  const roleCfg = effectiveRole ? cfgDoc.roles[effectiveRole] : null;
+  const roleCfg = effectiveRole ? cfgDoc.roleProfiles[effectiveRole] : null;
   const wantIsolate = Boolean(req.isolate ?? policyDecision.isolate ?? roleCfg?.isolate ?? false);
   const isolationMode = req.isolationMode ?? roleCfg?.isolationMode ?? 'worktree';
 
@@ -2198,8 +2198,8 @@ export async function runTaskWithIsolation(
 
   let workspace: WorkspaceHandle | null = req.existingWorkspace ?? null;
   if (wantIsolate && !workspace) {
-    const candidates = req.agent ? [req.agent] : roleCfg?.agents ?? [];
-    const onlySimulator = candidates.length > 0 && candidates.every((id) => cfgDoc.agents[id]?.type === 'simulator');
+    const candidates = req.agent ? [req.agent] : roleCfg?.backends ?? [];
+    const onlySimulator = candidates.length > 0 && candidates.every((id) => cfgDoc.backends[id]?.type === 'simulator');
 
     if (onlySimulator) {
       workspace = {
@@ -2412,7 +2412,7 @@ export async function runShadowBenchmark(
   const contextId = opts.contextId || `bench-${id}`;
 
   const runBranch = async (agentId: string): Promise<ShadowRunBranch> => {
-    const aCfg = cfgDoc.agents[agentId];
+    const aCfg = cfgDoc.backends[agentId];
     const started = Date.now();
     const res = await runTaskWithIsolation(
       cfgDoc,

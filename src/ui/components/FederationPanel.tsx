@@ -16,7 +16,7 @@ interface FederationPanelProps {
 export function FederationPanel(props: FederationPanelProps) {
   const [name, setName] = createSignal('');
   const [url, setUrl] = createSignal('https://hub-gpu.team.internal');
-  const [rolesRaw, setRolesRaw] = createSignal('coder, architect');
+  const [rolesRaw, setRolesRaw] = createSignal('implementer, architect');
   const [authMode, setAuthMode] = createSignal<'none' | 'bearer' | 'mtls'>('bearer');
   const [authEnvVar, setAuthEnvVar] = createSignal('REMOTE_HUB_TOKEN');
   const [timeoutMs, setTimeoutMs] = createSignal('12000');

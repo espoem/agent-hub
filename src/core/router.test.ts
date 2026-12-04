@@ -2,11 +2,38 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runRole, runTaskWithIsolation } from './runner';
 import { HubStore, loadConfig } from './store';
+import type { HubConfig } from './types';
+
+/**
+ * Clones production config with explicit `local-simulator` test fallback tails and no network/local-llm
+ * backends in role chains so router tests never invoke live CLIs or external/local HTTP servers.
+ */
+function loadSimulatorFallbackConfig(): HubConfig {
+  const cfg = structuredClone(loadConfig());
+  cfg.roleProfiles.architect = {
+    ...cfg.roleProfiles.architect,
+    backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot', 'local-simulator'],
+  };
+  cfg.roleProfiles.implementer = {
+    ...cfg.roleProfiles.implementer,
+    backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot', 'local-simulator'],
+  };
+  cfg.roleProfiles.scout = {
+    ...cfg.roleProfiles.scout,
+    backends: ['claude-sub', 'opencode-go', 'antigravity', 'local-simulator'],
+  };
+  cfg.roleProfiles.reviewer = {
+    ...cfg.roleProfiles.reviewer,
+    members: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
+    synthesizer: ['copilot', 'antigravity', 'claude-sub', 'opencode-go', 'local-simulator'],
+  };
+  return cfg;
+}
 
 test('Fallback strategy automatically fails over on simulated quota limit and emits handoff capsule', async () => {
   const s = new HubStore(':memory:');
   try {
-    const cfg = loadConfig();
+    const cfg = loadSimulatorFallbackConfig();
     const res = await runTaskWithIsolation(
       cfg,
       {
@@ -14,7 +41,7 @@ test('Fallback strategy automatically fails over on simulated quota limit and em
         prompt: 'Navrhni sdílenou vrstvu paměti',
         contextId: 'ctx-fallback-test',
         sourceHarness: 'claude-code',
-        simulateLimitAgents: ['claude-sub', 'antigravity', 'opencode-go', 'pi-agent', 'github-copilot', 'local-llm'],
+        simulateLimitAgents: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot'],
       },
       {},
       s,
@@ -38,19 +65,19 @@ test('Fallback strategy automatically fails over on simulated quota limit and em
   }
 });
 
-test('Coder role with isolation generates unified diff for human-in-the-loop review', async () => {
+test('Implementer role with isolation generates unified diff for human-in-the-loop review', async () => {
   const s = new HubStore(':memory:');
   try {
-    const cfg = loadConfig();
+    const cfg = loadSimulatorFallbackConfig();
     const res = await runTaskWithIsolation(
       cfg,
       {
-        role: 'coder',
+        role: 'implementer',
         prompt: 'Přidej kontrolu prahu kvóty',
-        contextId: 'ctx-coder-diff',
+        contextId: 'ctx-implementer-diff',
         sourceHarness: 'opencode',
         isolate: true,
-        simulateLimitAgents: ['opencode-go', 'claude-sub', 'antigravity', 'pi-agent', 'github-copilot', 'local-llm'],
+        simulateLimitAgents: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
       },
       {},
       s,
@@ -67,14 +94,14 @@ test('Coder role with isolation generates unified diff for human-in-the-loop rev
 test('Race and council strategies complete reliably via resilient fallback layer', async () => {
   const s = new HubStore(':memory:');
   try {
-    const cfg = loadConfig();
+    const cfg = loadSimulatorFallbackConfig();
     const scoutRes = await runRole(
       cfg,
       {
         role: 'scout',
         prompt: 'Zkontroluj stav projektu',
         contextId: 'ctx-race-test',
-        simulateLimitAgents: ['opencode-go', 'antigravity', 'openrouter-free', 'local-llm', 'pi-agent'],
+        simulateLimitAgents: ['claude-sub', 'opencode-go', 'antigravity'],
       },
       {},
       s,
@@ -84,10 +111,10 @@ test('Race and council strategies complete reliably via resilient fallback layer
     const councilRes = await runRole(
       cfg,
       {
-        role: 'council',
+        role: 'reviewer',
         prompt: 'Zhodnoť bezpečnost sandboxu',
         contextId: 'ctx-council-test',
-        simulateLimitAgents: ['opencode-go', 'pi-agent', 'claude-sub', 'antigravity', 'github-copilot', 'local-llm'],
+        simulateLimitAgents: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
       },
       {},
       s,

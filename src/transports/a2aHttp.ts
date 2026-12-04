@@ -68,7 +68,7 @@ function getOrLoadTask(id: string): ActiveTaskRecord | null {
 }
 
 export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
-  const skills = Object.entries(cfgDoc.roles).map(([id, r]) => ({
+  const skills = Object.entries(cfgDoc.roleProfiles).map(([id, r]) => ({
     id,
     name: `Role: ${id} (${r.strategy ?? 'fallback'})`,
     description: r.description,
@@ -156,10 +156,10 @@ function extractA2aPayload(params: Record<string, unknown>, cfgDoc: HubConfig) {
       if (token === 'status' || token === 'hub-status') {
         return { kind: 'status' as const, reset: rest || undefined, prompt };
       }
-      if (cfgDoc.roles[token]) {
+      if (cfgDoc.roleProfiles[token]) {
         role = token;
         prompt = rest;
-      } else if (cfgDoc.agents[token]) {
+      } else if (cfgDoc.backends[token]) {
         agent = token;
         prompt = rest;
       }
@@ -595,7 +595,7 @@ function executeA2aTurn(
         return;
       }
 
-      const roleCfg = payload.role ? cfgDoc.roles[payload.role] : null;
+      const roleCfg = payload.role ? cfgDoc.roleProfiles[payload.role] : null;
       const requireApproval = Boolean(payload.requireApproval ?? roleCfg?.requireApproval ?? false);
       const reqObj = {
         taskId: record.id,

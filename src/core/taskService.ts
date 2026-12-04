@@ -50,13 +50,13 @@ export async function dispatchAndPersistTask(
   hooks: ExecutionHooks = {},
 ): Promise<DispatchTaskOutput> {
   const roleName = input.agent ? undefined : input.role || cfg.defaults.defaultRole;
-  const roleCfg = roleName ? cfg.roles[roleName] : undefined;
+  const roleCfg = roleName ? cfg.roleProfiles[roleName] : undefined;
   const taskId = input.taskId || randomUUID();
   const contextId = input.contextId || `ctx-${taskId.slice(0, 8)}`;
 
   const simulateLimitAgents: string[] = [];
   if (input.simulateLimitPrimary && roleCfg) {
-    const firstCandidate = roleCfg.agents?.[0] ?? roleCfg.members?.[0];
+    const firstCandidate = roleCfg.backends?.[0] ?? roleCfg.members?.[0];
     if (firstCandidate && firstCandidate !== 'local-simulator') {
       simulateLimitAgents.push(firstCandidate);
     }
@@ -228,7 +228,7 @@ export async function reviewPendingTaskPatch(
           sourceAgent: task.handledBy,
           title: `Schválený patch (${(task.pending?.changedFiles ?? []).join(', ')})`,
           content: `Uživatel schválil a aplikoval izolovaný diff z úkolu "${task.id}"${selectiveNote}.`,
-          tags: ['patch', 'approved', task.role ?? 'coder'],
+          tags: ['patch', 'approved', task.role ?? 'implementer'],
         });
       }
     });

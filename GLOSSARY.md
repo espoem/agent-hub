@@ -1,0 +1,41 @@
+# Agent Hub
+
+Agent Hub coordinates work across multiple AI coding harnesses while keeping the human conversation compact and isolating worker execution and review state.
+
+## Language
+
+**Runtime**:
+A provider environment or CLI platform that supplies models and execution adapters, identified canonically as `antigravity`, `claude-code`, `opencode`, `pi`, `copilot`, `amp`, `codex`, `openrouter`, `local-llm`, or `hub-simulator`.
+_Avoid_: Harness alias, `pi-agent`, `github-copilot`
+
+**Executor Backend**:
+A concrete runnable adapter inside a **Runtime**, holding CLI flags, stream format, endpoint URL, warm daemon settings, and quota or cooldown limits.
+_Avoid_: Agent, worker profile, role
+
+**Role Profile**:
+A logical cognitive assignment defining a `role_type`, capability flags, routing mode, ownership, read-only rules, and preferred models across multiple **Runtimes**.
+_Avoid_: Agent, `coder`, `council`
+
+**Model Catalog**:
+The versioned registry of known models, families, tiers, supported **Runtimes**, effort bounds, and capabilities, extensible through user or project overrides.
+_Avoid_: Hardcoded model list, legacy presets
+
+**Context Verifier**:
+The deterministic two-layer check that validates model metadata, fallback coverage, and live **Runtime** model availability before dispatch.
+_Avoid_: Best-effort lookup, implicit string pass-through
+
+**Fallback Chain**:
+The ordered sequence of verified candidate models across a **Role Profile**, **Runtime** tier defaults, and healthy cross-runtime alternatives that terminates in an **Escalation Payload** when exhausted in production.
+_Avoid_: Silent simulator fallback
+
+**Coordinator Context**:
+The persistent isolated state inside Agent Hub holding full worker transcripts, artifact references, review rounds, and author provenance.
+_Avoid_: Root history, chat log
+
+**Root Session**:
+The human-facing conversation acting as a thin control plane that submits intent and receives compact outcomes or **Escalation Payloads** without raw worker chatter.
+_Avoid_: Worker thread, execution session
+
+**Escalation Payload**:
+A bounded prompt surfaced to the **Root Session** only when human judgment or recovery is required, such as patch approval, high-risk review, unresolved disagreement, quota stop, or an exhausted **Fallback Chain**.
+_Avoid_: Raw error dump, log tail

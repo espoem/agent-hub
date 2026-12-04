@@ -16,7 +16,7 @@ function makeTempStore(): { store: HubStore; dir: string } {
 
 const TEST_CFG: HubConfig = {
   defaults: {
-    defaultRole: 'coder',
+    defaultRole: 'implementer',
     timeoutMs: 10_000,
     failureThreshold: 2,
     baseCooldownMs: 30_000,
@@ -29,7 +29,7 @@ const TEST_CFG: HubConfig = {
     dlpEnabled: true,
     scoutCacheTtlSec: 300,
   },
-  agents: {
+  backends: {
     'local-simulator': {
       type: 'simulator',
       harness: 'hub-simulator',
@@ -37,14 +37,14 @@ const TEST_CFG: HubConfig = {
       description: 'Test simulator',
     },
   },
-  roles: {
-    coder: {
+  roleProfiles: {
+    implementer: {
       strategy: 'fallback',
-      description: 'Test coder',
+      description: 'Test implementer',
       isolate: true,
       isolationMode: 'worktree',
       requireApproval: true,
-      agents: ['local-simulator'],
+      backends: ['local-simulator'],
     },
   },
 };
@@ -133,7 +133,7 @@ describe('Code review hardening invariants', () => {
         id: 'task-review-1',
         contextId: 'ctx-review',
         state: 'input-required',
-        role: 'coder',
+        role: 'implementer',
         sourceHarness: 'mcp',
         handledBy: 'local-simulator',
         outputText: 'Generated sample diff',
@@ -148,7 +148,7 @@ describe('Code review hardening invariants', () => {
           changedFiles: ['src/sample.ts'],
           req: {
             prompt: 'Add constant b',
-            role: 'coder',
+            role: 'implementer',
             contextId: 'ctx-review',
             sourceHarness: 'mcp',
           },
@@ -183,7 +183,7 @@ describe('Code review hardening invariants', () => {
 
       // Dispatch via taskService persists completed/pending task cleanly
       const dispatched = await dispatchAndPersistTask(store, TEST_CFG, {
-        role: 'coder',
+        role: 'implementer',
         prompt: 'Implement guard check',
         sourceHarness: 'ui',
         isolate: true,

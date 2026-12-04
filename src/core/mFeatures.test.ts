@@ -11,6 +11,7 @@ import {
   computeLocalEmbedding,
   cosineSimilarity,
   DEFAULT_ROUTING_POLICIES,
+  defaultNetworkPolicyForRole,
   evaluateRoutingPolicy,
   rankAgentsAdaptive,
 } from './policies';
@@ -81,7 +82,7 @@ test('IDEA-02: Immutable Checkpoints & Replay preserve snapshot and restore dele
     assert.ok(replay.replayEnvelope.includes('AGENT HUB CHECKPOINT REPLAY'));
 
     // Replaying a second time deduplicates (idempotent, zero duplicate inflation)
-    const replay2 = s.replayCheckpoint(cp.id, 'pi-agent');
+    const replay2 = s.replayCheckpoint(cp.id, 'pi');
     assert.equal(replay2.restoredMemories, 0);
     assert.equal(replay2.skippedMemories, 1);
 
@@ -207,7 +208,7 @@ test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutati
     targetFiles: ['src/core/auth/verifier.ts'],
   });
   assert.equal(secDecision.matchedRuleId, 'policy-auth-security');
-  assert.equal(secDecision.effectiveRole, 'council');
+  assert.equal(secDecision.effectiveRole, 'reviewer');
   assert.equal(secDecision.isolate, true);
   assert.equal(secDecision.runGate, true);
   assert.equal(secDecision.networkPolicy.mode, 'localhost-only');
@@ -266,7 +267,7 @@ test('IDEA-09: Verification Gate runs cleanly in virtual mode and attaches gateR
       cfg,
       {
         agent: 'local-simulator',
-        role: 'coder',
+        role: 'implementer',
         prompt: 'Přidej kontrolu do src/core/store.ts',
         targetFiles: ['src/core/store.ts'],
         contextId: 'ctx-gate-test',
@@ -310,7 +311,7 @@ test('IDEA-13 & IDEA-15: Hunk-level selective patch builder & zero-shadow-lock w
       id: 'task-pending-1',
       contextId: 'ctx-a',
       state: 'input-required',
-      role: 'coder',
+      role: 'implementer',
       sourceHarness: 'opencode',
       handledBy: 'opencode-go',
       outputText: '',
@@ -332,7 +333,7 @@ test('IDEA-13 & IDEA-15: Hunk-level selective patch builder & zero-shadow-lock w
       id: 'task-done-2',
       contextId: 'ctx-b',
       state: 'completed',
-      role: 'coder',
+      role: 'implementer',
       sourceHarness: 'claude-code',
       handledBy: 'claude-sub',
       outputText: '',
@@ -459,4 +460,23 @@ test('IDEA-30: Plugin SDK discovers sample plugin safely and blocks path travers
   assert.equal(secPlugin.kind, 'strategy');
 
   assert.throws(() => discoverPlugins('../../etc', process.cwd()), /mimo povolený pracovní adresář/);
+});
+
+test('defaultNetworkPolicyForRole enforces deny-all on all readOnly roles and localhost-only on implementer/integrator', () => {
+  for (const roRole of [
+    'dispatcher',
+    'scout',
+    'researcher',
+    'visual',
+    'juror',
+    'verifier',
+    'reviewer',
+    'challenger',
+    'advisor',
+  ]) {
+    assert.equal(defaultNetworkPolicyForRole(roRole).mode, 'deny-all', `Expected deny-all for ${roRole}`);
+  }
+  assert.equal(defaultNetworkPolicyForRole('custom-ro', { readOnly: true }).mode, 'deny-all');
+  assert.equal(defaultNetworkPolicyForRole('implementer').mode, 'localhost-only');
+  assert.equal(defaultNetworkPolicyForRole('integrator').mode, 'localhost-only');
 });

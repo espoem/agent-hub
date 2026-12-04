@@ -234,7 +234,7 @@ const RAW_IDEAS: RawIdea[] = [
       dx: { importance: 8.8, feasibility: 8.0 },
       finops: { importance: 7.8, feasibility: 8.3 },
     },
-    verdict: 'Nezbytné při souběžném spouštění více coder agentů na jednom repozitáři.',
+    verdict: 'Nezbytné při souběžném spouštění více implementer agentů na jednom repozitáři.',
   },
   {
     id: 'IDEA-16',
@@ -286,7 +286,7 @@ const RAW_IDEAS: RawIdea[] = [
     title: 'Síťová karanténa v OS sandboxu (allowlist domén na úrovni role)',
     category: 'Bezpečnost & Sandbox',
     description:
-      'Rozšíření Seatbelt/bwrap sandboxu o řízení odchozího síťového provozu: např. role `coder` smí jen na localhost/registry balíčků, zatímco `scout` je plně read-only.',
+      'Rozšíření Seatbelt/bwrap sandboxu o řízení odchozího síťového provozu: např. role `implementer` smí jen na localhost/registry balíčků, zatímco `scout` je plně read-only.',
     effort: 'M',
     councilVotes: {
       architect: { importance: 8.0, feasibility: 7.4 },

@@ -28,8 +28,10 @@ const HARNESS_OPTIONS: Array<{ id: HarnessId; label: string }> = [
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'antigravity', label: 'Google Antigravity (agy)' },
   { id: 'opencode', label: 'OpenCode' },
-  { id: 'pi-agent', label: 'Pi Agent' },
-  { id: 'github-copilot', label: 'GitHub Copilot' },
+  { id: 'pi', label: 'Pi Agent' },
+  { id: 'copilot', label: 'GitHub Copilot' },
+  { id: 'amp', label: 'Amp' },
+  { id: 'codex', label: 'Codex' },
   { id: 'local-llm', label: 'Lokální LLM (Ollama / LM Studio)' },
   { id: 'ui', label: 'Agent Hub UI' },
 ];
@@ -44,7 +46,7 @@ const STATE_LABELS: Record<string, { text: string; tone: string }> = {
 };
 
 export function OverviewView(props: OverviewViewProps) {
-  const [role, setRole] = createSignal('coder');
+  const [role, setRole] = createSignal('implementer');
   const [sourceHarness, setSourceHarness] = createSignal<HarnessId>('claude-code');
   const [contextId, setContextId] = createSignal('ctx-auth-migration');
   const [selectedTemplateId, setSelectedTemplateId] = createSignal('');
@@ -68,10 +70,10 @@ export function OverviewView(props: OverviewViewProps) {
   const [selectedHunkIds, setSelectedHunkIds] = createSignal<string[]>([]);
   const [liveConflicts, setLiveConflicts] = createSignal<WorktreeConflict[]>([]);
 
-  const roleEntries = createMemo(() => Object.entries(props.data.roles));
+  const roleEntries = createMemo(() => Object.entries(props.data.roleProfiles));
 
   const healthyAgentsCount = createMemo(
-    () => props.data.agents.filter((a) => a.breaker.status !== 'open' && a.quotaStatus.allowed).length,
+    () => props.data.backends.filter((a) => a.breaker.status !== 'open' && a.quotaStatus.allowed).length,
   );
 
   const activeTask = createMemo<TaskRecord | null>(() => {
@@ -123,7 +125,7 @@ export function OverviewView(props: OverviewViewProps) {
 
   const handleRoleChange = (nextRole: string) => {
     setRole(nextRole);
-    const cfg = props.data.roles[nextRole];
+    const cfg = props.data.roleProfiles[nextRole];
     if (cfg) {
       setIsolate(Boolean(cfg.isolate));
       setRequireApproval(Boolean(cfg.requireApproval));
@@ -283,7 +285,7 @@ export function OverviewView(props: OverviewViewProps) {
           <div class="text-xs font-medium text-slate-500">Zdravé vrstvy agentů</div>
           <div class="mt-2 flex items-baseline gap-2">
             <span class="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-              {healthyAgentsCount()}/{props.data.agents.length}
+              {healthyAgentsCount()}/{props.data.backends.length}
             </span>
             <span class="text-xs text-emerald-700">aktivní</span>
           </div>
@@ -554,7 +556,7 @@ export function OverviewView(props: OverviewViewProps) {
               <span class="text-xs text-slate-500 truncate">
                 Řetězec:{' '}
                 <span class="font-mono text-slate-700">
-                  {(props.data.roles[role()]?.agents ?? props.data.roles[role()]?.members ?? []).slice(0, 4).join(' -> ')}
+                  {(props.data.roleProfiles[role()]?.backends ?? props.data.roleProfiles[role()]?.members ?? []).slice(0, 4).join(' -> ')}
                 </span>
               </span>
               <button

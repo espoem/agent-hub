@@ -183,3 +183,30 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 3. Ověř `npm run lint && npm test && npm run build`.
 4. Zkontroluj `/api/tos/audit` a `/api/sandbox/probe` po restartu.
 5. Ověř `npm run hub -- --verify-chain` (`valid: true`).
+
+---
+
+## 5. Upgrade a rollback (kanonická migrace v2)
+
+Před převodem starších databázových záznamů (`coder`, `council`, `pi-agent`, `github-copilot`) vytvoří `HubStore` automaticky atomický snapshot databáze pomocí `VACUUM INTO` do souboru `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak`.
+
+### Postup bezpečného rollbacku na předchozí verzi
+
+1. Zastav běžící daemon a bridge procesy:
+   ```bash
+   npm run hub -- --stop
+   ```
+2. Vrať kód (a případnou upravenou konfiguraci) na původní revizi, například:
+   ```bash
+   git revert <commit-sha>
+   ```
+3. Obnov databázi ze snapshotu před migrací a odstraň případné WAL soubory nové verze:
+   ```bash
+   rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
+   cp data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak data/agent-hub.sqlite
+   ```
+4. Spusť daemon znovu a obnov Web UI / MCP / ACP klienty.
+
+### Nesoulad `apiVersion`
+
+Pokud klient nebo CLI bridge ohlásí nesoulad `apiVersion` oproti běžícímu daemonu, zastav starý daemon příkazem `npm run hub -- --stop` a spusť požadovanou operaci znovu (daemon se automaticky nastartuje v aktuální verzi).
