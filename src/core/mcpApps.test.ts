@@ -112,8 +112,8 @@ test('MCP server exposes Antigravity aux_pane/global entrypoints, inline tools, 
     const stateCall = await client.callTool({ name: 'hub_app_state', arguments: {} });
     const textContent = (stateCall.content as Array<{ type: string; text?: string }>)[0]?.text;
     assert.ok(textContent, 'hub_app_state must return JSON text payload');
-    const parsedState = JSON.parse(textContent) as { agents: unknown[]; pendingApprovals: unknown[] };
-    assert.ok(Array.isArray(parsedState.agents) && parsedState.agents.length > 0);
+    const parsedState = JSON.parse(textContent) as { backends: unknown[]; pendingApprovals: unknown[] };
+    assert.ok(Array.isArray(parsedState.backends) && parsedState.backends.length > 0);
     assert.ok(Array.isArray(parsedState.pendingApprovals));
   } finally {
     await client.close();

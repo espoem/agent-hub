@@ -1,18 +1,29 @@
 import { z } from 'zod';
-import type { HarnessId } from './types';
+import type { HarnessId, RuntimeId } from './types';
+
+/**
+ * Single source of truth for all supported RuntimeId values across orchestration configs and backends.
+ */
+export const RUNTIME_IDS = [
+  'antigravity',
+  'claude-code',
+  'opencode',
+  'pi',
+  'copilot',
+  'amp',
+  'codex',
+  'openrouter',
+  'local-llm',
+  'hub-simulator',
+] as const satisfies readonly RuntimeId[];
+
+export const RuntimeIdSchema = z.enum(RUNTIME_IDS);
 
 /**
  * Single source of truth for all supported HarnessId values across HTTP, MCP, A2A, ACP, and plugins.
  */
 export const HARNESS_IDS = [
-  'claude-code',
-  'antigravity',
-  'opencode',
-  'pi-agent',
-  'github-copilot',
-  'openrouter',
-  'local-llm',
-  'hub-simulator',
+  ...RUNTIME_IDS,
   'mcp',
   'a2a',
   'acp',

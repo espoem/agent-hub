@@ -32,7 +32,7 @@ import type {
   ParsedPatchFile,
   PluginRegistrySnapshot,
   QuotaCheck,
-  RoleConfig,
+  RoleProfileConfig,
   RoutingPolicyDecision,
   RoutingPolicyRule,
   SandboxBackendProbe,
@@ -54,12 +54,12 @@ export interface PromptTemplateItem {
   id: string;
   title: string;
   category: 'Audit' | 'Migrace' | 'Review' | 'Handoff' | 'Refaktoring';
-  recommendedRole: 'architect' | 'coder' | 'scout' | 'council';
+  recommendedRole: 'architect' | 'implementer' | 'scout' | 'reviewer';
   description: string;
   arguments: Array<{ name: string; label: string; placeholder: string; required: boolean }>;
 }
 
-export interface AgentOverviewItem {
+export interface BackendOverviewItem {
   id: string;
   type: 'cli' | 'openrouter' | 'local-llm' | 'simulator';
   harness: HarnessId;
@@ -95,8 +95,8 @@ export interface OverviewResponse {
     mcpAppUrl: string;
   };
   defaults: HubDefaults;
-  roles: Record<string, RoleConfig>;
-  agents: AgentOverviewItem[];
+  roleProfiles: Record<string, RoleProfileConfig>;
+  backends: BackendOverviewItem[];
   warmPool: Array<{ agentId: string; active: boolean; pid?: number }>;
   telemetry: TelemetrySummaryRow[];
   tasks: TaskRecord[];

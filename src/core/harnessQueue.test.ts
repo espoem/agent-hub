@@ -107,8 +107,8 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
         minIntervalMs: 50,
       }),
       q.acquire({
-        harness: 'github-copilot',
-        agentId: 'github-copilot',
+        harness: 'copilot',
+        agentId: 'copilot',
         contextId: 'session-2',
         origin: 'interactive',
         maxConcurrent: 1,
@@ -212,8 +212,8 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
     const q = new HarnessQueueManager();
 
     const active = await q.acquire({
-      harness: 'github-copilot',
-      agentId: 'github-copilot',
+      harness: 'copilot',
+      agentId: 'copilot',
       contextId: 's1',
       origin: 'interactive',
       maxConcurrent: 1,
@@ -224,8 +224,8 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
     assert.equal(active.acquired, true);
 
     const queuedWaiter = q.acquire({
-      harness: 'github-copilot',
-      agentId: 'github-copilot',
+      harness: 'copilot',
+      agentId: 'copilot',
       contextId: 's2',
       origin: 'interactive',
       maxConcurrent: 1,
@@ -235,8 +235,8 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
     });
 
     const overflow = await q.acquire({
-      harness: 'github-copilot',
-      agentId: 'github-copilot',
+      harness: 'copilot',
+      agentId: 'copilot',
       contextId: 's3',
       origin: 'interactive',
       maxConcurrent: 1,

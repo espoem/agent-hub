@@ -1,18 +1,106 @@
 export type StrategyType = 'fallback' | 'race' | 'council';
 
-export type HarnessId =
-  | 'claude-code'
+export type RuntimeId =
   | 'antigravity'
+  | 'claude-code'
   | 'opencode'
-  | 'pi-agent'
-  | 'github-copilot'
+  | 'pi'
+  | 'copilot'
+  | 'amp'
+  | 'codex'
   | 'openrouter'
   | 'local-llm'
-  | 'hub-simulator'
-  | 'mcp'
-  | 'a2a'
-  | 'acp'
-  | 'ui';
+  | 'hub-simulator';
+
+export type HarnessId = RuntimeId | 'mcp' | 'a2a' | 'acp' | 'ui';
+
+export type RoleType =
+  | 'dispatcher'
+  | 'orchestrator'
+  | 'scout'
+  | 'researcher'
+  | 'planner'
+  | 'architect'
+  | 'implementer'
+  | 'verifier'
+  | 'reviewer'
+  | 'juror'
+  | 'challenger'
+  | 'integrator'
+  | 'advisor'
+  | 'designer';
+
+export type ModelTier = 'cheap' | 'standard' | 'capable';
+
+export type EffortLevel =
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
+
+export type ExecutionRoute = 'inline' | 'ephemeral' | 'durable';
+
+export type ContextMode =
+  | 'minimal_handoff'
+  | 'decision_context'
+  | 'independent_review'
+  | 'blind_eval';
+
+export type OwnershipMode =
+  | 'root_owned'
+  | 'worker_owned'
+  | 'subtree_owned'
+  | 'review_only';
+
+export type ArtifactMode =
+  | 'none'
+  | 'findings'
+  | 'plan'
+  | 'architecture'
+  | 'implementation'
+  | 'review'
+  | 'design'
+  | 'integration';
+
+export interface ModelCandidateSpec {
+  runtime?: RuntimeId;
+  model: string;
+  effort?: EffortLevel;
+}
+
+export type ModelCandidateEntry = string | ModelCandidateSpec;
+
+export interface RoleRoutingConfig {
+  routes: ExecutionRoute[];
+  default_route: ExecutionRoute;
+  context_mode: ContextMode;
+  ownership: OwnershipMode;
+  artifact_mode: ArtifactMode;
+  can_nest: boolean;
+  allowed_artifact_modes: ArtifactMode[];
+}
+
+export interface RuntimeCatalogModelEntry {
+  id: string;
+  rawId?: string;
+  provider?: string;
+  capabilities?: string[];
+  contextWindow?: number;
+}
+
+export interface RuntimeCatalogSnapshot {
+  runtimeId: RuntimeId;
+  models: string[];
+  entries: RuntimeCatalogModelEntry[];
+  fetchedAt: string;
+  ttlMs: number;
+  source: 'cli' | 'cache' | 'static' | 'override';
+  stale?: boolean;
+  error?: string | null;
+}
 
 export type AgentType = 'cli' | 'openrouter' | 'local-llm' | 'simulator';
 
@@ -205,7 +293,7 @@ export interface WarmDaemonConfig {
   idleShutdownMs?: number;
 }
 
-export interface AgentConfig {
+export interface ExecutorBackendConfig {
   type: AgentType;
   harness: HarnessId;
   layer: string;
@@ -231,16 +319,23 @@ export interface AgentConfig {
   maxCooldownMs?: number;
 }
 
-export interface RoleConfig {
+export interface RoleProfileConfig {
   strategy: StrategyType;
-  description: string;
-  agents?: string[];
+  description?: string;
+  backends?: string[];
   members?: string[];
   synthesizer?: string[];
   hedgeDelayMs?: number;
   isolate?: boolean;
   isolationMode?: IsolationMode;
   requireApproval?: boolean;
+  roleType?: RoleType;
+  modelTier?: ModelTier;
+  effort?: EffortLevel;
+  readOnly?: boolean;
+  capabilities?: string[];
+  routing?: RoleRoutingConfig;
+  models?: ModelCandidateEntry[];
 }
 
 export type TosCoordinationMode = 'cross-harness-official-cli' | 'strict-api-only';
@@ -295,8 +390,8 @@ export interface HubDefaults {
 
 export interface HubConfig {
   defaults: HubDefaults;
-  roles: Record<string, RoleConfig>;
-  agents: Record<string, AgentConfig>;
+  roleProfiles: Record<string, RoleProfileConfig>;
+  backends: Record<string, ExecutorBackendConfig>;
 }
 
 export interface BreakerRecord {

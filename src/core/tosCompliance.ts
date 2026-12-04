@@ -1,6 +1,6 @@
 import type {
-  AgentConfig,
   ExecutionOrigin,
+  ExecutorBackendConfig,
   HarnessId,
   HubConfig,
   TosCoordinationMode,
@@ -122,8 +122,10 @@ export const TOS_AUDIT_HARNESS_ORDER: readonly HarnessId[] = [
   'claude-code',
   'antigravity',
   'opencode',
-  'pi-agent',
-  'github-copilot',
+  'pi',
+  'copilot',
+  'amp',
+  'codex',
   'openrouter',
   'local-llm',
   'hub-simulator',
@@ -242,8 +244,8 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
       requiresOfficialBinaryOnly: true,
     },
   },
-  'pi-agent': {
-    harness: 'pi-agent',
+  pi: {
+    harness: 'pi',
     name: 'Pi Coding Agent',
     vendor: 'Pi (MIT Open Source)',
     riskLevel: 'medium',
@@ -278,8 +280,8 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
       requiresOfficialBinaryOnly: true,
     },
   },
-  'github-copilot': {
-    harness: 'github-copilot',
+  copilot: {
+    harness: 'copilot',
     name: 'GitHub Copilot',
     vendor: 'GitHub / Microsoft',
     riskLevel: 'high',
@@ -308,6 +310,68 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
       maxConcurrentCalls: 1,
       minIntervalMs: 3000,
       apiKeyEnvVars: [],
+      requiresOfficialBinaryOnly: true,
+    },
+  },
+  amp: {
+    harness: 'amp',
+    name: 'Sourcegraph Amp',
+    vendor: 'Sourcegraph',
+    riskLevel: 'medium',
+    defaultBillingMode: 'api-key-byok',
+    policySummary:
+      'Sourcegraph Amp CLI podléhá podmínkám Sourcegraph účtu a poskytovatelů modelů. Hub serializuje spouštění přes FIFO frontu (max 1 souběžný běh bez AMP_API_KEY) a blokuje bezobslužný cron na uživatelském OAuth přihlášení.',
+    officialAccessRule:
+      'Výhradně oficiální binárka amp přes FIFO frontu (max 1 souběžný běh); pro bezobslužný cron použít AMP_API_KEY nebo local-llm.',
+    prohibitedPatterns: [
+      'Bezobslužné cron smyčky a git hooky bez explicitního AMP_API_KEY',
+      'Extrakce OAuth relace nebo neautorizované paralelní burst volání',
+    ],
+    safeAlternatives: [
+      'Nastavit AMP_API_KEY pro automatizované běhy',
+      'Použít local-llm (Ollama) nebo jiný API-key harness pro bezobslužné úlohy',
+    ],
+    guardrails: {
+      allowUnattendedCron: false,
+      allowGitHookTrigger: false,
+      allowParallelRace: false,
+      allowCouncilFanout: false,
+      allowShadowBenchmark: false,
+      allowForceBypassQuota: false,
+      maxConcurrentCalls: 1,
+      minIntervalMs: 1500,
+      apiKeyEnvVars: ['AMP_API_KEY'],
+      requiresOfficialBinaryOnly: true,
+    },
+  },
+  codex: {
+    harness: 'codex',
+    name: 'OpenAI Codex CLI',
+    vendor: 'OpenAI',
+    riskLevel: 'medium',
+    defaultBillingMode: 'consumer-subscription',
+    policySummary:
+      'OpenAI Codex CLI při přihlášení přes ChatGPT předplatné podléhá limitům účtu a pravidlům proti automatizovanému zneužití. Hub spouští výhradně oficiální binárku codex přes FIFO frontu (max 1 souběžné volání, rozestup 2s) a pro bezobslužný cron vyžaduje OPENAI_API_KEY.',
+    officialAccessRule:
+      'Oficiální codex CLI přes per-vendor FIFO frontu pro interaktivní dotazy; pro bezobslužný cron a paralelní běhy nastavit OPENAI_API_KEY.',
+    prohibitedPatterns: [
+      'Bezobslužné cron úlohy nebo git hooky přes ChatGPT OAuth předplatné bez OPENAI_API_KEY',
+      'Extrakce OAuth tokenů z ~/.codex nebo duplicitní paralelní volání',
+    ],
+    safeAlternatives: [
+      'Nastavit OPENAI_API_KEY (platform.openai.com) pro bezobslužné úlohy',
+      'Použít local-llm (Ollama) pro offline automatizaci',
+    ],
+    guardrails: {
+      allowUnattendedCron: false,
+      allowGitHookTrigger: false,
+      allowParallelRace: false,
+      allowCouncilFanout: false,
+      allowShadowBenchmark: false,
+      allowForceBypassQuota: false,
+      maxConcurrentCalls: 1,
+      minIntervalMs: 2000,
+      apiKeyEnvVars: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
       requiresOfficialBinaryOnly: true,
     },
   },
@@ -451,7 +515,7 @@ export function getHarnessTosPolicy(harness: HarnessId): HarnessTosPolicy {
 
 export function hasConfiguredApiKey(
   harness: HarnessId,
-  agentCfg?: Pick<AgentConfig, 'env'>,
+  agentCfg?: Pick<ExecutorBackendConfig, 'env'>,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   const policy = HARNESS_TOS_POLICIES[harness];
@@ -466,7 +530,7 @@ export function hasConfiguredApiKey(
 
 export function detectHarnessBillingMode(
   harness: HarnessId,
-  agentCfg?: Pick<AgentConfig, 'type' | 'env'>,
+  agentCfg?: Pick<ExecutorBackendConfig, 'type' | 'env'>,
   env: NodeJS.ProcessEnv = process.env,
 ): 'api-key' | 'subscription' | 'free-tier' | 'local' {
   if (harness === 'local-llm' || harness === 'hub-simulator' || agentCfg?.type === 'simulator' || agentCfg?.type === 'local-llm') {
@@ -502,7 +566,7 @@ export function isOfficialAntigravityBinary(cmd?: string): boolean {
  * non-official binary, raw model proxy repurposing, or OAuth token extraction/shims.
  */
 export function detectAntigravityClause6Violation(
-  cfg: Pick<AgentConfig, 'type' | 'cmd' | 'args' | 'env'>,
+  cfg: Pick<ExecutorBackendConfig, 'type' | 'cmd' | 'args' | 'env'>,
 ): { message: string; remediation: string } | null {
   if (cfg.type !== 'cli') {
     return {
@@ -562,7 +626,7 @@ export function hasAntigravityCustomAgentFlag(args?: string[]): boolean {
  */
 export function evaluateAgentTosGuard(
   agentId: string,
-  cfg: AgentConfig,
+  cfg: ExecutorBackendConfig,
   ctx: {
     origin?: ExecutionOrigin;
     mode?: TosCoordinationMode;
@@ -841,7 +905,7 @@ export function auditHubConfigTosCompliance(
 
   for (const harnessId of TOS_AUDIT_HARNESS_ORDER) {
     const policy = HARNESS_TOS_POLICIES[harnessId];
-    const harnessAgents = Object.entries(cfg.agents).filter(([, a]) => a.harness === harnessId);
+    const harnessAgents = Object.entries(cfg.backends).filter(([, a]) => a.harness === harnessId);
     const configuredAgentIds = harnessAgents.map(([id]) => id);
     const harnessFindings: TosAuditFinding[] = [];
 
@@ -920,11 +984,11 @@ export function auditHubConfigTosCompliance(
 
       // 4. Role strategy checks (mode-aware)
       const isSubscription = detectHarnessBillingMode(harnessId, aCfg, env) === 'subscription';
-      for (const [roleName, roleCfg] of Object.entries(cfg.roles)) {
+      for (const [roleName, roleCfg] of Object.entries(cfg.roleProfiles)) {
         if (coordinationMode === 'strict-api-only') {
           if (
             roleCfg.strategy === 'race' &&
-            roleCfg.agents?.includes(agentId) &&
+            roleCfg.backends?.includes(agentId) &&
             !policy.guardrails.allowParallelRace &&
             isSubscription
           ) {
@@ -956,7 +1020,7 @@ export function auditHubConfigTosCompliance(
           // allowed, but zero-delay race on subscriptions emits an advisory warning.
           if (
             roleCfg.strategy === 'race' &&
-            roleCfg.agents?.includes(agentId) &&
+            roleCfg.backends?.includes(agentId) &&
             (roleCfg.hedgeDelayMs ?? 4500) <= 0
           ) {
             harnessFindings.push({
@@ -971,7 +1035,7 @@ export function auditHubConfigTosCompliance(
       }
 
       // 5. Advisory warning when Pi Agent has no BYOK API key detected in env
-      if (harnessId === 'pi-agent' && isSubscription) {
+      if (harnessId === 'pi' && isSubscription) {
         harnessFindings.push({
           severity: 'warn',
           scope: `agent:${agentId}`,
@@ -986,15 +1050,15 @@ export function auditHubConfigTosCompliance(
 
     // 6. In ALL modes: block duplicate same-vendor subscription fan-out inside a single role
     //    (e.g. two Claude subscription aliases in the same council.members or race role).
-    for (const [roleName, roleCfg] of Object.entries(cfg.roles)) {
+    for (const [roleName, roleCfg] of Object.entries(cfg.roleProfiles)) {
       const targetList =
         roleCfg.strategy === 'council'
           ? (roleCfg.members ?? [])
           : roleCfg.strategy === 'race'
-            ? (roleCfg.agents ?? [])
+            ? (roleCfg.backends ?? [])
             : [];
       const sameVendorSubs = targetList.filter((id) => {
-        const aCfg = cfg.agents[id];
+        const aCfg = cfg.backends[id];
         return (
           aCfg?.harness === harnessId &&
           detectHarnessBillingMode(harnessId, aCfg, env) === 'subscription'

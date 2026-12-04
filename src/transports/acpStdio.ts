@@ -24,8 +24,8 @@ export interface AcpStdioOptions {
 
 interface DaemonOverviewSubset {
   defaults?: { defaultRole?: string };
-  roles?: Record<string, { strategy?: string; description?: string; isolate?: boolean }>;
-  agents?: Array<{
+  roleProfiles?: Record<string, { strategy?: string; description?: string; isolate?: boolean }>;
+  backends?: Array<{
     id: string;
     breaker?: { status?: string; remainingSec?: number };
     quotaStatus?: { used?: number; max?: number; windowMinutes?: number };
@@ -84,7 +84,7 @@ async function daemonFetchJson<T>(
 
 function formatDaemonStatusSummary(overview: DaemonOverviewSubset, daemonUrl: string): string {
   const lines = [`Agent Hub (centrální singleton daemon: ${daemonUrl})`];
-  for (const agent of overview.agents ?? []) {
+  for (const agent of overview.backends ?? []) {
     const br = agent.breaker?.status ?? 'closed';
     const quota = agent.quotaStatus?.max
       ? `${agent.quotaStatus.used ?? 0}/${agent.quotaStatus.max} (${agent.quotaStatus.windowMinutes ?? 0}m)`
@@ -154,12 +154,12 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
         token: options.token,
         fetchImpl: options.fetchImpl,
       });
-      const roles = overview.roles ?? {};
+      const roles = overview.roleProfiles ?? {};
       const defaultRole = overview.defaults?.defaultRole ?? Object.keys(roles)[0] ?? 'scout';
       return { defaultRole, roles, localCfg: null };
     }
     const localCfg = loadConfig();
-    return { defaultRole: localCfg.defaults.defaultRole, roles: localCfg.roles, localCfg };
+    return { defaultRole: localCfg.defaults.defaultRole, roles: localCfg.roleProfiles, localCfg };
   }
 
   const rl = createInterface({ input, crlfDelay: Infinity });

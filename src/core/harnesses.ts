@@ -80,7 +80,7 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
     cliBinary: 'opencode',
     configPath: 'opencode.json',
     handoffSupport: 'Warm daemon (opencode serve --port 4096) + --session + sdílená paměť',
-    fallbackRole: 'Rychlý primární coder ve worktree sandboxu a člen council/race strategií',
+    fallbackRole: 'Rychlý primární implementer ve worktree sandboxu a člen council/race strategií',
     snippetLabel: 'opencode.json (OpenCode — jediný HTTP daemon)',
     snippetLanguage: 'json',
     generateSnippet: (hubUrl) =>
@@ -100,7 +100,7 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
       ),
   },
   {
-    id: 'pi-agent',
+    id: 'pi',
     name: 'Pi Coding Agent',
     vendor: 'Pi',
     protocols: ['MCP Streamable HTTP', 'CLI --continue'],
@@ -125,7 +125,7 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
       ),
   },
   {
-    id: 'github-copilot',
+    id: 'copilot',
     name: 'GitHub Copilot',
     vendor: 'GitHub / Microsoft',
     protocols: ['MCP Streamable HTTP', 'MCP Apps', 'CLI'],
@@ -139,6 +139,55 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
       JSON.stringify(
         {
           servers: {
+            'agent-hub-http': {
+              type: 'http',
+              url: `${hubUrl}/mcp`,
+            },
+          },
+        },
+        null,
+        2,
+      ),
+  },
+  {
+    id: 'amp',
+    name: 'Sourcegraph Amp',
+    vendor: 'Sourcegraph',
+    protocols: ['MCP Streamable HTTP', 'CLI'],
+    cliBinary: 'amp',
+    configPath: '~/.config/amp/settings.json',
+    handoffSupport: 'MCP Streamable HTTP + sdílená SQLite paměť a session_handoff',
+    fallbackRole: 'Rychlá execution a review vrstva s tier_map (rush / smart / deep)',
+    snippetLabel: '~/.config/amp/settings.json (Amp — jediný HTTP daemon)',
+    snippetLanguage: 'json',
+    generateSnippet: (hubUrl) =>
+      JSON.stringify(
+        {
+          'amp.mcpServers': {
+            'agent-hub-http': {
+              url: `${hubUrl}/mcp`,
+            },
+          },
+        },
+        null,
+        2,
+      ),
+  },
+  {
+    id: 'codex',
+    name: 'OpenAI Codex CLI',
+    vendor: 'OpenAI',
+    protocols: ['MCP Streamable HTTP', 'CLI'],
+    cliBinary: 'codex',
+    configPath: '~/.codex/config.toml nebo .codex/mcp.json',
+    handoffSupport: 'MCP Streamable HTTP + sdílená SQLite paměť a řízený effort_map',
+    fallbackRole: 'Specializovaná OpenAI execution a review vrstva s nastavitelným effortem',
+    snippetLabel: '.codex/mcp.json (OpenAI Codex CLI — jediný HTTP daemon)',
+    snippetLanguage: 'json',
+    generateSnippet: (hubUrl) =>
+      JSON.stringify(
+        {
+          mcpServers: {
             'agent-hub-http': {
               type: 'http',
               url: `${hubUrl}/mcp`,

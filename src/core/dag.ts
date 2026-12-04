@@ -40,7 +40,7 @@ export const DagExecuteInputSchema = z.object({
 /**
  * Generates a realistic 4-node hierarchical DAG template:
  * Wave 1: Planner (architect)
- * Wave 2 (parallel): Scout audit + Implementation worker (coder)
+ * Wave 2 (parallel): Scout audit + Implementation worker (implementer)
  * Wave 3: Integrator synthesizer merging all wave outputs
  */
 export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
@@ -65,7 +65,7 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
     {
       id: 'impl-worker',
       title: 'Implementační sub-úkol',
-      role: 'coder',
+      role: 'implementer',
       prompt: `Navrhni a připrav bezpečnou změnu (včetně testů a bez implicitních stavů) pro: ${cleanObjective}`,
       dependsOn: ['plan'],
       isolate: true,
@@ -246,7 +246,7 @@ export async function executeDagPlan(
           ? `${spec.prompt}\n\n--- Kontext z předchozích DAG uzlů ---\n${depSummaries}`
           : spec.prompt;
 
-        const validRole = cfg.roles[spec.role] ? spec.role : cfg.defaults.defaultRole;
+        const validRole = cfg.roleProfiles[spec.role] ? spec.role : cfg.defaults.defaultRole;
         const executionOrigin =
           spec.isIntegrator || spec.id === plan.integratorNodeId
             ? 'dag-integrator'

@@ -410,7 +410,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
         hunksByTask[task.id] = diff ? parseUnifiedDiffHunks(diff) : [];
       }
       const snapshot = {
-        agents: Object.keys(cfgDoc.agents).map((id) => ({
+        backends: Object.keys(cfgDoc.backends).map((id) => ({
           id,
           breaker: store.checkBreaker(id),
         })),
@@ -432,13 +432,13 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
     {
       title: 'Delegovat úkol podle role',
       description:
-        'Deleguje úkol podle role (architect, coder, scout, council) s automatickým fallbackem napříč harnessy, hedged race nebo council syntézou a volitelným git worktree sandboxem.',
+        'Deleguje úkol podle role (architect, implementer, scout, reviewer) s automatickým fallbackem napříč harnessy, hedged race nebo council syntézou a volitelným git worktree sandboxem.',
       inputSchema: {
-        role: z.string().describe('Název role (architect, coder, scout, council)'),
+        role: z.string().describe('Název role (architect, implementer, scout, reviewer)'),
         prompt: z.string().min(1).describe('Zadání úkolu'),
         cwd: z.string().optional().describe('Pracovní adresář projektu'),
         session_id: z.string().optional().describe('ID sdíleného kontextu pro multi-turn a cross-harness handoff'),
-        source_harness: z.string().optional().describe('Zdrojový harness (claude-code, antigravity, opencode, pi-agent, github-copilot)'),
+        source_harness: z.string().optional().describe('Zdrojový harness (claude-code, antigravity, opencode, pi, copilot, amp, codex)'),
         isolate: z.boolean().optional().describe('Spustit v izolovaném git worktree + OS sandboxu'),
         require_approval: z.boolean().optional().describe('Pozastavit v INPUT_REQUIRED a vyžadovat review_patch'),
         exclude_agents: z.array(z.string()).optional(),
@@ -504,7 +504,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
     {
       title: 'Zavolat konkrétního agenta',
       description:
-        'Zavolá přímo konkrétního agenta (claude-sub, antigravity, opencode-go, pi-agent, github-copilot, openrouter-free, local-llm, local-simulator).',
+        'Zavolá přímo konkrétního agenta (claude-sub, antigravity, opencode-go, pi, copilot, openrouter-free, local-llm, local-simulator).',
       inputSchema: {
         agent: z.string(),
         prompt: z.string().min(1),

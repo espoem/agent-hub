@@ -41,7 +41,7 @@ export function AgentsView(props: AgentsViewProps) {
   const [policyDecision, setPolicyDecision] = createSignal<RoutingPolicyDecision | null>(null);
   const [newRuleName, setNewRuleName] = createSignal('');
   const [newRuleGlobs, setNewRuleGlobs] = createSignal('src/ui/**');
-  const [newRuleRole, setNewRuleRole] = createSignal('coder');
+  const [newRuleRole, setNewRuleRole] = createSignal('implementer');
   const [newRuleNet, setNewRuleNet] = createSignal<NetworkPolicyMode>('localhost-only');
   const [newRuleReason, setNewRuleReason] = createSignal('');
   const [policyBusy, setPolicyBusy] = createSignal(false);
@@ -168,9 +168,9 @@ export function AgentsView(props: AgentsViewProps) {
           .map((g) => g.trim())
           .filter(Boolean),
         targetRole: newRuleRole(),
-        isolate: newRuleRole() === 'coder' || newRuleRole() === 'council',
-        requireApproval: newRuleRole() === 'coder' || newRuleRole() === 'council',
-        runGate: newRuleRole() === 'coder',
+        isolate: newRuleRole() === 'implementer' || newRuleRole() === 'reviewer',
+        requireApproval: newRuleRole() === 'implementer' || newRuleRole() === 'reviewer',
+        runGate: newRuleRole() === 'implementer',
         sandbox: 'auto',
         networkPolicy: { mode: newRuleNet() },
         reason: newRuleReason().trim(),
@@ -256,7 +256,7 @@ export function AgentsView(props: AgentsViewProps) {
         </div>
 
         <div class="divide-y divide-slate-100">
-          <For each={Object.entries(props.data.roles)} keyed={([roleId]) => roleId}>
+          <For each={Object.entries(props.data.roleProfiles)} keyed={([roleId]) => roleId}>
             {(entry) => {
               const netPolicy = () => props.data.roleNetworkPolicies?.[entry()[0]];
               const adaptive = () => props.data.adaptiveScores?.[entry()[0]] ?? [];
@@ -293,7 +293,7 @@ export function AgentsView(props: AgentsViewProps) {
                     <div class="text-xs font-mono text-slate-700 lg:text-right shrink-0">
                       <Show
                         when={entry()[1].strategy === 'council'}
-                        fallback={<span>{(entry()[1].agents ?? []).join(' -> ')}</span>}
+                        fallback={<span>{(entry()[1].backends ?? []).join(' -> ')}</span>}
                       >
                         <div>členové: {(entry()[1].members ?? []).join(', ')}</div>
                         <div class="text-slate-500 mt-0.5">syntéza: {(entry()[1].synthesizer ?? []).join(' -> ')}</div>
@@ -461,10 +461,10 @@ export function AgentsView(props: AgentsViewProps) {
               onChange={(e) => setNewRuleRole(e.currentTarget.value)}
               class="w-full h-8 px-2 bg-white border border-slate-300 rounded-md"
             >
-              <option value="coder">coder</option>
+              <option value="implementer">implementer</option>
               <option value="architect">architect</option>
               <option value="scout">scout</option>
-              <option value="council">council</option>
+              <option value="reviewer">reviewer</option>
             </select>
           </div>
           <div class="md:col-span-2">
@@ -534,7 +534,7 @@ export function AgentsView(props: AgentsViewProps) {
               onChange={(e) => setBenchAgentA(e.currentTarget.value)}
               class="w-full h-9 px-2 font-mono bg-white border border-slate-300 rounded-md"
             >
-              <For each={props.data.agents} keyed={(a) => a.id}>
+              <For each={props.data.backends} keyed={(a) => a.id}>
                 {(a) => <option value={a().id} selected={benchAgentA() === a().id}>{a().id}</option>}
               </For>
             </select>
@@ -547,7 +547,7 @@ export function AgentsView(props: AgentsViewProps) {
               onChange={(e) => setBenchAgentB(e.currentTarget.value)}
               class="w-full h-9 px-2 font-mono bg-white border border-slate-300 rounded-md"
             >
-              <For each={props.data.agents} keyed={(a) => a.id}>
+              <For each={props.data.backends} keyed={(a) => a.id}>
                 {(a) => <option value={a().id} selected={benchAgentB() === a().id}>{a().id}</option>}
               </For>
             </select>
@@ -703,7 +703,7 @@ export function AgentsView(props: AgentsViewProps) {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 text-sm">
-              <For each={props.data.agents} keyed={(a) => a.id}>
+              <For each={props.data.backends} keyed={(a) => a.id}>
                 {(agent) => {
                   const isOpen = () => agent().breaker.status === 'open';
                   const quotaText = () =>

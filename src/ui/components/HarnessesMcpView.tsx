@@ -252,7 +252,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
         gitHook: jobTrigger() === 'git-hook' ? jobHook() : null,
         role: jobRole(),
         prompt: jobPrompt().trim(),
-        isolate: jobRole() === 'coder',
+        isolate: jobRole() === 'implementer',
       });
       setJobName('');
       setJobPrompt('');
@@ -1144,8 +1144,8 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
               >
                 <option value="scout">scout</option>
                 <option value="architect">architect</option>
-                <option value="coder">coder</option>
-                <option value="council">council</option>
+                <option value="implementer">implementer</option>
+                <option value="reviewer">reviewer</option>
               </select>
             </div>
             <div class="sm:col-span-9">

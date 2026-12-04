@@ -298,7 +298,7 @@ async function startServer() {
     store,
     async (job) => {
       const cfg = loadConfig();
-      const roleIsolate = Boolean(cfg.roles[job.role]?.isolate);
+      const roleIsolate = Boolean(cfg.roleProfiles[job.role]?.isolate);
       const res = await runTaskWithIsolation(cfg, {
         role: job.role,
         prompt: job.prompt,
@@ -355,7 +355,7 @@ async function startServer() {
     const breakerMap = new Map(breakers.map((b) => [b.key, b]));
     const threshold = cfg.defaults.preHandoffThreshold ?? 0.85;
 
-    const agents = Object.entries(cfg.agents).map(([id, a]) => {
+    const backends = Object.entries(cfg.backends).map(([id, a]) => {
       const quota = store.checkQuota(id, a.quota);
       const preHandoff = evaluatePredictiveQuota(id, quota, threshold);
       const br = breakerMap.get(id);
@@ -391,14 +391,14 @@ async function startServer() {
     const chainSummary = store.verifyEventChain();
     const dlpSummary = store.getDlpSummary();
     const scoutCache = store.getScoutCacheStats();
-    const preHandoffAlerts = agents
+    const preHandoffAlerts = backends
       .filter((a) => a.preHandoff.level !== 'nominal')
       .map((a) => a.preHandoff);
 
     const routingPolicies = store.listRoutingPolicies();
     const adaptiveScores: Record<string, ReturnType<typeof getAdaptiveRoleRanking>['scores']> = {};
     const roleNetworkPolicies: Record<string, ReturnType<typeof defaultNetworkPolicyForRole>> = {};
-    for (const roleName of Object.keys(cfg.roles)) {
+    for (const roleName of Object.keys(cfg.roleProfiles)) {
       adaptiveScores[roleName] = getAdaptiveRoleRanking(cfg, roleName, store).scores;
       roleNetworkPolicies[roleName] = defaultNetworkPolicyForRole(roleName);
     }
@@ -417,8 +417,8 @@ async function startServer() {
         mcpAppUrl: `${publicUrl}/mcp-app.html`,
       },
       defaults: cfg.defaults,
-      roles: cfg.roles,
-      agents,
+      roleProfiles: cfg.roleProfiles,
+      backends,
       warmPool: warmPool.getStatus(),
       telemetry,
       tasks,
@@ -492,11 +492,11 @@ async function startServer() {
       }
     }
 
-    if (input.agent && !cfg.agents[input.agent]) {
+    if (input.agent && !cfg.backends[input.agent]) {
       throw new HttpError(400, `Neznámý agent "${input.agent}".`);
     }
     const roleName = input.role || (!input.agent ? cfg.defaults.defaultRole : undefined);
-    if (roleName && !cfg.roles[roleName]) {
+    if (roleName && !cfg.roleProfiles[roleName]) {
       throw new HttpError(400, `Neznámá role "${roleName}".`);
     }
 
@@ -757,7 +757,7 @@ async function startServer() {
   app.post('/api/benchmarks/run', requireAuth, async (req, res) => {
     const data = parseBody(ShadowBenchmarkSchema, req.body, 'Neplatné parametry A/B benchmarku.');
     const cfg = loadConfig();
-    if (!cfg.agents[data.agentA] || !cfg.agents[data.agentB]) {
+    if (!cfg.backends[data.agentA] || !cfg.backends[data.agentB]) {
       throw new HttpError(400, 'Vybraný agent A nebo B neexistuje v konfiguraci.');
     }
     const benchmark = await runShadowBenchmark(cfg, store, data);

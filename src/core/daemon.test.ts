@@ -302,12 +302,12 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
         res.end(
           JSON.stringify({
             defaults: { defaultRole: 'architect' },
-            roles: {
+            roleProfiles: {
               scout: { strategy: 'race', description: 'Průzkum' },
               architect: { strategy: 'fallback', description: 'Návrh' },
-              coder: { strategy: 'fallback', description: 'Kódování', isolate: true },
+              implementer: { strategy: 'fallback', description: 'Kódování', isolate: true },
             },
-            agents: [{ id: 'claude-sub', breaker: { status: 'closed' } }],
+            backends: [{ id: 'claude-sub', breaker: { status: 'closed' } }],
           }),
         );
         return;
@@ -374,7 +374,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
               jsonrpc: '2.0',
               id: 3,
               method: 'session/prompt',
-              params: { sessionId, prompt: [{ type: 'text', text: '@coder Přidej test' }] },
+              params: { sessionId, prompt: [{ type: 'text', text: '@implementer Přidej test' }] },
             })}\n`,
           );
         }
@@ -410,7 +410,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
     const modes = (newResp?.result as { modes?: { availableModes?: Array<{ id: string }> } } | undefined)?.modes;
     assert.deepEqual(
       modes?.availableModes?.map((m) => m.id),
-      ['scout', 'architect', 'coder'],
+      ['scout', 'architect', 'implementer'],
     );
 
     const promptResp = messages.find((r) => r.id === 3);

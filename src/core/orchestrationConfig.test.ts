@@ -1,0 +1,630 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+import { HARNESS_IDS, HarnessIdSchema, RUNTIME_IDS, RuntimeIdSchema } from './errors';
+import {
+  ARTIFACT_MODES,
+  CONTEXT_MODES,
+  DEFAULT_ORCHESTRATION_CONFIG,
+  EFFORT_LEVELS,
+  EXECUTION_ROUTES,
+  MODEL_TIERS,
+  OWNERSHIP_MODES,
+  ROLE_TYPES,
+  clearOrchestrationConfigCache,
+  deepMergeOrchestration,
+  loadOrchestrationConfig,
+  resolveFallbackChain,
+  resolveModelAndEffort,
+  safeVerifyOrchestrationConfig,
+  verifyOrchestrationConfig,
+} from './orchestrationConfig';
+import {
+  CliRuntimeCatalogProvider,
+  parseOpencodeModelsOutput,
+  parsePiModelsOutput,
+} from './runtimeCatalog';
+import { HubStore, loadConfig } from './store';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix = 'ahub-orch-test-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  clearOrchestrationConfigCache();
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('orchestrationConfig: enums, defaults, and clean break', () => {
+  it('exposes exact closed enum cardinalities and excludes legacy harness IDs', () => {
+    assert.equal(ROLE_TYPES.length, 14);
+    assert.equal(MODEL_TIERS.length, 3);
+    assert.equal(EFFORT_LEVELS.length, 7);
+    assert.equal(EXECUTION_ROUTES.length, 3);
+    assert.equal(CONTEXT_MODES.length, 4);
+    assert.equal(OWNERSHIP_MODES.length, 4);
+    assert.equal(ARTIFACT_MODES.length, 8);
+    assert.equal(RUNTIME_IDS.length, 10);
+    assert.equal(HARNESS_IDS.length, 14);
+
+    assert.equal(RuntimeIdSchema.safeParse('pi').success, true);
+    assert.equal(RuntimeIdSchema.safeParse('copilot').success, true);
+    assert.equal(RuntimeIdSchema.safeParse('pi-agent').success, false);
+    assert.equal(RuntimeIdSchema.safeParse('github-copilot').success, false);
+    assert.equal(HarnessIdSchema.safeParse('pi-agent').success, false);
+    assert.equal(HarnessIdSchema.safeParse('github-copilot').success, false);
+  });
+
+  it('validates DEFAULT_ORCHESTRATION_CONFIG covering all 14 role_types + visual without stale models', () => {
+    const verified = verifyOrchestrationConfig(DEFAULT_ORCHESTRATION_CONFIG);
+    const profiles = Object.values(verified.roleProfiles);
+    assert.equal(profiles.length, 15);
+
+    const coveredRoleTypes = new Set(profiles.map((p) => p.role_type));
+    for (const rt of ROLE_TYPES) {
+      assert.equal(coveredRoleTypes.has(rt), true, `Missing role_type ${rt}`);
+    }
+
+    assert.equal(verified.roleProfiles.visual.role_type, 'scout');
+    assert.deepEqual(verified.roleProfiles.visual.capabilities, ['images']);
+    assert.equal(verified.roleProfiles.orchestrator.routing.can_nest, true);
+    assert.equal(verified.roleProfiles.orchestrator.routing.default_route, 'durable');
+
+    const serialized = JSON.stringify(verified);
+    const forbidden = [
+      'gemini-4-argon',
+      'gemini-3.5-flash-lite',
+      'step-5',
+      'qwen3-coder',
+      'qwen2.5-coder',
+      'deepseek-r1',
+      'llama-3.3-70b-instruct',
+      'llama3.1',
+      'gemma-3-27b-it',
+      'pi-agent',
+      'github-copilot',
+    ];
+    for (const bad of forbidden) {
+      assert.equal(serialized.includes(bad), false, `Found forbidden token: ${bad}`);
+    }
+  });
+
+  it('loads rewritten config/agents.json with roleProfiles, backends, and seeds SQLite cleanly', () => {
+    const cfgPath = resolve(process.cwd(), 'config', 'agents.json');
+    const hubCfg = loadConfig(cfgPath);
+
+    assert.equal(hubCfg.defaults.maxDepth, 5);
+    assert.equal(hubCfg.defaults.defaultRole, 'scout');
+
+    const minimalPath = join(makeTempDir('ahub-cfg-'), 'agents.json');
+    writeFileSync(
+      minimalPath,
+      JSON.stringify({
+        roleProfiles: {
+          dispatcher: { strategy: 'fallback', backends: ['local-simulator'] },
+        },
+        backends: {},
+      }),
+      'utf8',
+    );
+    assert.equal(loadConfig(minimalPath).defaults.defaultRole, 'dispatcher');
+    assert.ok(hubCfg.roleProfiles.implementer);
+    assert.ok(hubCfg.roleProfiles.reviewer);
+    assert.ok(hubCfg.roleProfiles.visual);
+    assert.equal((hubCfg.roleProfiles as Record<string, unknown>).coder, undefined);
+    assert.equal((hubCfg.roleProfiles as Record<string, unknown>).council, undefined);
+    assert.ok(hubCfg.backends.pi);
+    assert.ok(hubCfg.backends.copilot);
+    assert.equal(hubCfg.backends.pi.harness, 'pi');
+    assert.equal(hubCfg.backends.copilot.harness, 'copilot');
+    assert.equal((hubCfg.backends as Record<string, unknown>)['pi-agent'], undefined);
+    assert.equal((hubCfg.backends as Record<string, unknown>)['github-copilot'], undefined);
+
+    const store = new HubStore(':memory:');
+    store.seedDefaultBudgetsIfEmpty();
+    store.seedDefaultScheduledJobsIfEmpty();
+    store.seedInitialDataIfEmpty();
+
+    const budgets = store.listBudgets();
+    assert.equal(budgets.some((b) => b.harness === 'pi'), true);
+    assert.equal(budgets.some((b) => b.harness === 'copilot'), true);
+    assert.equal(
+      budgets.some((b) => (b.harness as string) === 'pi-agent' || (b.harness as string) === 'github-copilot'),
+      false,
+    );
+
+    const status = store.formatStatus(hubCfg);
+    assert.ok(status.includes('implementer'));
+    assert.ok(status.includes('reviewer'));
+    assert.equal(status.includes('qwen3-coder'), false);
+  });
+});
+
+describe('orchestrationConfig: Layer 1 verifier, YAML/JSON overrides, and caching', () => {
+  it('merges maps and replaces arrays in strict precedence order with mtimeMs cache', () => {
+    const homeDir = makeTempDir('ahub-home-');
+    const repoRoot = makeTempDir('ahub-repo-');
+    const homeAgents = join(homeDir, '.agents');
+    const repoAgents = join(repoRoot, '.agents');
+    mkdirSync(homeAgents, { recursive: true });
+    mkdirSync(repoAgents, { recursive: true });
+
+    writeFileSync(
+      join(homeAgents, 'orchestrating.local.yaml'),
+      `
+catalog:
+  models:
+    custom-fast-v1:
+      family: custom-lab
+      supportedRuntimes: [opencode, pi]
+      allowedEfforts: [low, medium, high]
+      capabilities: [thinking, images]
+      tier: cheap
+effort:
+  by_model:
+    custom-fast-v1: medium
+roleProfiles:
+  custom-auditor:
+    role_type: scout
+    model_tier: cheap
+    read_only: true
+    models:
+      - runtime: opencode
+        model: custom-fast-v1
+    routing:
+      routes: [ephemeral]
+      default_route: ephemeral
+      context_mode: independent_review
+      ownership: review_only
+      artifact_mode: findings
+      can_nest: false
+      allowed_artifact_modes: [findings]
+`,
+      'utf8',
+    );
+
+    const repoYamlPath = join(repoAgents, 'orchestration.local.yaml');
+    writeFileSync(
+      repoYamlPath,
+      `
+effort:
+  by_model:
+    custom-fast-v1: high
+roleProfiles:
+  scout:
+    models:
+      - runtime: opencode
+        model: custom-fast-v1
+        effort: low
+`,
+      'utf8',
+    );
+
+    // Override map merge + array replacement
+    const mergedMapTest = deepMergeOrchestration(
+      { map: { a: 1, b: 2 }, list: [1, 2, 3] },
+      { map: { b: 20, c: 30 }, list: [99] },
+    );
+    assert.deepEqual(mergedMapTest, { map: { a: 1, b: 20, c: 30 }, list: [99] });
+
+    const first = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.ok(first.catalog.models['custom-fast-v1']);
+    assert.ok(first.roleProfiles['custom-auditor']);
+    assert.equal(first.effort.by_model['custom-fast-v1'], 'high');
+    // Arrays replaced rather than appended
+    assert.equal(first.roleProfiles.scout.models.length, 1);
+    assert.deepEqual(first.roleProfiles.scout.models[0], {
+      runtime: 'opencode',
+      model: 'custom-fast-v1',
+      effort: 'low',
+    });
+
+    // Cached hit when mtimeMs is unchanged
+    const second = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.equal(second, first);
+
+    // Update file and bump mtimeMs -> cache invalidates and reloads
+    writeFileSync(
+      repoYamlPath,
+      `
+effort:
+  by_model:
+    custom-fast-v1: low
+`,
+      'utf8',
+    );
+    const bumped = new Date(Date.now() + 5000);
+    utimesSync(repoYamlPath, bumped, bumped);
+
+    const third = loadOrchestrationConfig({ homeDir, repoRoot });
+    assert.notEqual(third, first);
+    assert.equal(third.effort.by_model['custom-fast-v1'], 'low');
+    assert.equal(third.roleProfiles.scout.models.length, 4);
+  });
+
+  it('rejects custom models missing required metadata, capability mismatches, bad nesting, and single-family reviewers', () => {
+    // Missing capabilities
+    const missingMeta = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      catalog: {
+        models: {
+          'broken-model': {
+            family: 'broken',
+            supportedRuntimes: ['opencode'],
+            allowedEfforts: ['low'],
+          },
+        },
+      },
+    });
+    const r1 = safeVerifyOrchestrationConfig(missingMeta);
+    assert.equal(r1.ok, false);
+
+    // Capability mismatch (visual requires images, deepseek-v4.1-flash lacks images)
+    const badCap = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfiles: {
+        visual: {
+          models: [{ runtime: 'opencode', model: 'deepseek-v4.1-flash' }],
+        },
+      },
+    });
+    const r2 = safeVerifyOrchestrationConfig(badCap);
+    assert.equal(r2.ok, false);
+    if (!r2.ok) {
+      assert.equal(r2.errors.some((e) => e.includes('lacks required capability "images"')), true);
+    }
+
+    // can_nest: true on non-orchestrator
+    const badNest = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfiles: {
+        planner: {
+          routing: {
+            can_nest: true,
+          },
+        },
+      },
+    });
+    const r3 = safeVerifyOrchestrationConfig(badNest);
+    assert.equal(r3.ok, false);
+    if (!r3.ok) {
+      assert.equal(r3.errors.some((e) => e.includes('can_nest')), true);
+    }
+
+    // Single-family reviewer rejected
+    const singleFamilyReviewer = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfiles: {
+        reviewer: {
+          models: [
+            { runtime: 'antigravity', model: 'gemini-4-neon' },
+            { runtime: 'antigravity', model: 'gemini-4-carbon' },
+          ],
+        },
+      },
+    });
+    const r4 = safeVerifyOrchestrationConfig(singleFamilyReviewer);
+    assert.equal(r4.ok, false);
+    if (!r4.ok) {
+      assert.equal(
+        r4.errors.some((e) => e.includes('requires at least 2 distinct model families')),
+        true,
+      );
+    }
+
+    // No valid path for custom capability
+    const unresolvableCap = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfiles: {
+        'gpu-special': {
+          role_type: 'scout',
+          model_tier: 'cheap',
+          capabilities: ['quantum-tpu'],
+          models: [],
+          routing: {
+            routes: ['ephemeral'],
+            default_route: 'ephemeral',
+            context_mode: 'minimal_handoff',
+            ownership: 'review_only',
+            artifact_mode: 'findings',
+            can_nest: false,
+            allowed_artifact_modes: ['findings'],
+          },
+        },
+      },
+    });
+    const r5 = safeVerifyOrchestrationConfig(unresolvableCap);
+    assert.equal(r5.ok, false);
+  });
+});
+
+describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_map', () => {
+  it('applies exact 7-step precedence order', () => {
+    // 1. taskOverride
+    const s1 = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'opencode',
+      'dispatcher',
+      'gpt-6-luna',
+      { taskOverride: 'xhigh', entryEffort: 'low' },
+    );
+    assert.equal(s1.source, 'task_override');
+    assert.equal(s1.effort, 'xhigh');
+
+    // 2. entryEffort (from roleProfile.models entry)
+    const s2 = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'opencode',
+      'dispatcher',
+      'gpt-6-luna',
+    );
+    assert.equal(s2.source, 'entry_effort');
+    assert.equal(s2.effort, 'low');
+
+    // 3. effort.by_model
+    const s3 = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'opencode',
+      'implementer',
+      'muse-spark-1.3-contributor',
+    );
+    assert.equal(s3.source, 'by_model');
+    assert.equal(s3.effort, 'high');
+
+    // 4. roleProfile.effort (when model not in by_model and no entryEffort)
+    const cfgNoByModel = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {});
+    delete cfgNoByModel.effort.by_model['claude-sonnet-5-5'];
+    const s4 = resolveModelAndEffort(
+      cfgNoByModel,
+      'claude-code',
+      'implementer',
+      'claude-sonnet-5-5',
+    );
+    assert.equal(s4.source, 'role_profile');
+    assert.equal(s4.effort, 'medium');
+
+    // 5. effort.by_role_type
+    const cfgNoProfileEffort = deepMergeOrchestration(cfgNoByModel, {});
+    delete cfgNoProfileEffort.roleProfiles.implementer.effort;
+    const s5 = resolveModelAndEffort(
+      cfgNoProfileEffort,
+      'claude-code',
+      'implementer',
+      'claude-sonnet-5-5',
+    );
+    assert.equal(s5.source, 'by_role_type');
+    assert.equal(s5.effort, 'medium');
+
+    // 6. effort.by_tier
+    const cfgNoRoleType = deepMergeOrchestration(cfgNoProfileEffort, {});
+    delete cfgNoRoleType.effort.by_role_type.implementer;
+    const s6 = resolveModelAndEffort(
+      cfgNoRoleType,
+      'claude-code',
+      'implementer',
+      'claude-sonnet-5-5',
+    );
+    assert.equal(s6.source, 'by_tier');
+    assert.equal(s6.effort, 'medium');
+
+    // 7. effort.default
+    const cfgDefaultOnly = deepMergeOrchestration(cfgNoRoleType, {});
+    delete cfgDefaultOnly.effort.by_tier.standard;
+    cfgDefaultOnly.effort.default = 'high';
+    const s7 = resolveModelAndEffort(
+      cfgDefaultOnly,
+      'claude-code',
+      'implementer',
+      'claude-sonnet-5-5',
+    );
+    assert.equal(s7.source, 'default');
+    assert.equal(s7.effort, 'high');
+  });
+
+  it('clamps downward, clamps upward with up-to-min, and maps runtime effort_map', () => {
+    // Downward clamping: claude-sonnet-5-5 allows [low, medium, high, xhigh]
+    const down = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'claude-code',
+      'implementer',
+      'claude-sonnet-5-5',
+      { taskOverride: 'max' },
+    );
+    assert.equal(down.requestedEffort, 'max');
+    assert.equal(down.effort, 'xhigh');
+    assert.equal(down.clamped, 'down');
+
+    // Upward floor clamping: claude-haiku-5-5 min is 'low'; requesting 'none' or 'minimal' -> 'low' + up-to-min
+    const up = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'claude-code',
+      'scout',
+      'claude-haiku-5-5',
+      { taskOverride: 'none' },
+    );
+    assert.equal(up.requestedEffort, 'none');
+    assert.equal(up.effort, 'low');
+    assert.equal(up.clamped, 'up-to-min');
+
+    // runtime.effort_map translation: pi maps 'none' -> 'off'; codex maps 'max' -> 'xhigh'
+    const piNone = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'pi',
+      'scout',
+      'deepseek-v4.1-flash',
+      { taskOverride: 'none' },
+    );
+    assert.equal(piNone.effort, 'none');
+    assert.equal(piNone.runtimeEffort, 'off');
+
+    const codexMax = resolveModelAndEffort(
+      DEFAULT_ORCHESTRATION_CONFIG,
+      'codex',
+      'reviewer',
+      'gpt-6.1-sol',
+      { taskOverride: 'max' },
+    );
+    assert.equal(codexMax.effort, 'max');
+    assert.equal(codexMax.runtimeEffort, 'xhigh');
+  });
+});
+
+describe('runtimeCatalog and Layer 2 live catalog filtering', () => {
+  it('parses opencode models and pi --list-models stdout formats cleanly', () => {
+    const ocOut = `
+# Available models
+\u001b[32mopencode-go/deepseek-v4.1-flash\u001b[0m
+opencode-go/glm-5.3-flash [thinking, images]
+anthropic/claude-haiku-5-5
+`;
+    const ocParsed = parseOpencodeModelsOutput(ocOut);
+    assert.deepEqual(
+      ocParsed.map((e) => e.id),
+      ['deepseek-v4.1-flash', 'glm-5.3-flash', 'claude-haiku-5-5'],
+    );
+    assert.equal(ocParsed[0].provider, 'opencode-go');
+    assert.deepEqual(ocParsed[1].capabilities, ['thinking', 'images']);
+
+    const piOut = `
+provider      model                       context  max-out  thinking  images
+------------  --------------------------  -------  -------  --------  ------
+opencode-go   deepseek-v4.1-flash         128K     16K      yes       no
+opencode-go   muse-spark-1.3-contributor  200K     32K      yes       no
+anthropic     claude-sonnet-5-5           200K     64K      yes       yes
+`;
+    const piParsed = parsePiModelsOutput(piOut);
+    assert.deepEqual(
+      piParsed.map((e) => e.id),
+      ['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-sonnet-5-5'],
+    );
+    assert.equal(piParsed[0].contextWindow, 128_000);
+    assert.deepEqual(piParsed[0].capabilities, ['thinking']);
+    assert.deepEqual(piParsed[2].capabilities, ['thinking', 'images']);
+  });
+
+  it('caches runtime catalogs in SQLite with TTL and falls back cleanly on probe errors', async () => {
+    const store = new HubStore(':memory:');
+    let probeCalls = 0;
+    const provider = new CliRuntimeCatalogProvider({
+      store,
+      ttlMs: 60_000,
+      execProbe: async (cmd, args) => {
+        probeCalls += 1;
+        assert.equal(cmd, 'opencode');
+        assert.deepEqual(args, ['models']);
+        return 'opencode-go/glm-5.3-flash\nopencode-go/deepseek-v4.1-flash\n';
+      },
+    });
+
+    const first = await provider.getCatalog('opencode');
+    assert.ok(first);
+    assert.equal(probeCalls, 1);
+    assert.equal(first.source, 'cli');
+    assert.deepEqual(first.models, ['glm-5.3-flash', 'deepseek-v4.1-flash']);
+
+    // Second call uses SQLite cache within TTL
+    const second = await provider.getCatalog('opencode');
+    assert.ok(second);
+    assert.equal(probeCalls, 1);
+    assert.equal(second.source, 'cache');
+    assert.equal(second.stale, false);
+
+    // Expire cache in SQLite and verify probe failure falls back to stale cache
+    store.setRuntimeCatalogCache({
+      ...first,
+      fetchedAt: new Date(Date.now() - 120_000).toISOString(),
+      ttlMs: 1000,
+    });
+    const failingProvider = new CliRuntimeCatalogProvider({
+      store,
+      ttlMs: 60_000,
+      execProbe: async () => {
+        throw new Error('ENOENT');
+      },
+    });
+    const staleFallback = await failingProvider.getCatalog('opencode');
+    assert.ok(staleFallback);
+    assert.equal(staleFallback.stale, true);
+    assert.equal(staleFallback.error, 'ENOENT');
+  });
+
+  it('skips stale models missing from liveCatalogs and fails closed unless allowSimulator is true', () => {
+    const res = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfileId: 'scout',
+      preferredRuntime: 'opencode',
+      liveCatalogs: {
+        opencode: ['opencode-go/glm-5.3-flash'],
+        'claude-code': [],
+        antigravity: [],
+      },
+    });
+
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.selected.runtimeId, 'opencode');
+      assert.equal(res.selected.modelId, 'glm-5.3-flash');
+      assert.equal(
+        res.skipped.some(
+          (s) => s.modelId === 'deepseek-v4.1-flash' && s.reason === 'not_in_live_catalog',
+        ),
+        true,
+      );
+    }
+
+    // Exclude all models/families on healthy production runtimes -> fail closed with no_valid_model_available
+    const failClosed = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfileId: 'scout',
+      excludeFamilies: [
+        'anthropic',
+        'google',
+        'openai',
+        'glm',
+        'deepseek',
+        'hy',
+        'muse',
+        'minimax',
+        'xai',
+        'kimi',
+        'qwen',
+      ],
+    });
+    assert.equal(failClosed.ok, false);
+    if (!failClosed.ok) {
+      assert.equal(failClosed.escalation.reason, 'no_valid_model_available');
+      assert.equal(
+        failClosed.skipped.some(
+          (s) => s.runtimeId === 'hub-simulator' && s.reason === 'simulator_disabled',
+        ),
+        true,
+      );
+    }
+
+    // With allowSimulator: true, hub-simulator is eligible as explicit test/simulation fallback
+    const withSim = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+      roleProfileId: 'scout',
+      allowSimulator: true,
+      excludeFamilies: [
+        'anthropic',
+        'google',
+        'openai',
+        'glm',
+        'deepseek',
+        'hy',
+        'muse',
+        'minimax',
+        'xai',
+        'kimi',
+        'qwen',
+      ],
+    });
+    assert.equal(withSim.ok, true);
+    if (withSim.ok) {
+      assert.equal(withSim.selected.runtimeId, 'hub-simulator');
+      assert.equal(withSim.selected.modelId, 'hub-sim-v1');
+    }
+  });
+});

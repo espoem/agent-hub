@@ -49,6 +49,9 @@ import type {
   QuotaCheck,
   QuotaConfig,
   RoutingPolicyRule,
+  RuntimeCatalogModelEntry,
+  RuntimeCatalogSnapshot,
+  RuntimeId,
   SandboxRuntimeConfig,
   ScheduledJobRecord,
   SessionState,
@@ -90,13 +93,13 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
     throw new Error(`Neplatná konfigurace agentů v "${configPath}": očekáván JSON objekt.`);
   }
   const parsed = raw as Partial<HubConfig>;
-  const roles =
-    parsed.roles && typeof parsed.roles === 'object' && !Array.isArray(parsed.roles)
-      ? parsed.roles
+  const roleProfiles =
+    parsed.roleProfiles && typeof parsed.roleProfiles === 'object' && !Array.isArray(parsed.roleProfiles)
+      ? parsed.roleProfiles
       : {};
-  const agents =
-    parsed.agents && typeof parsed.agents === 'object' && !Array.isArray(parsed.agents)
-      ? parsed.agents
+  const backends =
+    parsed.backends && typeof parsed.backends === 'object' && !Array.isArray(parsed.backends)
+      ? parsed.backends
       : {};
   return {
     defaults: {
@@ -104,8 +107,8 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
       failureThreshold: 2,
       baseCooldownMs: 60_000,
       maxCooldownMs: 900_000,
-      maxDepth: 2,
-      defaultRole: Object.keys(roles)[0] ?? 'scout',
+      maxDepth: 5,
+      defaultRole: Object.keys(roleProfiles)[0] ?? 'scout',
       maxHistoryMessages: 24,
       sandbox: 'auto',
       autoHandoffOnFallback: true,
@@ -114,8 +117,8 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
       scoutCacheTtlSec: 1800,
       ...parsed.defaults,
     },
-    roles,
-    agents,
+    roleProfiles,
+    backends,
   };
 }
 
@@ -461,6 +464,15 @@ export class HubStore {
         last_checked_at TEXT,
         last_error TEXT,
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS runtime_catalog_cache (
+        runtime_id TEXT PRIMARY KEY,
+        models_json TEXT NOT NULL,
+        entries_json TEXT NOT NULL DEFAULT '[]',
+        fetched_at TEXT NOT NULL,
+        ttl_ms INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'cli'
       );
     `);
 
@@ -1378,8 +1390,8 @@ export class HubStore {
       ['claude-code', 6.0, 30.0, 0.8, 1],
       ['antigravity', 4.0, 20.0, 0.8, 1],
       ['opencode', 3.5, 18.0, 0.8, 1],
-      ['pi-agent', 2.5, 12.0, 0.8, 1],
-      ['github-copilot', 3.0, 15.0, 0.8, 1],
+      ['pi', 2.5, 12.0, 0.8, 1],
+      ['copilot', 3.0, 15.0, 0.8, 1],
       ['openrouter', 1.0, 5.0, 0.8, 1],
       ['local-llm', 0.0, 0.0, 0.8, 1],
     ];
@@ -1475,7 +1487,7 @@ export class HubStore {
     >();
 
     for (const r of rows) {
-      const a = cfgDoc.agents[r.agent_id];
+      const a = cfgDoc.backends[r.agent_id];
       if (!a) continue;
       const harness = a.harness;
       const cost = a.estimatedCostPerCallUsd ?? 0;
@@ -2314,12 +2326,12 @@ export class HubStore {
         nextRunAt: computeNextCronRun('0 2 * * *'),
       },
       {
-        id: 'job-prepush-council',
-        name: 'Pre-push bezpečnostní review Rady',
+        id: 'job-prepush-reviewer',
+        name: 'Pre-push bezpečnostní review',
         triggerType: 'git-hook',
         cronExpr: null,
         gitHook: 'pre-push',
-        role: 'council',
+        role: 'reviewer',
         prompt: 'Zhodnoť bezpečnostní dopady změn před odesláním commitu.',
         enabled: false,
         nextRunAt: null,
@@ -2528,12 +2540,12 @@ export class HubStore {
       `Node.js: ${process.version} | Self agent: ${runtime.selfAgent || '(nenastaveno)'} | Depth: ${runtime.depth}/${cfgDoc.defaults.maxDepth}`,
       '',
       'Role a strategie:',
-      ...Object.entries(cfgDoc.roles).map(([r, c]) => {
+      ...Object.entries(cfgDoc.roleProfiles).map(([r, c]) => {
         const strat = c.strategy ?? 'fallback';
         const targets =
           strat === 'council'
             ? `members=[${(c.members ?? []).join(', ')}] -> synth=[${(c.synthesizer ?? []).join(' -> ')}]`
-            : (c.agents ?? []).join(' -> ');
+            : (c.backends ?? []).join(' -> ');
         const flags = [c.isolate ? 'isolated' : '', c.requireApproval ? 'approval' : '']
           .filter(Boolean)
           .join(',');
@@ -2543,7 +2555,7 @@ export class HubStore {
       'Kvóty (klouzavé okno):',
     ];
 
-    for (const [id, cfg] of Object.entries(cfgDoc.agents)) {
+    for (const [id, cfg] of Object.entries(cfgDoc.backends)) {
       if (!cfg.quota) continue;
       const q = this.checkQuota(id, cfg.quota);
       lines.push(
@@ -2652,9 +2664,9 @@ export class HubStore {
       scope: 'global',
       kind: 'code_pattern',
       contextId: ctxSearch,
-      sourceHarness: 'pi-agent',
-      sourceAgent: 'pi-agent',
-      title: 'Povinný INPUT_REQUIRED gate pro všechny write operace role coder',
+      sourceHarness: 'pi',
+      sourceAgent: 'pi',
+      title: 'Povinný INPUT_REQUIRED gate pro všechny write operace role implementer',
       content:
         'Každý zápis do kódu musí projít přes git worktree + Seatbelt/bwrap sandbox a vrátit unified diff ke schválení před aplikací přes git apply.',
       tags: ['sandbox', 'security', 'diff'],
@@ -2696,15 +2708,15 @@ export class HubStore {
       role: 'scout',
       strategy: 'race',
       agentId: 'openrouter-free',
-      model: 'qwen/qwen3-coder:free',
+      model: 'deepseek-v4.1-flash',
       status: 'ok',
       ttftMs: 410,
       durationMs: 1490,
       hops: 0,
     });
     this.recordTelemetry({
-      taskId: 'task-seed-coder',
-      role: 'coder',
+      taskId: 'task-seed-implementer',
+      role: 'implementer',
       strategy: 'fallback',
       agentId: 'opencode-go',
       status: 'ok',
@@ -2714,9 +2726,9 @@ export class HubStore {
     });
     this.recordTelemetry({
       taskId: 'task-seed-pi',
-      role: 'council',
+      role: 'reviewer',
       strategy: 'council-member',
-      agentId: 'pi-agent',
+      agentId: 'pi',
       status: 'ok',
       ttftMs: 520,
       durationMs: 2110,
@@ -2754,7 +2766,7 @@ export class HubStore {
       id: 'task-seed-review',
       contextId: ctxAuth,
       state: 'input-required',
-      role: 'coder',
+      role: 'implementer',
       sourceHarness: 'opencode',
       handledBy: 'opencode-go',
       outputText:
@@ -2770,7 +2782,7 @@ export class HubStore {
         changedFiles: ['M src/middleware/rateGuard.ts'],
         req: {
           taskId: 'task-seed-review',
-          role: 'coder',
+          role: 'implementer',
           prompt: 'Přidej prediktivní pre-handoff práh 85 % do rateGuard.ts',
           contextId: ctxAuth,
           sourceHarness: 'opencode',
@@ -3047,6 +3059,84 @@ export class HubStore {
         health.peerId,
       );
     return this.getFederationPeer(health.peerId);
+  }
+
+  // --- Layer 2 Runtime Catalog TTL Cache ---
+
+  getRuntimeCatalogCache(
+    runtimeId: RuntimeId,
+    nowMs = Date.now(),
+  ): RuntimeCatalogSnapshot | null {
+    const row = this.db
+      .prepare('SELECT * FROM runtime_catalog_cache WHERE runtime_id = ?')
+      .get(runtimeId) as
+      | {
+          runtime_id: string;
+          models_json: string;
+          entries_json: string;
+          fetched_at: string;
+          ttl_ms: number;
+          source: string;
+        }
+      | undefined;
+    if (!row) return null;
+
+    const models = safeJsonParse<string[]>(row.models_json, []);
+    const entries = safeJsonParse<RuntimeCatalogModelEntry[]>(row.entries_json, []);
+    const fetchedMs = Date.parse(row.fetched_at);
+    const ttlMs = Number(row.ttl_ms ?? 0);
+    const stale =
+      Number.isNaN(fetchedMs) || ttlMs <= 0 || nowMs - fetchedMs >= ttlMs;
+
+    return {
+      runtimeId: row.runtime_id as RuntimeId,
+      models,
+      entries,
+      fetchedAt: row.fetched_at,
+      ttlMs,
+      source: 'cache',
+      stale,
+      error: null,
+    };
+  }
+
+  setRuntimeCatalogCache(snapshot: RuntimeCatalogSnapshot): RuntimeCatalogSnapshot {
+    const models = [...new Set(snapshot.models)];
+    const entries = snapshot.entries ?? models.map((id) => ({ id }));
+    this.db
+      .prepare(`
+        INSERT INTO runtime_catalog_cache (
+          runtime_id, models_json, entries_json, fetched_at, ttl_ms, source
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(runtime_id) DO UPDATE SET
+          models_json = excluded.models_json,
+          entries_json = excluded.entries_json,
+          fetched_at = excluded.fetched_at,
+          ttl_ms = excluded.ttl_ms,
+          source = excluded.source
+      `)
+      .run(
+        snapshot.runtimeId,
+        JSON.stringify(models),
+        JSON.stringify(entries),
+        snapshot.fetchedAt,
+        Math.max(0, Math.trunc(snapshot.ttlMs)),
+        snapshot.source,
+      );
+    return {
+      ...snapshot,
+      models,
+      entries,
+    };
+  }
+
+  clearRuntimeCatalogCache(runtimeId?: RuntimeId): void {
+    if (runtimeId) {
+      this.db.prepare('DELETE FROM runtime_catalog_cache WHERE runtime_id = ?').run(runtimeId);
+    } else {
+      this.db.exec('DELETE FROM runtime_catalog_cache');
+    }
   }
 }
 
