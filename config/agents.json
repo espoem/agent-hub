@@ -1,0 +1,203 @@
+{
+  "defaults": {
+    "timeoutMs": 180000,
+    "failureThreshold": 2,
+    "baseCooldownMs": 60000,
+    "maxCooldownMs": 900000,
+    "maxDepth": 2,
+    "defaultRole": "scout",
+    "maxHistoryMessages": 24,
+    "sandbox": "auto",
+    "autoHandoffOnFallback": true,
+    "preHandoffThreshold": 0.85,
+    "dlpEnabled": true,
+    "scoutCacheTtlSec": 1800,
+    "tosCoordinationMode": "cross-harness-official-cli",
+    "harnessQueue": {
+      "maxQueueDepth": 16,
+      "maxQueueWaitMs": 120000
+    },
+    "sandboxConfig": {
+      "defaultMode": "auto",
+      "autoPreference": ["srt", "microsandbox", "bwrap", "seatbelt", "docker", "podman"],
+      "srt": {
+        "enabled": true,
+        "binaryPath": "srt",
+        "allowedDomains": ["registry.npmjs.org", "github.com"],
+        "deniedDomains": [],
+        "denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
+        "denyWrite": [".env", ".git/hooks"],
+        "extraAllowWrite": []
+      },
+      "microsandbox": {
+        "enabled": true,
+        "binaryPath": "msb",
+        "image": "node:26-trixie-slim",
+        "cpus": 2,
+        "memoryMb": 1024,
+        "guestWorkdir": "/workspace"
+      },
+      "container": {
+        "enabled": true,
+        "runtime": "docker",
+        "image": "node:26-trixie-slim",
+        "cpus": 2,
+        "memoryMb": 1024,
+        "readOnlyRootFs": true,
+        "dropAllCapabilities": true
+      }
+    }
+  },
+  "roles": {
+    "architect": {
+      "strategy": "fallback",
+      "description": "Složitý debugging, návrh architektury a cross-module refaktoring s automatickým přenosem kontextu.",
+      "agents": ["claude-sub", "antigravity", "opencode-go", "pi-agent", "github-copilot", "local-llm", "local-simulator"]
+    },
+    "coder": {
+      "strategy": "fallback",
+      "isolate": true,
+      "isolationMode": "worktree",
+      "requireApproval": true,
+      "description": "Izolovaná implementace v git worktree + OS sandboxu s povinným ručním schválením diffu (INPUT_REQUIRED).",
+      "agents": ["opencode-go", "claude-sub", "antigravity", "pi-agent", "github-copilot", "local-llm", "local-simulator"]
+    },
+    "scout": {
+      "strategy": "race",
+      "hedgeDelayMs": 4500,
+      "description": "Rychlý read-only průzkum repozitáře se sémantickou cache a hedged race napříč různými oficiálními harnessy (max 1 souběžné volání / vendor přes FIFO frontu).",
+      "agents": ["opencode-go", "antigravity", "openrouter-free", "local-llm", "local-simulator"]
+    },
+    "council": {
+      "strategy": "council",
+      "description": "Multi-harness rada napříč nezávislými oficiálními CLI binárkami (1 volání / vendor) + syntéza na odděleném harnessu.",
+      "members": ["claude-sub", "antigravity", "opencode-go", "local-llm"],
+      "synthesizer": ["github-copilot", "antigravity", "claude-sub", "local-llm", "local-simulator"]
+    }
+  },
+  "agents": {
+    "claude-sub": {
+      "type": "cli",
+      "harness": "claude-code",
+      "layer": "primary-reasoning",
+      "streamFormat": "claude-stream-json",
+      "description": "Claude Code (oficiální binárka) v interaktivním sekvenčním režimu s nativním --resume a ochranou předplatného.",
+      "cmd": "claude",
+      "args": [
+        "-p", "{prompt}",
+        "--output-format", "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--strict-mcp-config",
+        "--mcp-config", "{\"mcpServers\":{}}"
+      ],
+      "resumeArgs": ["--resume", "{sessionId}"],
+      "estimatedCostPerCallUsd": 0.14,
+      "quota": { "maxCalls": 25, "windowMinutes": 300 },
+      "timeoutMs": 240000,
+      "baseCooldownMs": 300000,
+      "maxCooldownMs": 1800000
+    },
+    "antigravity": {
+      "type": "cli",
+      "harness": "antigravity",
+      "layer": "primary-reasoning",
+      "description": "Google Antigravity (neupravené oficiální agy -p CLI) — podporovaný subagent dle aktualizované Clause 6 s 5h oknem kvóty a FIFO frontou.",
+      "cmd": "agy",
+      "args": ["-p", "{prompt}", "--output-format", "text"],
+      "resumeArgs": ["--session", "{sessionId}"],
+      "estimatedCostPerCallUsd": 0.08,
+      "quota": { "maxCalls": 40, "windowMinutes": 300 },
+      "timeoutMs": 240000,
+      "baseCooldownMs": 180000,
+      "maxCooldownMs": 1800000
+    },
+    "opencode-go": {
+      "type": "cli",
+      "harness": "opencode",
+      "layer": "execution-fast",
+      "description": "OpenCode Go s lokálně vázaným warm démonem (127.0.0.1) a konzervativním 5h limitem.",
+      "cmd": "opencode",
+      "args": ["run", "--model", "opencode-go/qwen3-coder", "{prompt}"],
+      "resumeArgs": ["--session", "{sessionId}"],
+      "warm": {
+        "cmd": "opencode",
+        "args": ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
+        "healthUrl": "http://127.0.0.1:4096/global/health",
+        "attachArgs": ["--attach", "http://127.0.0.1:4096"],
+        "idleShutdownMs": 600000
+      },
+      "estimatedCostPerCallUsd": 0.04,
+      "quota": { "maxCalls": 60, "windowMinutes": 300 },
+      "timeoutMs": 180000,
+      "baseCooldownMs": 90000
+    },
+    "pi-agent": {
+      "type": "cli",
+      "harness": "pi-agent",
+      "layer": "execution-fast",
+      "description": "Pi Coding Agent (MIT) — pro automatizaci vyžaduje BYOK API klíč místo spotřebitelského OAuth.",
+      "cmd": "pi",
+      "args": ["--print", "{prompt}"],
+      "resumeArgs": ["--continue", "{sessionId}"],
+      "estimatedCostPerCallUsd": 0.03,
+      "quota": { "maxCalls": 80, "windowMinutes": 60 },
+      "timeoutMs": 180000,
+      "baseCooldownMs": 60000
+    },
+    "github-copilot": {
+      "type": "cli",
+      "harness": "github-copilot",
+      "layer": "secondary-fallback",
+      "description": "GitHub Copilot CLI jako sekvenční interaktivní záloha (blokováno pro cron/bulk podle AUP).",
+      "cmd": "copilot",
+      "args": ["-p", "{prompt}"],
+      "estimatedCostPerCallUsd": 0.05,
+      "quota": { "maxCalls": 50, "windowMinutes": 180 },
+      "timeoutMs": 180000,
+      "baseCooldownMs": 180000,
+      "maxCooldownMs": 1800000
+    },
+    "openrouter-free": {
+      "type": "openrouter",
+      "harness": "openrouter",
+      "layer": "read-only-scout",
+      "description": "Řetězec bezplatných modelů na OpenRouteru s lokální ochranou 45 RPD / <= 20 RPM a respektem k Retry-After.",
+      "models": [
+        "qwen/qwen3-coder:free",
+        "deepseek/deepseek-r1:free",
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemma-3-27b-it:free"
+      ],
+      "estimatedCostPerCallUsd": 0,
+      "quota": { "maxCalls": 45, "windowMinutes": 1440 },
+      "systemPrompt": "Odpovídej stručně, technicky přesně a bez vaty.",
+      "timeoutMs": 60000,
+      "baseCooldownMs": 120000,
+      "maxCooldownMs": 900000
+    },
+    "local-llm": {
+      "type": "local-llm",
+      "harness": "local-llm",
+      "layer": "offline-local-fallback",
+      "description": "Lokální LLM vrstva (Ollama / LM Studio / llama.cpp přes OpenAI-kompatibilní localhost API) pro 100% offline soukromí a nulové náklady.",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "models": ["qwen2.5-coder:14b", "llama3.1:8b", "deepseek-r1:8b"],
+      "estimatedCostPerCallUsd": 0,
+      "systemPrompt": "Jsi lokální offline záložní agent v Agent Hubu. Odpovídej věcně a technicky.",
+      "quota": { "maxCalls": 1000, "windowMinutes": 60 },
+      "timeoutMs": 45000,
+      "baseCooldownMs": 30000
+    },
+    "local-simulator": {
+      "type": "simulator",
+      "harness": "hub-simulator",
+      "layer": "resilient-fallback",
+      "description": "Vestavěná lokální simulační vrstva pro bezpečné testování fallbacků, handoffu a diff schvalování bez externích CLI.",
+      "estimatedCostPerCallUsd": 0,
+      "quota": { "maxCalls": 500, "windowMinutes": 60 },
+      "timeoutMs": 15000,
+      "baseCooldownMs": 10000
+    }
+  }
+}

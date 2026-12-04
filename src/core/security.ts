@@ -1,0 +1,325 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto';
+import { z } from 'zod';
+import { BundleValidationError } from './errors';
+import type { MemoryEntry } from './types';
+
+// --- IDEA-05: Secret Filter & DLP Guard ---
+
+export interface DlpMatch {
+  rule: string;
+  count: number;
+}
+
+export interface DlpRedactionResult {
+  redacted: string;
+  matches: DlpMatch[];
+  totalRedacted: number;
+}
+
+interface DlpRule {
+  id: string;
+  pattern: RegExp;
+  replace: (...args: unknown[]) => string;
+}
+
+const DLP_RULES: DlpRule[] = [
+  {
+    id: 'PRIVATE_KEY_BLOCK',
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    replace: () => '[REDACTED:PRIVATE_KEY]',
+  },
+  {
+    id: 'OPENAI_OR_ANTHROPIC_KEY',
+    pattern: /\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,})\b/g,
+    replace: () => '[REDACTED:API_KEY]',
+  },
+  {
+    id: 'GOOGLE_API_KEY',
+    pattern: /\bAIza[0-9A-Za-z\-_]{24,}\b/g,
+    replace: () => '[REDACTED:GOOGLE_KEY]',
+  },
+  {
+    id: 'GITHUB_TOKEN',
+    pattern: /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
+    replace: () => '[REDACTED:GITHUB_TOKEN]',
+  },
+  {
+    id: 'AWS_ACCESS_KEY',
+    pattern: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    replace: () => '[REDACTED:AWS_KEY]',
+  },
+  {
+    id: 'JWT_TOKEN',
+    pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+    replace: () => '[REDACTED:JWT]',
+  },
+  {
+    id: 'BEARER_SECRET',
+    pattern: /(Authorization:\s*Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi,
+    replace: (_match, prefix) => `${String(prefix ?? '')}[REDACTED:BEARER]`,
+  },
+  {
+    id: 'ENV_SECRET_ASSIGNMENT',
+    pattern:
+      /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY)[A-Z0-9_]*\s*=\s*["']?)([^\s"'\n]{8,})(["']?)/g,
+    replace: (_match, prefix, _secret, suffix) =>
+      `${String(prefix ?? '')}[REDACTED:ENV_SECRET]${String(suffix ?? '')}`,
+  },
+];
+
+export function redactSecrets(input: string): DlpRedactionResult {
+  if (!input) {
+    return { redacted: input, matches: [], totalRedacted: 0 };
+  }
+  let output = input;
+  const matches: DlpMatch[] = [];
+  let totalRedacted = 0;
+
+  for (const rule of DLP_RULES) {
+    let count = 0;
+    output = output.replace(rule.pattern, (...args) => {
+      count += 1;
+      return rule.replace(...args);
+    });
+    if (count > 0) {
+      matches.push({ rule: rule.id, count });
+      totalRedacted += count;
+    }
+  }
+
+  return { redacted: output, matches, totalRedacted };
+}
+
+export function redactUnknownObject(
+  value: Record<string, unknown>,
+): { redacted: Record<string, unknown>; totalRedacted: number; rules: string[] } {
+  let totalRedacted = 0;
+  const rulesSet = new Set<string>();
+
+  const walk = (node: unknown): unknown => {
+    if (typeof node === 'string') {
+      const res = redactSecrets(node);
+      totalRedacted += res.totalRedacted;
+      for (const m of res.matches) rulesSet.add(m.rule);
+      return res.redacted;
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => walk(item));
+    }
+    if (node && typeof node === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        out[k] = walk(v);
+      }
+      return out;
+    }
+    return node;
+  };
+
+  return {
+    redacted: walk(value) as Record<string, unknown>,
+    totalRedacted,
+    rules: [...rulesSet],
+  };
+}
+
+// --- IDEA-20: SHA-256 Hash-Chain Tamper Evidence for Unified Audit Log ---
+
+export const GENESIS_HASH = '0'.repeat(64);
+
+export interface HashableEventFields {
+  timestamp: string;
+  traceId: string;
+  taskId: string | null;
+  contextId: string | null;
+  harness: string;
+  agentId: string | null;
+  eventType: string;
+  severity: string;
+  message: string;
+  metadataJson: string;
+}
+
+export function computeEventHash(prevHash: string, fields: HashableEventFields): string {
+  const payload = [
+    prevHash || GENESIS_HASH,
+    fields.timestamp,
+    fields.traceId,
+    fields.taskId ?? '',
+    fields.contextId ?? '',
+    fields.harness,
+    fields.agentId ?? '',
+    fields.eventType,
+    fields.severity,
+    fields.message,
+    fields.metadataJson,
+  ].join('|');
+  return createHash('sha256').update(payload, 'utf8').digest('hex');
+}
+
+export interface ChainVerificationReport {
+  valid: boolean;
+  checkedCount: number;
+  brokenIds: number[];
+  headHash: string;
+  verifiedAt: string;
+}
+
+export function verifyHashChainRecords(
+  rowsAsc: Array<HashableEventFields & { id: number; prevHash: string; eventHash: string }>,
+): ChainVerificationReport {
+  let expectedPrev = GENESIS_HASH;
+  const brokenIds: number[] = [];
+  let headHash = GENESIS_HASH;
+
+  for (const row of rowsAsc) {
+    const computed = computeEventHash(expectedPrev, row);
+    if (row.prevHash !== expectedPrev || row.eventHash !== computed) {
+      brokenIds.push(row.id);
+    }
+    expectedPrev = row.eventHash || computed;
+    headHash = expectedPrev;
+  }
+
+  return {
+    valid: brokenIds.length === 0,
+    checkedCount: rowsAsc.length,
+    brokenIds,
+    headHash,
+    verifiedAt: new Date().toISOString(),
+  };
+}
+
+// --- IDEA-27: Encrypted Memory Bundle (.ahub) with AES-256-GCM + scrypt ---
+
+export interface EncryptedMemoryBundle {
+  format: 'agent-hub-memory-bundle';
+  version: 1;
+  algorithm: 'aes-256-gcm';
+  kdf: 'scrypt';
+  createdAt: string;
+  entryCount: number;
+  salt: string;
+  iv: string;
+  authTag: string;
+  plaintextSha256: string;
+  ciphertext: string;
+}
+
+export function encryptMemoryBundle(entries: MemoryEntry[], passphrase: string): EncryptedMemoryBundle {
+  if (!passphrase || passphrase.length < 6) {
+    throw new BundleValidationError('Heslo pro šifrování .ahub balíčku musí mít alespoň 6 znaků.');
+  }
+  const plaintext = JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    entries,
+  });
+  const plaintextSha256 = createHash('sha256').update(plaintext, 'utf8').digest('hex');
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = scryptSync(passphrase, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+
+  return {
+    format: 'agent-hub-memory-bundle',
+    version: 1,
+    algorithm: 'aes-256-gcm',
+    kdf: 'scrypt',
+    createdAt: new Date().toISOString(),
+    entryCount: entries.length,
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    authTag: authTag.toString('base64'),
+    plaintextSha256,
+    ciphertext: encrypted.toString('base64'),
+  };
+}
+
+const EncryptedMemoryBundleSchema = z.object({
+  format: z.literal('agent-hub-memory-bundle'),
+  version: z.literal(1),
+  algorithm: z.literal('aes-256-gcm'),
+  kdf: z.literal('scrypt'),
+  createdAt: z.string(),
+  entryCount: z.number().int().nonnegative(),
+  salt: z.string().min(1),
+  iv: z.string().min(1),
+  authTag: z.string().min(1),
+  plaintextSha256: z.string().length(64),
+  ciphertext: z.string(),
+});
+
+export function decryptMemoryBundle(
+  bundle: EncryptedMemoryBundle,
+  passphrase: string,
+): { entries: MemoryEntry[]; exportedAt: string; verifiedSha256: boolean } {
+  const parsedBundle = EncryptedMemoryBundleSchema.safeParse(bundle);
+  if (!parsedBundle.success) {
+    throw new BundleValidationError('Neplatný formát .ahub balíčku.');
+  }
+  if (!passphrase || passphrase.length < 6) {
+    throw new BundleValidationError('Zadej platné dešifrovací heslo (min. 6 znaků).');
+  }
+
+  try {
+    const salt = Buffer.from(bundle.salt, 'base64');
+    const iv = Buffer.from(bundle.iv, 'base64');
+    const authTag = Buffer.from(bundle.authTag, 'base64');
+    const ciphertext = Buffer.from(bundle.ciphertext, 'base64');
+    const key = scryptSync(passphrase, salt, 32, { N: 16384, r: 8, p: 1 });
+
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+
+    const actualSha = createHash('sha256').update(decrypted, 'utf8').digest('hex');
+    const actualBuf = Buffer.from(actualSha, 'utf8');
+    const expectedBuf = Buffer.from(bundle.plaintextSha256, 'utf8');
+    if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+      throw new BundleValidationError(
+        'Kontrola integrity SHA-256 selhala — obsah balíčku byl poškozen.',
+      );
+    }
+
+    const parsed = JSON.parse(decrypted) as { exportedAt: string; entries: MemoryEntry[] };
+    if (!Array.isArray(parsed.entries)) {
+      throw new BundleValidationError('Dešifrovaný balíček neobsahuje pole paměťových záznamů.');
+    }
+    return {
+      entries: parsed.entries,
+      exportedAt: parsed.exportedAt || bundle.createdAt,
+      verifiedSha256: true,
+    };
+  } catch (err) {
+    if (err instanceof BundleValidationError) {
+      throw err;
+    }
+    throw new Error('Dešifrování .ahub balíčku selhalo (nesprávné heslo nebo poškozená data).');
+  }
+}
+
+// --- IDEA-14: Loopback URL Validator for Local LLM (SSRF Protection) ---
+
+export function assertSafeLocalLlmUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Nepovolený protokol pro lokální LLM: ${parsed.protocol}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const allowedHosts = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+  if (!allowedHosts.has(host)) {
+    throw new Error(
+      `Lokální LLM vrstva povoluje pouze loopback adresy (localhost / 127.0.0.1), zadáno: ${host}`,
+    );
+  }
+  return parsed;
+}

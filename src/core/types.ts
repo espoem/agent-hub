@@ -1,0 +1,741 @@
+export type StrategyType = 'fallback' | 'race' | 'council';
+
+export type HarnessId =
+  | 'claude-code'
+  | 'antigravity'
+  | 'opencode'
+  | 'pi-agent'
+  | 'github-copilot'
+  | 'openrouter'
+  | 'local-llm'
+  | 'hub-simulator'
+  | 'mcp'
+  | 'a2a'
+  | 'acp'
+  | 'ui';
+
+export type AgentType = 'cli' | 'openrouter' | 'local-llm' | 'simulator';
+
+export type SandboxBackendId =
+  | 'srt'
+  | 'microsandbox'
+  | 'docker'
+  | 'podman'
+  | 'seatbelt'
+  | 'bwrap';
+
+export type SandboxMode = 'auto' | SandboxBackendId | 'none';
+
+export interface SrtSandboxConfig {
+  enabled: boolean;
+  binaryPath: string;
+  allowedDomains: string[];
+  deniedDomains: string[];
+  denyRead: string[];
+  denyWrite: string[];
+  extraAllowWrite: string[];
+}
+
+export interface MicrosandboxConfig {
+  enabled: boolean;
+  binaryPath: string;
+  image: string;
+  cpus: number;
+  memoryMb: number;
+  guestWorkdir: string;
+  serverUrl?: string;
+}
+
+export interface ContainerSandboxConfig {
+  enabled: boolean;
+  runtime: 'docker' | 'podman';
+  image: string;
+  cpus: number;
+  memoryMb: number;
+  readOnlyRootFs: boolean;
+  dropAllCapabilities: boolean;
+}
+
+export interface SandboxRuntimeConfig {
+  defaultMode: SandboxMode;
+  autoPreference: SandboxBackendId[];
+  srt: SrtSandboxConfig;
+  microsandbox: MicrosandboxConfig;
+  container: ContainerSandboxConfig;
+  updatedAt?: string;
+}
+
+export interface SandboxBackendProbe {
+  id: SandboxBackendId;
+  name: string;
+  binary: string;
+  enabled: boolean;
+  available: boolean;
+  resolvedPath: string | null;
+  supportedOnPlatform: boolean;
+  isolationLevel: 'microvm' | 'os-sandbox' | 'container';
+  notes: string;
+}
+
+export interface SandboxPreviewResult {
+  requestedMode: SandboxMode;
+  effectiveBackend: SandboxBackendId | 'none';
+  commandPreview: string;
+  argv: string[];
+  networkQuarantine: string;
+  configArtifactLabel: string;
+  configArtifactContent: string;
+  warnings: string[];
+}
+
+export interface DagNodeSpec {
+  id: string;
+  title: string;
+  role: string;
+  prompt: string;
+  dependsOn: string[];
+  isolate?: boolean;
+  requireApproval?: boolean;
+  sandbox?: SandboxMode;
+  isIntegrator?: boolean;
+}
+
+export interface DagPlan {
+  nodes: DagNodeSpec[];
+  waves: string[][];
+  integratorNodeId: string | null;
+}
+
+export interface DagNodeResult {
+  nodeId: string;
+  title: string;
+  role: string;
+  waveIndex: number;
+  status: 'completed' | 'failed' | 'rolled-back' | 'skipped';
+  handledBy: string | null;
+  handledHarness: HarnessId | null;
+  durationMs: number;
+  outputPreview: string;
+  changedFiles: string[];
+  error?: string;
+}
+
+export interface DagRunRecord {
+  id: string;
+  objective: string;
+  contextId: string;
+  status: 'completed' | 'partial-failed' | 'rolled-back' | 'failed';
+  abortOnFailure: boolean;
+  waves: string[][];
+  nodeResults: DagNodeResult[];
+  synthesizedOutput: string;
+  totalDurationMs: number;
+  createdAt: string;
+}
+
+export interface FederationPeerRecord {
+  id: string;
+  name: string;
+  url: string;
+  roles: string[];
+  authMode: 'none' | 'bearer' | 'mtls';
+  authEnvVar: string | null;
+  enabled: boolean;
+  timeoutMs: number;
+  lastHealthStatus: 'unknown' | 'healthy' | 'degraded' | 'unreachable';
+  lastLatencyMs: number | null;
+  lastAgentCardName: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface FederationPeerHealth {
+  peerId: string;
+  status: 'healthy' | 'degraded' | 'unreachable';
+  latencyMs: number;
+  agentCardName: string | null;
+  skillsCount: number;
+  error: string | null;
+  checkedAt: string;
+}
+
+export interface FederationDispatchResult {
+  ok: boolean;
+  delegatedTo: 'remote-peer' | 'local-fallback';
+  peerId: string;
+  peerName: string;
+  remoteTaskId: string | null;
+  latencyMs: number;
+  outputText: string;
+  fallbackReason?: string;
+}
+
+export type IsolationMode = 'worktree' | 'cow';
+
+export type TaskState =
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'completed'
+  | 'failed'
+  | 'canceled';
+
+export type EventSeverity = 'info' | 'success' | 'warn' | 'error';
+
+export type MemoryScope = 'global' | 'project' | 'session' | 'harness';
+
+export type MemoryKind =
+  | 'fact'
+  | 'decision'
+  | 'handoff_summary'
+  | 'constraint'
+  | 'code_pattern';
+
+export interface QuotaConfig {
+  maxCalls: number;
+  windowMinutes: number;
+}
+
+export interface WarmDaemonConfig {
+  cmd: string;
+  args?: string[];
+  healthUrl: string;
+  attachArgs?: string[];
+  idleShutdownMs?: number;
+}
+
+export interface AgentConfig {
+  type: AgentType;
+  harness: HarnessId;
+  layer: string;
+  description: string;
+  streamFormat?: 'raw' | 'claude-stream-json';
+  cmd?: string;
+  args?: string[];
+  resumeArgs?: string[];
+  stdinPrompt?: boolean;
+  unsetEnv?: string[];
+  env?: Record<string, string>;
+  allowWriteDirs?: string[];
+  warm?: WarmDaemonConfig;
+  models?: string[];
+  baseUrl?: string;
+  systemPrompt?: string;
+  maxTokens?: number;
+  estimatedCostPerCallUsd?: number;
+  quota?: QuotaConfig;
+  timeoutMs?: number;
+  failureThreshold?: number;
+  baseCooldownMs?: number;
+  maxCooldownMs?: number;
+}
+
+export interface RoleConfig {
+  strategy: StrategyType;
+  description: string;
+  agents?: string[];
+  members?: string[];
+  synthesizer?: string[];
+  hedgeDelayMs?: number;
+  isolate?: boolean;
+  isolationMode?: IsolationMode;
+  requireApproval?: boolean;
+}
+
+export type TosCoordinationMode = 'cross-harness-official-cli' | 'strict-api-only';
+
+export interface HarnessQueueConfig {
+  maxQueueDepth?: number;
+  maxQueueWaitMs?: number;
+}
+
+export interface HarnessQueueEntryInfo {
+  agentId: string;
+  contextId: string;
+  origin: ExecutionOrigin;
+  since: string;
+}
+
+export interface HarnessQueueLaneSnapshot {
+  harness: HarnessId;
+  activeCount: number;
+  maxConcurrent: number;
+  queuedCount: number;
+  minIntervalMs: number;
+  totalCompleted: number;
+  totalQueued: number;
+  totalTimedOut: number;
+  totalAborted: number;
+  lastCompletedAt: string | null;
+  activeEntries: HarnessQueueEntryInfo[];
+  queuedEntries: HarnessQueueEntryInfo[];
+}
+
+export interface HubDefaults {
+  timeoutMs: number;
+  failureThreshold: number;
+  baseCooldownMs: number;
+  maxCooldownMs: number;
+  maxDepth: number;
+  defaultRole: string;
+  maxHistoryMessages: number;
+  sandbox: SandboxMode;
+  autoHandoffOnFallback: boolean;
+  preHandoffThreshold: number;
+  dlpEnabled: boolean;
+  scoutCacheTtlSec: number;
+  tosCoordinationMode?: TosCoordinationMode;
+  harnessQueue?: HarnessQueueConfig;
+  adaptiveRouting?: boolean;
+  autoGateOnIsolate?: boolean;
+  autoRetryOnGateFail?: boolean;
+  sandboxConfig?: SandboxRuntimeConfig;
+}
+
+export interface HubConfig {
+  defaults: HubDefaults;
+  roles: Record<string, RoleConfig>;
+  agents: Record<string, AgentConfig>;
+}
+
+export interface BreakerRecord {
+  key: string;
+  failures: number;
+  trips: number;
+  open_until: number;
+  last_error: string;
+  updated_at: number;
+}
+
+export interface BreakerCheck {
+  allowed: boolean;
+  status: 'closed' | 'open' | 'half-open';
+  remainingSec?: number;
+  lastError?: string;
+}
+
+export interface QuotaCheck {
+  allowed: boolean;
+  used: number;
+  max: number;
+  windowMinutes: number;
+}
+
+export interface TelemetrySummaryRow {
+  agent_id: string;
+  model: string;
+  total: number;
+  ok_count: number;
+  avg_ttft_ms: number | null;
+  avg_dur_ms: number;
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  harness?: HarnessId;
+  agentId?: string;
+  timestamp?: string;
+}
+
+export interface SessionState {
+  nativeSessionId: string | null;
+  history: ChatTurn[];
+  lastHarness?: HarnessId | null;
+}
+
+export type NetworkPolicyMode = 'deny-all' | 'localhost-only' | 'allowlist' | 'unrestricted';
+
+export interface SandboxNetworkPolicy {
+  mode: NetworkPolicyMode;
+  allowedHosts?: string[];
+}
+
+export interface VerificationCheckResult {
+  name: 'lint' | 'test';
+  ok: boolean;
+  durationMs: number;
+  summary: string;
+  outputTail: string;
+}
+
+export interface VerificationGateReport {
+  passed: boolean;
+  retried: boolean;
+  ranAt: string;
+  checks: VerificationCheckResult[];
+}
+
+export interface PatchHunk {
+  id: string;
+  filePath: string;
+  header: string;
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  additions: number;
+  deletions: number;
+  lines: string[];
+}
+
+export interface ParsedPatchFile {
+  filePath: string;
+  oldFileName: string;
+  newFileName: string;
+  additions: number;
+  deletions: number;
+  hunks: PatchHunk[];
+}
+
+export interface WorktreeConflict {
+  otherTaskId: string;
+  otherContextId: string;
+  otherState: TaskState;
+  overlappingFiles: string[];
+  severity: 'warn' | 'high';
+  mergePreview: string;
+}
+
+export interface RoutingPolicyRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  priority: number;
+  fileGlobs: string[];
+  promptPattern?: string;
+  targetRole?: string;
+  isolate?: boolean;
+  requireApproval?: boolean;
+  runGate?: boolean;
+  sandbox?: SandboxMode;
+  networkPolicy?: SandboxNetworkPolicy;
+  reason: string;
+  updatedAt: string;
+}
+
+export interface RoutingPolicyDecision {
+  matchedRuleId: string | null;
+  matchedRuleName: string | null;
+  effectiveRole: string;
+  isolate: boolean;
+  requireApproval: boolean;
+  runGate: boolean;
+  sandbox: SandboxMode;
+  networkPolicy: SandboxNetworkPolicy;
+  reasons: string[];
+}
+
+export interface AdaptiveAgentScore {
+  agentId: string;
+  score: number;
+  ewmaSuccessRate: number;
+  medianTtftMs: number | null;
+  quotaRemainingRatio: number;
+  sampleCount: number;
+  pinnedLast?: boolean;
+}
+
+export interface CheckpointRecord {
+  id: string;
+  contextId: string;
+  sourceHarness: HarnessId;
+  eventCursorId: number;
+  memoryCount: number;
+  memorySnapshot: MemoryEntry[];
+  gitPatch: string;
+  changedFiles: string[];
+  gitHead: string | null;
+  note: string;
+  createdAt: string;
+}
+
+export interface CheckpointReplayResult {
+  checkpoint: CheckpointRecord;
+  targetHarness: HarnessId;
+  restoredMemories: number;
+  skippedMemories: number;
+  eventsSinceCursor: number;
+  replayEnvelope: string;
+}
+
+export interface HybridMemoryResult {
+  entry: MemoryEntry;
+  bm25Score: number;
+  vectorScore: number;
+  hybridScore: number;
+}
+
+export interface ScheduledJobRecord {
+  id: string;
+  name: string;
+  triggerType: 'cron' | 'git-hook';
+  cronExpr: string | null;
+  gitHook: 'pre-commit' | 'pre-push' | 'post-merge' | null;
+  role: string;
+  prompt: string;
+  enabled: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastStatus: 'idle' | 'ok' | 'error';
+  lastOutput: string;
+  updatedAt: string;
+}
+
+export interface ShadowRunBranch {
+  agentId: string;
+  harness: HarnessId;
+  ok: boolean;
+  ttftMs: number | null;
+  durationMs: number;
+  estimatedCostUsd: number;
+  diffLines: number;
+  changedFiles: string[];
+  gatePassed: boolean | null;
+  outputPreview: string;
+}
+
+export interface ShadowBenchmarkResult {
+  id: string;
+  prompt: string;
+  contextId: string;
+  isolate: boolean;
+  branchA: ShadowRunBranch;
+  branchB: ShadowRunBranch;
+  winner: 'A' | 'B' | 'tie';
+  verdict: string;
+  createdAt: string;
+}
+
+export interface HarnessPluginManifest {
+  id: string;
+  name: string;
+  version: string;
+  kind: 'harness' | 'strategy';
+  description: string;
+  harness?: HarnessId;
+  roleDefaults?: {
+    strategy?: StrategyType;
+    isolate?: boolean;
+    requireApproval?: boolean;
+  };
+  capabilities: string[];
+  sourceFile: string;
+  enabled: boolean;
+}
+
+export interface PluginRegistrySnapshot {
+  pluginsDir: string;
+  loadedAt: string;
+  plugins: HarnessPluginManifest[];
+  errors: Array<{ file: string; message: string }>;
+}
+
+export interface WorkspaceHandle {
+  workDir: string;
+  repoDir: string;
+  mode: IsolationMode | 'virtual';
+  isGit: boolean;
+}
+
+export interface PendingPatch {
+  workDir: string;
+  repoDir: string;
+  mode: IsolationMode | 'virtual';
+  isGit: boolean;
+  diff: string;
+  changedFiles: string[];
+  req: ExecutionRequest;
+  gateReport?: VerificationGateReport;
+  conflicts?: WorktreeConflict[];
+  networkPolicy?: SandboxNetworkPolicy;
+}
+
+export interface TaskHistoryMessage {
+  messageId: string;
+  role: 'user' | 'agent';
+  text: string;
+}
+
+export interface TaskRecord {
+  id: string;
+  contextId: string;
+  state: TaskState;
+  role: string | null;
+  sourceHarness: HarnessId;
+  handledBy: string | null;
+  outputText: string;
+  diffText: string;
+  statusText: string;
+  pending: PendingPatch | null;
+  history: TaskHistoryMessage[];
+  updatedAt: string;
+}
+
+export interface UnifiedEvent {
+  id: number;
+  timestamp: string;
+  traceId: string;
+  taskId: string | null;
+  contextId: string | null;
+  harness: HarnessId;
+  agentId: string | null;
+  eventType: string;
+  severity: EventSeverity;
+  message: string;
+  durationMs: number | null;
+  metadata: Record<string, unknown>;
+  prevHash?: string;
+  eventHash?: string;
+  dlpRedactions?: number;
+}
+
+export interface MemoryEntry {
+  id: string;
+  scope: MemoryScope;
+  kind: MemoryKind;
+  contextId: string | null;
+  sourceHarness: HarnessId;
+  sourceAgent: string | null;
+  title: string;
+  content: string;
+  tags: string[];
+  pinned: boolean;
+  confidence: number;
+  version: number;
+  ttlSeconds: number | null;
+  expiresAt: string | null;
+  boundFiles: string[];
+  boundCommit: string | null;
+  stale: boolean;
+  staleReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HandoffCapsule {
+  id: string;
+  contextId: string;
+  fromHarness: HarnessId;
+  toHarness: HarnessId;
+  reason: string;
+  summary: string;
+  memoryCount: number;
+  recentTurns: number;
+  promptEnvelope: string;
+  compacted?: boolean;
+  savedTokensPercent?: number;
+  estimatedTokens?: number;
+  createdAt: string;
+}
+
+export type ExecutionOrigin =
+  | 'interactive'
+  | 'cron'
+  | 'git-hook'
+  | 'race'
+  | 'council-member'
+  | 'council-synth'
+  | 'shadow-benchmark'
+  | 'dag-node'
+  | 'dag-integrator';
+
+export interface ExecutionRequest {
+  taskId?: string;
+  traceId?: string;
+  role?: string;
+  agent?: string;
+  strategy?: string;
+  executionOrigin?: ExecutionOrigin;
+  prompt: string;
+  cwd?: string;
+  contextId: string;
+  sourceHarness?: HarnessId;
+  isolate?: boolean;
+  isolationMode?: IsolationMode;
+  requireApproval?: boolean;
+  sandbox?: SandboxMode;
+  networkPolicy?: SandboxNetworkPolicy;
+  targetFiles?: string[];
+  runGate?: boolean;
+  force?: boolean;
+  bypassCache?: boolean;
+  exclude_agents?: string[];
+  simulateLimitAgents?: string[];
+  existingWorkspace?: WorkspaceHandle | null;
+}
+
+export interface ProgressEvent {
+  phase: string;
+  role?: string;
+  agent?: string;
+  model?: string;
+  strategy?: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+  sandbox?: string;
+  resumed?: boolean;
+  rateLimited?: boolean;
+  ttftMs?: number | null;
+  durationMs?: number;
+  opinionsCount?: number;
+  members?: string[];
+  mode?: string;
+  error?: string;
+  message: string;
+}
+
+export interface ExecutionHooks {
+  signal?: AbortSignal;
+  onProgress?: (evt: ProgressEvent) => void;
+  onChunk?: (text: string, meta?: { agent?: string; model?: string }) => void;
+}
+
+export interface ExecutionResult {
+  ok: boolean;
+  canceled?: boolean;
+  skipped?: boolean;
+  cacheHit?: boolean;
+  preHandoffTriggered?: boolean;
+  handledBy?: string;
+  handledHarness?: HarnessId;
+  text: string;
+  ttftMs?: number | null;
+  durationMs?: number;
+  hops?: number;
+  fallbackTrace?: string[];
+  handoffUsed?: boolean;
+  workspace?: WorkspaceHandle | null;
+  diff?: string;
+  changedFiles?: string[];
+  gateReport?: VerificationGateReport;
+  policyDecision?: RoutingPolicyDecision;
+}
+
+export interface CouncilIdea {
+  rank: number;
+  id: string;
+  title: string;
+  category:
+    | 'Handoff & Paměť'
+    | 'Routing & Fallback'
+    | 'Bezpečnost & Sandbox'
+    | 'MCP & Harnessy'
+    | 'Observabilita & FinOps'
+    | 'Kolaborace & Workflow';
+  description: string;
+  importance: number;
+  feasibility: number;
+  compositeScore: number;
+  effort: 'S' | 'M' | 'L';
+  implemented?: boolean;
+  councilVotes: {
+    architect: { importance: number; feasibility: number };
+    security: { importance: number; feasibility: number };
+    dx: { importance: number; feasibility: number };
+    finops: { importance: number; feasibility: number };
+  };
+  verdict: string;
+}

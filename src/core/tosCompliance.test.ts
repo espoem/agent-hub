@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { executeAgent, resetTosRuntimeTrackers, runTaskWithIsolation } from './runner';
+import { HubStore, loadConfig } from './store';
+import {
+  auditHubConfigTosCompliance,
+  classifyProviderError,
+  detectAntigravityClause6Violation,
+  evaluateAgentTosGuard,
+  getHarnessTosPolicy,
+  hasAntigravityCustomAgentFlag,
+  isOfficialAntigravityBinary,
+  parseRetryAfterMs,
+} from './tosCompliance';
+
+test('Default cross-harness-official-cli mode allows user-initiated multi-harness coordination while blocking cron and git-hook without API keys', () => {
+  const cfg = loadConfig();
+  const cleanEnv: NodeJS.ProcessEnv = {};
+
+  for (const agentId of ['claude-sub', 'antigravity', 'opencode-go', 'github-copilot', 'pi-agent']) {
+    const aCfg = cfg.agents[agentId];
+    assert.ok(aCfg, `Expected agent ${agentId} in config/agents.json`);
+
+    // Unattended background triggers remain strictly blocked without pay-as-you-go API keys
+    for (const origin of ['cron', 'git-hook'] as const) {
+      const check = evaluateAgentTosGuard(agentId, aCfg, {
+        origin,
+        mode: 'cross-harness-official-cli',
+        env: cleanEnv,
+      });
+      assert.equal(
+        check.allowed,
+        false,
+        `${agentId} must be blocked for origin=${origin} without API key`,
+      );
+      assert.equal(check.billingDetected, 'subscription');
+    }
+
+    // User-initiated interactive & cross-harness coordination (race, council, dag, benchmark)
+    // is permitted via official binaries serialized by per-vendor FIFO queue
+    for (const origin of [
+      'interactive',
+      'race',
+      'council-member',
+      'dag-node',
+      'shadow-benchmark',
+    ] as const) {
+      const check = evaluateAgentTosGuard(agentId, aCfg, {
+        origin,
+        mode: 'cross-harness-official-cli',
+        env: cleanEnv,
+        managedByHarnessQueue: true,
+      });
+      assert.equal(
+        check.allowed,
+        true,
+        `${agentId} should be allowed for user-initiated origin=${origin} in cross-harness-official-cli mode`,
+      );
+    }
+  }
+});
+
+test('Strict strict-api-only mode blocks race, council-member, dag-node, and shadow-benchmark on consumer subscriptions without API keys', () => {
+  const cfg = loadConfig();
+  const cleanEnv: NodeJS.ProcessEnv = {};
+
+  for (const agentId of ['claude-sub', 'antigravity', 'opencode-go', 'github-copilot', 'pi-agent']) {
+    const aCfg = cfg.agents[agentId];
+    assert.ok(aCfg, `Expected agent ${agentId} in config/agents.json`);
+
+    for (const origin of [
+      'cron',
+      'git-hook',
+      'race',
+      'council-member',
+      'dag-node',
+      'shadow-benchmark',
+    ] as const) {
+      const check = evaluateAgentTosGuard(agentId, aCfg, {
+        origin,
+        mode: 'strict-api-only',
+        env: cleanEnv,
+      });
+      assert.equal(
+        check.allowed,
+        false,
+        `${agentId} must be blocked for origin=${origin} in strict-api-only mode`,
+      );
+      assert.equal(check.billingDetected, 'subscription');
+    }
+  }
+});
+
+test('ToS guard allows automation when official pay-as-you-go API key is present and always allows local layers', () => {
+  const cfg = loadConfig();
+
+  const claudeWithApiKey = evaluateAgentTosGuard('claude-sub', cfg.agents['claude-sub'], {
+    origin: 'cron',
+    env: { ANTHROPIC_API_KEY: 'sk-ant-test-key' },
+  });
+  assert.equal(claudeWithApiKey.allowed, true);
+  assert.equal(claudeWithApiKey.billingDetected, 'api-key');
+
+  const piWithByok = evaluateAgentTosGuard('pi-agent', cfg.agents['pi-agent'], {
+    origin: 'council-member',
+    mode: 'strict-api-only',
+    env: { OPENAI_API_KEY: 'sk-openai-test-key' },
+  });
+  assert.equal(piWithByok.allowed, true);
+  assert.equal(piWithByok.billingDetected, 'api-key');
+
+  const localCron = evaluateAgentTosGuard('local-llm', cfg.agents['local-llm'], {
+    origin: 'cron',
+    env: {},
+  });
+  assert.equal(localCron.allowed, true);
+  assert.equal(localCron.billingDetected, 'local');
+});
+
+test('ToS guard blocks nested CLAUDECODE recursion, concurrency bursts, and rapid-fire pacing violations', () => {
+  const cfg = loadConfig();
+
+  const nested = evaluateAgentTosGuard('claude-sub', cfg.agents['claude-sub'], {
+    origin: 'interactive',
+    env: { CLAUDECODE: '1' },
+  });
+  assert.equal(nested.allowed, false);
+  assert.equal(nested.code, 'nested_claude_session');
+
+  const concurrent = evaluateAgentTosGuard('antigravity', cfg.agents.antigravity, {
+    origin: 'interactive',
+    env: {},
+    activeConcurrency: 1,
+  });
+  assert.equal(concurrent.allowed, false);
+  assert.equal(concurrent.code, 'concurrency_limit');
+
+  const rapidOpenRouter = evaluateAgentTosGuard('openrouter-free', cfg.agents['openrouter-free'], {
+    origin: 'interactive',
+    env: {},
+    msSinceLastCall: 500,
+  });
+  assert.equal(rapidOpenRouter.allowed, false);
+  assert.equal(rapidOpenRouter.code, 'min_interval_pacing');
+});
+
+test('classifyProviderError detects 401/403 ToS lockouts and OpenRouter free-tier exhaustion with immediate abort', () => {
+  const claudeAuth = classifyProviderError(
+    'claude-code',
+    401,
+    'This credential is only authorized for use with Claude Code',
+  );
+  assert.equal(claudeAuth.category, 'tos_or_auth_lockout');
+  assert.equal(claudeAuth.abortRemainingChain, true);
+  assert.equal(claudeAuth.immediateTrip, true);
+  assert.ok(claudeAuth.recommendedCooldownMs >= 1_800_000);
+
+  const agy403 = classifyProviderError('antigravity', 403, 'PERMISSION_DENIED: Account suspended');
+  assert.equal(agy403.category, 'tos_or_auth_lockout');
+  assert.equal(agy403.abortRemainingChain, true);
+  assert.match(agy403.reason, /Clause 6/i);
+  assert.match(agy403.reason, /Gmail\/Drive\/Photos/i);
+  assert.match(agy403.reason, /myaccount\.google\.com\/permissions/i);
+
+  const orFreeDaily = classifyProviderError(
+    'openrouter',
+    429,
+    'Rate limit exceeded: free-models-per-day',
+  );
+  assert.equal(orFreeDaily.category, 'gateway_quota_exhausted');
+  assert.equal(orFreeDaily.abortRemainingChain, true);
+
+  const copilotRate = classifyProviderError('github-copilot', 429, 'user_model_rate_limited');
+  assert.equal(copilotRate.category, 'gateway_quota_exhausted');
+  assert.equal(copilotRate.abortRemainingChain, true);
+});
+
+test('parseRetryAfterMs parses numeric seconds, HTTP dates, and X-RateLimit-Reset headers safely', () => {
+  assert.equal(parseRetryAfterMs({ 'Retry-After': '45' }), 45_000);
+  // Clamps very small values up to 5s minimum
+  assert.equal(parseRetryAfterMs({ 'retry-after': '1' }), 5_000);
+
+  const futureDate = new Date(Date.now() + 30_000).toUTCString();
+  const parsedDate = parseRetryAfterMs({ 'Retry-After': futureDate });
+  assert.ok(parsedDate !== null && parsedDate >= 20_000 && parsedDate <= 35_000);
+
+  const futureEpochSec = String(Math.floor(Date.now() / 1000) + 120);
+  const parsedReset = parseRetryAfterMs({ 'X-RateLimit-Reset': futureEpochSec });
+  assert.ok(parsedReset !== null && parsedReset >= 110_000 && parsedReset <= 125_000);
+});
+
+test('Multi-harness config/agents.json passes ToS audit in cross-harness-official-cli mode and rejects same-vendor duplicate fan-out', () => {
+  const cfg = loadConfig();
+  const report = auditHubConfigTosCompliance(cfg, {});
+
+  assert.equal(report.coordinationMode, 'cross-harness-official-cli');
+  assert.equal(report.summary.violation, 0);
+  assert.ok(report.harnesses.length >= 9);
+  assert.equal(cfg.agents['claude-sub'].unsetEnv, undefined);
+  assert.ok(cfg.agents['opencode-go'].warm?.args?.includes('127.0.0.1'));
+  assert.ok(cfg.agents['openrouter-free'].quota !== undefined);
+  assert.ok(cfg.roles.council.members?.includes('claude-sub'));
+  assert.ok(cfg.roles.council.members?.includes('antigravity'));
+  assert.ok(cfg.roles.council.members?.includes('opencode-go'));
+
+  // Duplicate same-vendor subscription agents in council.members MUST fail audit
+  const dupCfg = structuredClone(cfg);
+  dupCfg.agents['claude-sub-2'] = { ...dupCfg.agents['claude-sub'] };
+  dupCfg.roles.council.members = ['claude-sub', 'claude-sub-2', 'local-llm'];
+  const dupReport = auditHubConfigTosCompliance(dupCfg, {}, 'cross-harness-official-cli');
+  assert.ok(dupReport.summary.violation >= 1);
+
+  // Strict mode flags subscription agents in council/race until API keys or mode switch
+  const strictReport = auditHubConfigTosCompliance(cfg, {}, 'strict-api-only');
+  assert.equal(strictReport.coordinationMode, 'strict-api-only');
+  assert.ok(strictReport.summary.violation >= 1);
+
+  // HubStore persists explicit ToS coordination mode
+  const s = new HubStore(':memory:');
+  try {
+    assert.equal(s.getTosCoordinationMode(), 'cross-harness-official-cli');
+    s.setTosCoordinationMode('strict-api-only');
+    assert.equal(s.getTosCoordinationMode(), 'strict-api-only');
+  } finally {
+    s.close();
+  }
+});
+
+test('Runtime cron execution skips consumer subscription harnesses with tos.blocked audit events and falls back safely', async () => {
+  resetTosRuntimeTrackers();
+  const s = new HubStore(':memory:');
+  const prevKeys = {
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    OPENCODE_API_KEY: process.env.OPENCODE_API_KEY,
+    OPENCODE_ZEN_API_KEY: process.env.OPENCODE_ZEN_API_KEY,
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+  };
+  for (const k of Object.keys(prevKeys)) {
+    delete process.env[k];
+  }
+
+  try {
+    const cfg = loadConfig();
+    const res = await runTaskWithIsolation(
+      cfg,
+      {
+        role: 'architect',
+        prompt: 'Noční revize architektury',
+        contextId: 'ctx-cron-tos',
+        sourceHarness: 'ui',
+        executionOrigin: 'cron',
+      },
+      {},
+      s,
+    );
+
+    assert.equal(res.ok, true);
+    assert.equal(res.handledBy, 'local-simulator');
+
+    const events = s.queryEvents({ contextId: 'ctx-cron-tos', limit: 50 });
+    const blockedAgents = new Set(
+      events.filter((e) => e.eventType === 'tos.blocked').map((e) => e.agentId),
+    );
+    assert.ok(blockedAgents.has('claude-sub'));
+    assert.ok(blockedAgents.has('antigravity'));
+    assert.ok(blockedAgents.has('opencode-go'));
+    assert.ok(blockedAgents.has('github-copilot'));
+
+    // Also verify force: true does NOT bypass ToS/quota guard on external cloud harness
+    s.tripBreaker('claude-sub', 'test lockout', 300);
+    const forced = await executeAgent(
+      cfg,
+      'claude-sub',
+      {
+        prompt: 'Pokus o force bypass',
+        contextId: 'ctx-force-test',
+        force: true,
+        executionOrigin: 'interactive',
+      },
+      {},
+      s,
+    );
+    assert.equal(forced.ok, false);
+    assert.equal(forced.skipped, true);
+    assert.match(forced.text, /circuit OPEN/i);
+  } finally {
+    for (const [k, v] of Object.entries(prevKeys)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetTosRuntimeTrackers();
+    s.close();
+  }
+});
+
+test('Updated Google Antigravity Clause 6 enforces unmodified agy binary, blocks raw proxy/OAuth shims, warns on --agent 4x quota burn, and aligns 5h quota window', () => {
+  const cfg = loadConfig();
+  const agyPolicy = getHarnessTosPolicy('antigravity');
+
+  assert.equal(agyPolicy.riskLevel, 'medium');
+  assert.equal(cfg.agents.antigravity.quota?.windowMinutes, 300);
+  assert.equal(isOfficialAntigravityBinary('agy'), true);
+  assert.equal(isOfficialAntigravityBinary('/usr/local/bin/agy'), true);
+  assert.equal(isOfficialAntigravityBinary('C:\\Tools\\agy.exe'), true);
+  assert.equal(isOfficialAntigravityBinary('antigravity-proxy'), false);
+  assert.equal(isOfficialAntigravityBinary('node'), false);
+
+  // Clean default antigravity config passes Clause 6 without violation or warning
+  assert.equal(detectAntigravityClause6Violation(cfg.agents.antigravity), null);
+  assert.equal(hasAntigravityCustomAgentFlag(cfg.agents.antigravity.args), false);
+
+  // 1. Non-official wrapper binary must fail both runtime guard and static audit
+  const proxyBinCfg = structuredClone(cfg);
+  proxyBinCfg.agents.antigravity.cmd = 'agy-oauth-proxy';
+  const runtimeProxyCheck = evaluateAgentTosGuard('antigravity', proxyBinCfg.agents.antigravity, {
+    origin: 'interactive',
+    mode: 'cross-harness-official-cli',
+    env: {},
+    managedByHarnessQueue: true,
+  });
+  assert.equal(runtimeProxyCheck.allowed, false);
+  assert.equal(runtimeProxyCheck.code, 'unofficial_binary_or_proxy_prohibited');
+
+  const proxyAudit = auditHubConfigTosCompliance(proxyBinCfg, {});
+  const agyProxyRow = proxyAudit.harnesses.find((h) => h.harness === 'antigravity');
+  assert.equal(agyProxyRow?.status, 'violation');
+
+  // 2. OAuth token extraction env var must fail Clause 6 check
+  const oauthShimCfg = structuredClone(cfg);
+  oauthShimCfg.agents.antigravity.env = { ANTIGRAVITY_OAUTH_TOKEN: 'ya29.fake' };
+  const oauthAudit = auditHubConfigTosCompliance(oauthShimCfg, {});
+  const agyOauthRow = oauthAudit.harnesses.find((h) => h.harness === 'antigravity');
+  assert.equal(agyOauthRow?.status, 'violation');
+
+  // 3. Custom --agent flag emits advisory warning about ~4x quota multiplier (agy v1.5.17+)
+  const customAgentCfg = structuredClone(cfg);
+  customAgentCfg.agents.antigravity.args = ['-p', '{prompt}', '--agent', 'architect-custom'];
+  assert.equal(hasAntigravityCustomAgentFlag(customAgentCfg.agents.antigravity.args), true);
+  const customAgentAudit = auditHubConfigTosCompliance(customAgentCfg, {});
+  const agyCustomRow = customAgentAudit.harnesses.find((h) => h.harness === 'antigravity');
+  assert.equal(agyCustomRow?.status, 'warning');
+  assert.ok(agyCustomRow?.findings.some((f) => f.severity === 'warn' && /4×/.test(f.message)));
+});
