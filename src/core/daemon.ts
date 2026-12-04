@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_HUB_PORT = 3000;
 export const HUB_VERSION = '2.0.0';
+export const HUB_API_VERSION = 2;
 
 export interface DaemonLockInfo {
   pid: number;
@@ -22,6 +23,7 @@ export interface DaemonLockInfo {
   url: string;
   startedAt: string;
   version: string;
+  apiVersion?: number;
 }
 
 export interface ResolvedHubPaths {
@@ -55,6 +57,8 @@ export interface DaemonStatusSnapshot {
   lockPath: string;
   staleLock: boolean;
   lock: DaemonLockInfo | null;
+  apiVersion?: number;
+  apiVersionMismatch?: boolean;
 }
 
 export function getPackageRoot(): string {
@@ -186,6 +190,7 @@ export function readDaemonLock(lockPath: string = resolveHubPaths().lockPath): D
         url: raw.url,
         startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : new Date().toISOString(),
         version: typeof raw.version === 'string' ? raw.version : HUB_VERSION,
+        ...(typeof raw.apiVersion === 'number' ? { apiVersion: raw.apiVersion } : {}),
       };
     }
     return null;
@@ -210,6 +215,7 @@ export function acquireDaemonLock(
     url: info.url,
     startedAt: info.startedAt ?? new Date().toISOString(),
     version: info.version ?? HUB_VERSION,
+    apiVersion: info.apiVersion ?? HUB_API_VERSION,
   };
 
   const tryCreate = (): boolean => {
@@ -279,7 +285,14 @@ export function acquireDaemonLock(
 export async function checkDaemonHealth(
   baseUrl: string,
   timeoutMs = 1200,
-): Promise<{ ok: boolean; pid?: number; port?: number; node?: string }> {
+): Promise<{
+  ok: boolean;
+  pid?: number;
+  port?: number;
+  node?: string;
+  apiVersion?: number;
+  apiVersionMismatch?: boolean;
+}> {
   const cleanUrl = baseUrl.replace(/\/+$/, '');
   try {
     const res = await fetch(`${cleanUrl}/api/health`, {
@@ -287,12 +300,21 @@ export async function checkDaemonHealth(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return { ok: false };
-    const data = (await res.json()) as { ok?: boolean; pid?: number; port?: number; node?: string };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      pid?: number;
+      port?: number;
+      node?: string;
+      apiVersion?: number;
+    };
+    const apiVersion = typeof data.apiVersion === 'number' ? data.apiVersion : undefined;
     return {
       ok: data.ok === true,
       pid: typeof data.pid === 'number' ? data.pid : undefined,
       port: typeof data.port === 'number' ? data.port : undefined,
       node: typeof data.node === 'string' ? data.node : undefined,
+      apiVersion,
+      apiVersionMismatch: data.ok === true && apiVersion !== HUB_API_VERSION,
     };
   } catch {
     return { ok: false };
@@ -320,6 +342,8 @@ export async function getDaemonStatus(
       lockPath,
       staleLock: Boolean(lock && !pidAlive),
       lock,
+      apiVersion: health.apiVersion,
+      apiVersionMismatch: health.apiVersionMismatch,
     };
   }
 
@@ -331,6 +355,7 @@ export async function getDaemonStatus(
     lockPath,
     staleLock: Boolean(lock && !pidAlive),
     lock,
+    apiVersion: lock?.apiVersion,
   };
 }
 
@@ -383,6 +408,11 @@ export async function ensureDaemonRunning(
 
   const initial = await getDaemonStatus({ lockPath, url: fallbackUrl, port });
   if (initial.healthy) {
+    if (initial.apiVersionMismatch) {
+      throw new Error(
+        `Nesoulad API verze běžícího Agent Hub daemona (daemon apiVersion=${initial.apiVersion ?? 'legacy-v1'}, klient vyžaduje ${HUB_API_VERSION}). Restartujte daemon příkazem "npm run hub -- --stop" a akci opakujte.`,
+      );
+    }
     return { url: initial.url, pid: initial.pid, started: false };
   }
 
@@ -424,6 +454,11 @@ export async function ensureDaemonRunning(
     const probeUrl = lock?.url ?? fallbackUrl;
     const health = await checkDaemonHealth(probeUrl, 800);
     if (health.ok) {
+      if (health.apiVersionMismatch) {
+        throw new Error(
+          `Nesoulad API verze běžícího Agent Hub daemona (daemon apiVersion=${health.apiVersion ?? 'legacy-v1'}, klient vyžaduje ${HUB_API_VERSION}). Restartujte daemon příkazem "npm run hub -- --stop" a akci opakujte.`,
+        );
+      }
       return {
         url: probeUrl,
         pid: health.pid ?? lock?.pid ?? null,

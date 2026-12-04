@@ -72,6 +72,7 @@ import {
   redactSecrets,
 } from './src/core/security';
 import { loadConfig, store } from './src/core/store';
+import { HUB_API_VERSION } from './src/core/daemon';
 import {
   applyHarnessSync,
   applyProjectInstructionsSync,
@@ -330,6 +331,7 @@ async function startServer() {
     const authConfigured = Boolean((process.env.AGENT_HUB_TOKEN || '').trim());
     res.json({
       ok: true,
+      apiVersion: HUB_API_VERSION,
       node: process.version,
       pid: process.pid,
       port,

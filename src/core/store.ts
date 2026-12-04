@@ -174,6 +174,7 @@ export class HubStore {
   #db: DatabaseSync | null = null;
   #explicitDbPath: string | null;
   #resolvedDbPath: string | null = null;
+  #lastMigrationBackupPath: string | null = null;
   #emitter = new EventEmitter();
   #txDepth = 0;
   #pendingEvents: UnifiedEvent[] = [];
@@ -185,6 +186,10 @@ export class HubStore {
 
   get dbPath(): string {
     return this.#resolvedDbPath ?? this.#explicitDbPath ?? getDefaultDbPath();
+  }
+
+  get lastMigrationBackupPath(): string | null {
+    return this.#lastMigrationBackupPath;
   }
 
   /**
@@ -210,7 +215,8 @@ export class HubStore {
       result = fn();
       this.#txDepth -= 1;
       if (isOuter) {
-        db.exec('COMMIT');
+        db.exec('PRAGMA user_version = 2');
+      db.exec('COMMIT');
       } else {
         db.exec(`RELEASE SAVEPOINT ${spName}`);
       }
@@ -581,8 +587,58 @@ export class HubStore {
     return db;
   }
 
+  #hasLegacyNames(db: DatabaseSync): boolean {
+    const scalarExists = (sql: string): boolean => Boolean(db.prepare(sql).get());
+    if (
+      scalarExists("SELECT 1 FROM scheduled_jobs WHERE role IN ('coder', 'council') LIMIT 1") ||
+      scalarExists("SELECT 1 FROM finops_budgets WHERE harness IN ('pi-agent', 'github-copilot') LIMIT 1") ||
+      scalarExists("SELECT 1 FROM breakers WHERE key IN ('pi-agent', 'github-copilot') LIMIT 1") ||
+      scalarExists("SELECT 1 FROM sessions WHERE agent_id IN ('pi-agent', 'github-copilot') LIMIT 1") ||
+      scalarExists(
+        "SELECT 1 FROM tasks WHERE source_harness IN ('pi-agent', 'github-copilot') OR role IN ('coder', 'council') LIMIT 1",
+      )
+    ) {
+      return true;
+    }
+
+    const policyRows = db
+      .prepare('SELECT rule_json FROM routing_policies')
+      .all() as Array<{ rule_json: string }>;
+    for (const row of policyRows) {
+      const parsed = safeJsonParse<Record<string, unknown> | null>(row.rule_json, null);
+      if (parsed && (parsed.targetRole === 'coder' || parsed.targetRole === 'council')) {
+        return true;
+      }
+    }
+
+    const peerRows = db
+      .prepare('SELECT roles_json FROM federation_peers')
+      .all() as Array<{ roles_json: string }>;
+    for (const row of peerRows) {
+      const roles = safeJsonParse<unknown>(row.roles_json, null);
+      if (Array.isArray(roles) && roles.some((r) => r === 'coder' || r === 'council')) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   /** Idempotent transactional startup migration for legacy role/harness identifiers. */
   #migrateLegacyNames(db: DatabaseSync): void {
+    this.#lastMigrationBackupPath = null;
+    if (!this.#hasLegacyNames(db)) {
+      return;
+    }
+
+    if (this.#resolvedDbPath && this.#resolvedDbPath !== ':memory:') {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = `${this.#resolvedDbPath}.pre-canonical-${stamp}-${randomUUID().slice(0, 6)}.bak`;
+      db.prepare('VACUUM INTO ?').run(backupPath);
+      this.#lastMigrationBackupPath = backupPath;
+      debugLog('Created pre-migration SQLite backup: %s', backupPath);
+    }
+
     const roleMap: Record<string, string> = {
       coder: 'implementer',
       council: 'reviewer',
@@ -664,6 +720,7 @@ export class HubStore {
         }
       }
 
+      db.exec('PRAGMA user_version = 2');
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');

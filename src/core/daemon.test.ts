@@ -13,8 +13,11 @@ import {
 } from '../transports/stdioProxy';
 import {
   acquireDaemonLock,
+  checkDaemonHealth,
   DEFAULT_HUB_PORT,
+  ensureDaemonRunning,
   getDaemonStatus,
+  HUB_API_VERSION,
   readDaemonLock,
   resolveDefaultBindHost,
   resolveDefaultPort,
@@ -94,6 +97,7 @@ test('acquireDaemonLock enforces singleton PID, auto-recovers stale locks, and r
     assert.equal(first.acquired, true);
     assert.equal(existsSync(lockPath), true);
     assert.equal(readDaemonLock(lockPath)?.pid, process.pid);
+    assert.equal(readDaemonLock(lockPath)?.apiVersion, HUB_API_VERSION);
 
     // 2. Second distinct PID must be rejected while owner PID is alive
     const second = acquireDaemonLock(lockPath, {
@@ -281,6 +285,54 @@ test('stdioProxy parses JSON + SSE MCP responses and forwards Bearer token to si
   }
 });
 
+test('daemon health handshake detects legacy/mismatched apiVersion and rejects reuse', async () => {
+  let healthPayload: Record<string, unknown> = { ok: true, pid: 1234, port: 3000 };
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/health') {
+      res.end(JSON.stringify(healthPayload));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const url = `http://127.0.0.1:${addr.port}`;
+  const dir = mkdtempSync(join(tmpdir(), 'agent-hub-apiver-'));
+
+  try {
+    // 1. Legacy v1 daemon missing apiVersion triggers mismatch
+    const legacyHealth = await checkDaemonHealth(url);
+    assert.equal(legacyHealth.ok, true);
+    assert.equal(legacyHealth.apiVersionMismatch, true);
+
+    await assert.rejects(
+      ensureDaemonRunning({
+        url,
+        port: addr.port,
+        lockPath: join(dir, 'daemon.lock'),
+      }),
+      /Nesoulad API verze.*npm run hub -- --stop/,
+    );
+
+    // 2. Matching apiVersion passes handshake cleanly
+    healthPayload = { ok: true, apiVersion: HUB_API_VERSION, pid: 1234, port: addr.port };
+    const matched = await ensureDaemonRunning({
+      url,
+      port: addr.port,
+      lockPath: join(dir, 'daemon.lock'),
+    });
+    assert.equal(matched.started, false);
+    assert.equal(matched.url, url);
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('ACP stdio bridge delegates session/new, session/prompt, and permission review to central HTTP daemon', async () => {
   const calls: Array<{ method: string; url: string; auth?: string; body?: unknown }> = [];
   const server = createServer((req, res) => {
@@ -427,5 +479,53 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
     );
   } finally {
     server.close();
+  }
+});
+
+test('daemon health handshake detects legacy/mismatched apiVersion and rejects reuse', async () => {
+  let healthPayload: Record<string, unknown> = { ok: true, pid: 1234, port: 3000 };
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/health') {
+      res.end(JSON.stringify(healthPayload));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const url = `http://127.0.0.1:${addr.port}`;
+  const dir = mkdtempSync(join(tmpdir(), 'agent-hub-apiver-'));
+
+  try {
+    // 1. Legacy v1 daemon missing apiVersion triggers mismatch
+    const legacyHealth = await checkDaemonHealth(url);
+    assert.equal(legacyHealth.ok, true);
+    assert.equal(legacyHealth.apiVersionMismatch, true);
+
+    await assert.rejects(
+      ensureDaemonRunning({
+        url,
+        port: addr.port,
+        lockPath: join(dir, 'daemon.lock'),
+      }),
+      /Nesoulad API verze.*npm run hub -- --stop/,
+    );
+
+    // 2. Matching apiVersion passes handshake cleanly
+    healthPayload = { ok: true, apiVersion: HUB_API_VERSION, pid: 1234, port: addr.port };
+    const matched = await ensureDaemonRunning({
+      url,
+      port: addr.port,
+      lockPath: join(dir, 'daemon.lock'),
+    });
+    assert.equal(matched.started, false);
+    assert.equal(matched.url, url);
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -164,6 +164,20 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
     rawDb.close();
 
     const s1 = new HubStore(dbPath);
+    const userVersion = s1.db.prepare('PRAGMA user_version').get() as { user_version: number };
+    assert.equal(userVersion.user_version, 2);
+    const backupPath = s1.lastMigrationBackupPath;
+    assert.ok(backupPath !== null);
+    assert.ok(backupPath.includes('.pre-canonical-') && existsSync(backupPath));
+
+    // Pre-migration snapshot preserves legacy rows intact for rollback
+    const bakDb = new DatabaseSync(backupPath);
+    const bakJob = bakDb.prepare("SELECT role FROM scheduled_jobs WHERE id = 'job-1'").get() as {
+      role: string;
+    };
+    assert.equal(bakJob.role, 'council');
+    bakDb.close();
+
     const policies = s1.listRoutingPolicies();
     assert.equal(policies.find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
     assert.equal(policies.find((p) => p.id === 'pol-2')?.targetRole, 'reviewer');
@@ -184,9 +198,10 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
     assert.deepEqual(JSON.parse(peerRow.roles_json), ['implementer', 'reviewer', 'scout']);
     s1.close();
 
-    // Second startup is idempotent
+    // Second startup is idempotent and does not create a second backup
     const s2 = new HubStore(dbPath);
     assert.equal(s2.listRoutingPolicies().find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
+    assert.equal(s2.lastMigrationBackupPath, null);
     s2.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
