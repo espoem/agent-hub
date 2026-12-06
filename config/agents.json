@@ -1,556 +1,554 @@
 {
-  "defaults": {
-    "timeoutMs": 180000,
-    "failureThreshold": 2,
-    "baseCooldownMs": 60000,
-    "maxCooldownMs": 900000,
-    "maxDepth": 5,
-    "defaultRole": "scout",
-    "maxHistoryMessages": 24,
-    "sandbox": "auto",
-    "autoHandoffOnFallback": true,
-    "preHandoffThreshold": 0.85,
-    "dlpEnabled": true,
-    "scoutCacheTtlSec": 1800,
-    "tosCoordinationMode": "cross-harness-official-cli",
-    "harnessQueue": {
-      "maxQueueDepth": 16,
-      "maxQueueWaitMs": 120000
-    },
-    "sandboxConfig": {
-      "defaultMode": "auto",
-      "autoPreference": ["srt", "microsandbox", "bwrap", "seatbelt", "docker", "podman"],
-      "srt": {
-        "enabled": true,
-        "binaryPath": "srt",
-        "allowedDomains": ["registry.npmjs.org", "github.com"],
-        "deniedDomains": [],
-        "denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
-        "denyWrite": [".env", ".git/hooks"],
-        "extraAllowWrite": []
-      },
-      "microsandbox": {
-        "enabled": true,
-        "binaryPath": "msb",
-        "image": "node:26-trixie-slim",
-        "cpus": 2,
-        "memoryMb": 1024,
-        "guestWorkdir": "/workspace"
-      },
-      "container": {
-        "enabled": true,
-        "runtime": "docker",
-        "image": "node:26-trixie-slim",
-        "cpus": 2,
-        "memoryMb": 1024,
-        "readOnlyRootFs": true,
-        "dropAllCapabilities": true
-      }
-    }
-  },
-  "roleProfiles": {
-    "dispatcher": {
-      "strategy": "fallback",
-      "roleType": "dispatcher",
-      "modelTier": "cheap",
-      "effort": "low",
-      "readOnly": true,
-      "description": "Selects a worker role, route, and tier for bounded work.",
-      "backends": ["claude-sub", "opencode-go", "openrouter-free", "local-llm"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-haiku-5-5" },
-        { "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
-        { "runtime": "opencode", "model": "glm-5.3-flash" },
-        { "runtime": "opencode", "model": "hy4-flash" }
-      ],
-      "routing": {
-        "routes": ["ephemeral"],
-        "default_route": "ephemeral",
-        "context_mode": "minimal_handoff",
-        "ownership": "review_only",
-        "artifact_mode": "findings",
-        "can_nest": false,
-        "allowed_artifact_modes": ["none", "findings"]
-      }
-    },
-    "scout": {
-      "strategy": "race",
-      "hedgeDelayMs": 4500,
-      "roleType": "scout",
-      "modelTier": "cheap",
-      "effort": "low",
-      "readOnly": true,
-      "description": "Fast local read-only search with semantic cache and hedged cross-harness race.",
-      "backends": ["claude-sub", "opencode-go", "antigravity", "openrouter-free", "local-llm"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-haiku-5-5" },
-        { "runtime": "opencode", "model": "deepseek-v4.1-flash" },
-        { "runtime": "opencode", "model": "glm-5.3-flash" },
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
-      ],
-      "routing": {
-        "routes": ["ephemeral"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "findings",
-        "can_nest": false,
-        "allowed_artifact_modes": ["none", "findings"]
-      }
-    },
-    "researcher": {
-      "strategy": "fallback",
-      "roleType": "researcher",
-      "modelTier": "cheap",
-      "effort": "low",
-      "readOnly": true,
-      "description": "External docs and prior art lookup returning compact findings.",
-      "backends": ["opencode-go", "claude-sub", "antigravity", "openrouter-free"],
-      "models": [
-        { "runtime": "opencode", "model": "glm-5.3-flash" },
-        { "runtime": "claude-code", "model": "claude-haiku-5-5" },
-        { "runtime": "opencode", "model": "deepseek-v4.1-flash" },
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "findings",
-        "can_nest": false,
-        "allowed_artifact_modes": ["findings", "review"]
-      }
-    },
-    "visual": {
-      "strategy": "fallback",
-      "roleType": "scout",
-      "modelTier": "cheap",
-      "effort": "low",
-      "readOnly": true,
-      "capabilities": ["images"],
-      "description": "Extracts media in isolated context so root never loads raw media files.",
-      "backends": ["claude-sub", "opencode-go", "antigravity"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-haiku-5-5" },
-        { "runtime": "opencode", "model": "glm-5.3-flash" },
-        { "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
-      ],
-      "routing": {
-        "routes": ["ephemeral"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "findings",
-        "can_nest": false,
-        "allowed_artifact_modes": ["none", "findings"]
-      }
-    },
-    "juror": {
-      "strategy": "council",
-      "roleType": "juror",
-      "modelTier": "cheap",
-      "effort": "low",
-      "readOnly": true,
-      "description": "PoLL disjoint-family blind scorer returning file/line evidence.",
-      "members": ["claude-sub", "opencode-go", "antigravity", "pi"],
-      "synthesizer": ["antigravity", "claude-sub", "opencode-go"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-haiku-5-5" },
-        { "runtime": "opencode", "model": "glm-5.3-flash" },
-        { "runtime": "opencode", "model": "deepseek-v4.1-flash" },
-        { "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
-      ],
-      "routing": {
-        "routes": ["ephemeral"],
-        "default_route": "ephemeral",
-        "context_mode": "blind_eval",
-        "ownership": "review_only",
-        "artifact_mode": "review",
-        "can_nest": false,
-        "allowed_artifact_modes": ["review"]
-      }
-    },
-    "implementer": {
-      "strategy": "fallback",
-      "roleType": "implementer",
-      "modelTier": "standard",
-      "effort": "medium",
-      "isolate": true,
-      "isolationMode": "worktree",
-      "requireApproval": true,
-      "description": "Isolated implementation in git worktree and OS sandbox with INPUT_REQUIRED approval gate.",
-      "backends": ["claude-sub", "antigravity", "opencode-go", "pi", "copilot", "local-llm"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-sonnet-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen" },
-        { "runtime": "opencode", "model": "muse-spark-1.3-contributor" },
-        { "runtime": "opencode", "model": "glm-5.4" },
-        { "runtime": "antigravity", "model": "claude-sonnet-5-5" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "decision_context",
-        "ownership": "worker_owned",
-        "artifact_mode": "implementation",
-        "can_nest": false,
-        "allowed_artifact_modes": ["implementation"]
-      }
-    },
-    "verifier": {
-      "strategy": "fallback",
-      "roleType": "verifier",
-      "modelTier": "standard",
-      "effort": "medium",
-      "readOnly": true,
-      "description": "Executes deterministic tests and repros read-only without modifying workspace files.",
-      "backends": ["antigravity", "claude-sub", "opencode-go", "copilot"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen" },
-        { "runtime": "claude-code", "model": "claude-sonnet-5-5" },
-        { "runtime": "opencode", "model": "muse-spark-1.3-contributor" },
-        { "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "high" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "review",
-        "can_nest": false,
-        "allowed_artifact_modes": ["review"]
-      }
-    },
-    "designer": {
-      "strategy": "fallback",
-      "roleType": "designer",
-      "modelTier": "standard",
-      "effort": "medium",
-      "capabilities": ["images"],
-      "description": "UI contract covering layout, typography, color, spacing, copy, and motion.",
-      "backends": ["antigravity", "claude-sub", "opencode-go"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen" },
-        { "runtime": "claude-code", "model": "claude-sonnet-5-5" },
-        { "runtime": "opencode", "model": "glm-5.4" },
-        { "runtime": "opencode", "model": "minimax-m4" }
-      ],
-      "routing": {
-        "routes": ["ephemeral"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "design",
-        "can_nest": false,
-        "allowed_artifact_modes": ["design"]
-      }
-    },
-    "orchestrator": {
-      "strategy": "fallback",
-      "roleType": "orchestrator",
-      "modelTier": "capable",
-      "effort": "medium",
-      "description": "Plans, spawns, and integrates one durable subtree up to maxDepth 5.",
-      "backends": ["antigravity", "claude-sub", "opencode-go"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "high" },
-        { "runtime": "claude-code", "model": "claude-sonnet-5-5", "effort": "medium" },
-        { "runtime": "antigravity", "model": "gemini-4-neon", "effort": "high" },
-        { "runtime": "claude-code", "model": "claude-opus-5-5", "effort": "medium" },
-        { "runtime": "opencode", "model": "muse-spark-1.3-contributor", "effort": "high" }
-      ],
-      "routing": {
-        "routes": ["durable"],
-        "default_route": "durable",
-        "context_mode": "decision_context",
-        "ownership": "subtree_owned",
-        "artifact_mode": "integration",
-        "can_nest": true,
-        "allowed_artifact_modes": ["plan", "architecture", "integration"]
-      }
-    },
-    "planner": {
-      "strategy": "fallback",
-      "roleType": "planner",
-      "modelTier": "capable",
-      "effort": "high",
-      "description": "Writes a structured plan in isolated context.",
-      "backends": ["antigravity", "claude-sub", "copilot", "opencode-go"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-carbon" },
-        { "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "xhigh" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "decision_context",
-        "ownership": "review_only",
-        "artifact_mode": "plan",
-        "can_nest": false,
-        "allowed_artifact_modes": ["plan"]
-      }
-    },
-    "architect": {
-      "strategy": "fallback",
-      "roleType": "architect",
-      "modelTier": "capable",
-      "effort": "high",
-      "description": "Complex debugging, architecture design, and cross-module boundary definition.",
-      "backends": ["antigravity", "claude-sub", "pi", "opencode-go", "copilot", "local-llm"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-carbon" },
-        { "runtime": "pi", "model": "kimi-k3.1-pro" },
-        { "runtime": "opencode", "model": "grok-4.7" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "decision_context",
-        "ownership": "review_only",
-        "artifact_mode": "architecture",
-        "can_nest": false,
-        "allowed_artifact_modes": ["architecture"]
-      }
-    },
-    "reviewer": {
-      "strategy": "council",
-      "roleType": "reviewer",
-      "modelTier": "capable",
-      "effort": "high",
-      "readOnly": true,
-      "description": "Independent cross-family multi-harness review panel with anonymized synthesis.",
-      "members": ["antigravity", "claude-sub", "opencode-go", "copilot"],
-      "synthesizer": ["copilot", "antigravity", "claude-sub", "opencode-go"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-carbon" },
-        { "runtime": "opencode", "model": "grok-4.7" },
-        { "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "xhigh" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "review",
-        "can_nest": false,
-        "allowed_artifact_modes": ["review"]
-      }
-    },
-    "challenger": {
-      "strategy": "fallback",
-      "roleType": "challenger",
-      "modelTier": "capable",
-      "effort": "high",
-      "readOnly": true,
-      "description": "Adversarial review attacking claims in isolated context.",
-      "backends": ["claude-sub", "antigravity", "opencode-go"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "opencode", "model": "grok-4.7" },
-        { "runtime": "antigravity", "model": "gemini-4-carbon" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "review",
-        "can_nest": false,
-        "allowed_artifact_modes": ["review"]
-      }
-    },
-    "integrator": {
-      "strategy": "fallback",
-      "roleType": "integrator",
-      "modelTier": "capable",
-      "effort": "high",
-      "description": "Combines worker results across subtrees and resolves integration checks.",
-      "backends": ["antigravity", "claude-sub", "opencode-go"],
-      "models": [
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "opencode", "model": "muse-spark-1.3-contributor", "effort": "high" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "decision_context",
-        "ownership": "worker_owned",
-        "artifact_mode": "integration",
-        "can_nest": false,
-        "allowed_artifact_modes": ["integration"]
-      }
-    },
-    "advisor": {
-      "strategy": "fallback",
-      "roleType": "advisor",
-      "modelTier": "capable",
-      "effort": "high",
-      "readOnly": true,
-      "description": "Read-only frontier consult providing options and one recommendation.",
-      "backends": ["claude-sub", "antigravity", "opencode-go"],
-      "models": [
-        { "runtime": "claude-code", "model": "claude-opus-5-5" },
-        { "runtime": "antigravity", "model": "gemini-4-neon" },
-        { "runtime": "antigravity", "model": "gemini-4-carbon" },
-        { "runtime": "opencode", "model": "grok-4.7" }
-      ],
-      "routing": {
-        "routes": ["ephemeral", "durable"],
-        "default_route": "ephemeral",
-        "context_mode": "independent_review",
-        "ownership": "review_only",
-        "artifact_mode": "review",
-        "can_nest": false,
-        "allowed_artifact_modes": ["review"]
-      }
-    }
-  },
-  "backends": {
-    "claude-sub": {
-      "type": "cli",
-      "harness": "claude-code",
-      "layer": "primary-reasoning",
-      "streamFormat": "claude-stream-json",
-      "description": "Claude Code (official binary) in sequential mode with native --resume and subscription quota guard.",
-      "cmd": "claude",
-      "args": [
-        "-p", "{prompt}",
-        "--output-format", "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--strict-mcp-config",
-        "--mcp-config", "{\"mcpServers\":{}}"
-      ],
-      "resumeArgs": ["--resume", "{sessionId}"],
-      "models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
-      "estimatedCostPerCallUsd": 0.14,
-      "quota": { "maxCalls": 25, "windowMinutes": 300 },
-      "timeoutMs": 240000,
-      "baseCooldownMs": 300000,
-      "maxCooldownMs": 1800000
-    },
-    "antigravity": {
-      "type": "cli",
-      "harness": "antigravity",
-      "layer": "primary-reasoning",
-      "description": "Google Antigravity (unmodified official agy -p CLI) with 5h quota window and FIFO queue.",
-      "cmd": "agy",
-      "args": ["-p", "{prompt}", "--output-format", "text"],
-      "resumeArgs": ["--session", "{sessionId}"],
-      "models": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
-      "estimatedCostPerCallUsd": 0.08,
-      "quota": { "maxCalls": 40, "windowMinutes": 300 },
-      "timeoutMs": 240000,
-      "baseCooldownMs": 180000,
-      "maxCooldownMs": 1800000
-    },
-    "opencode-go": {
-      "type": "cli",
-      "harness": "opencode",
-      "layer": "execution-fast",
-      "description": "OpenCode Go with localhost-bound warm daemon (127.0.0.1) and conservative 5h limit.",
-      "cmd": "opencode",
-      "args": ["run", "--model", "opencode-go/muse-spark-1.3-contributor", "{prompt}"],
-      "resumeArgs": ["--session", "{sessionId}"],
-      "warm": {
-        "cmd": "opencode",
-        "args": ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
-        "healthUrl": "http://127.0.0.1:4096/global/health",
-        "attachArgs": ["--attach", "http://127.0.0.1:4096"],
-        "idleShutdownMs": 600000
-      },
-      "models": [
-        "muse-spark-1.3-contributor",
-        "deepseek-v4.1-flash",
-        "glm-5.3-flash",
-        "glm-5.4",
-        "grok-4.7"
-      ],
-      "estimatedCostPerCallUsd": 0.04,
-      "quota": { "maxCalls": 60, "windowMinutes": 300 },
-      "timeoutMs": 180000,
-      "baseCooldownMs": 90000
-    },
-    "pi": {
-      "type": "cli",
-      "harness": "pi",
-      "layer": "execution-fast",
-      "description": "Pi Coding Agent (MIT) using BYOK API key rather than consumer OAuth for automation.",
-      "cmd": "pi",
-      "args": ["--print", "{prompt}"],
-      "resumeArgs": ["--continue", "{sessionId}"],
-      "models": ["deepseek-v4.1-flash", "muse-spark-1.3-contributor", "kimi-k3.1-pro"],
-      "estimatedCostPerCallUsd": 0.03,
-      "quota": { "maxCalls": 80, "windowMinutes": 60 },
-      "timeoutMs": 180000,
-      "baseCooldownMs": 60000
-    },
-    "copilot": {
-      "type": "cli",
-      "harness": "copilot",
-      "layer": "secondary-fallback",
-      "description": "GitHub Copilot CLI as sequential interactive fallback (blocked for cron/bulk per AUP).",
-      "cmd": "copilot",
-      "args": ["-p", "{prompt}"],
-      "models": ["gpt-6.1-sol", "claude-sonnet-5-5", "gpt-6-luna"],
-      "estimatedCostPerCallUsd": 0.05,
-      "quota": { "maxCalls": 50, "windowMinutes": 180 },
-      "timeoutMs": 180000,
-      "baseCooldownMs": 180000,
-      "maxCooldownMs": 1800000
-    },
-    "openrouter-free": {
-      "type": "openrouter",
-      "harness": "openrouter",
-      "layer": "read-only-scout",
-      "description": "OpenRouter free-tier model chain with local 45 RPD / <= 20 RPM rate guard and Retry-After handling.",
-      "models": [
-        "deepseek-v4.1-flash",
-        "glm-5.3-flash",
-        "hy4-flash",
-        "gpt-6-luna"
-      ],
-      "estimatedCostPerCallUsd": 0,
-      "quota": { "maxCalls": 45, "windowMinutes": 1440 },
-      "systemPrompt": "Odpovídej stručně, technicky přesně a bez vaty.",
-      "timeoutMs": 60000,
-      "baseCooldownMs": 120000,
-      "maxCooldownMs": 900000
-    },
-    "local-llm": {
-      "type": "local-llm",
-      "harness": "local-llm",
-      "layer": "offline-local-fallback",
-      "description": "Local LLM layer (Ollama / LM Studio / llama.cpp via OpenAI-compatible localhost API) for offline privacy.",
-      "baseUrl": "http://127.0.0.1:11434/v1",
-      "models": ["qwen4-local-14b"],
-      "estimatedCostPerCallUsd": 0,
-      "systemPrompt": "Jsi lokální offline záložní agent v Agent Hubu. Odpovídej věcně a technicky.",
-      "quota": { "maxCalls": 1000, "windowMinutes": 60 },
-      "timeoutMs": 45000,
-      "baseCooldownMs": 30000
-    },
-    "local-simulator": {
-      "type": "simulator",
-      "harness": "hub-simulator",
-      "layer": "resilient-fallback",
-      "description": "Built-in local simulation layer for safe testing of fallbacks, handoffs, and diff approvals.",
-      "models": ["hub-sim-v1"],
-      "estimatedCostPerCallUsd": 0,
-      "quota": { "maxCalls": 500, "windowMinutes": 60 },
-      "timeoutMs": 15000,
-      "baseCooldownMs": 10000
-    }
-  }
+	"defaults": {
+		"timeoutMs": 180000,
+		"failureThreshold": 2,
+		"baseCooldownMs": 60000,
+		"maxCooldownMs": 900000,
+		"maxDepth": 5,
+		"defaultRole": "scout",
+		"maxHistoryMessages": 24,
+		"sandbox": "auto",
+		"autoHandoffOnFallback": true,
+		"preHandoffThreshold": 0.85,
+		"dlpEnabled": true,
+		"scoutCacheTtlSec": 1800,
+		"tosCoordinationMode": "cross-harness-official-cli",
+		"harnessQueue": {
+			"maxQueueDepth": 16,
+			"maxQueueWaitMs": 120000
+		},
+		"sandboxConfig": {
+			"defaultMode": "auto",
+			"autoPreference": ["srt", "microsandbox", "bwrap", "seatbelt", "docker", "podman"],
+			"srt": {
+				"enabled": true,
+				"binaryPath": "srt",
+				"allowedDomains": ["registry.npmjs.org", "github.com"],
+				"deniedDomains": [],
+				"denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
+				"denyWrite": [".env", ".git/hooks"],
+				"extraAllowWrite": []
+			},
+			"microsandbox": {
+				"enabled": true,
+				"binaryPath": "msb",
+				"image": "node:26-trixie-slim",
+				"cpus": 2,
+				"memoryMb": 1024,
+				"guestWorkdir": "/workspace"
+			},
+			"container": {
+				"enabled": true,
+				"runtime": "docker",
+				"image": "node:26-trixie-slim",
+				"cpus": 2,
+				"memoryMb": 1024,
+				"readOnlyRootFs": true,
+				"dropAllCapabilities": true
+			}
+		}
+	},
+	"roleProfiles": {
+		"dispatcher": {
+			"strategy": "fallback",
+			"roleType": "dispatcher",
+			"modelTier": "cheap",
+			"effort": "low",
+			"readOnly": true,
+			"description": "Selects a worker role, route, and tier for bounded work.",
+			"backends": ["claude-sub", "opencode-go", "openrouter-free", "local-llm"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
+				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "opencode", "model": "hy4-flash" }
+			],
+			"routing": {
+				"routes": ["ephemeral"],
+				"default_route": "ephemeral",
+				"context_mode": "minimal_handoff",
+				"ownership": "review_only",
+				"artifact_mode": "findings",
+				"can_nest": false,
+				"allowed_artifact_modes": ["none", "findings"]
+			}
+		},
+		"scout": {
+			"strategy": "race",
+			"hedgeDelayMs": 4500,
+			"roleType": "scout",
+			"modelTier": "cheap",
+			"effort": "low",
+			"readOnly": true,
+			"description": "Fast local read-only search with semantic cache and hedged cross-harness race.",
+			"backends": ["claude-sub", "opencode-go", "antigravity", "openrouter-free", "local-llm"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
+				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
+			],
+			"routing": {
+				"routes": ["ephemeral"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "findings",
+				"can_nest": false,
+				"allowed_artifact_modes": ["none", "findings"]
+			}
+		},
+		"researcher": {
+			"strategy": "fallback",
+			"roleType": "researcher",
+			"modelTier": "cheap",
+			"effort": "low",
+			"readOnly": true,
+			"description": "External docs and prior art lookup returning compact findings.",
+			"backends": ["opencode-go", "claude-sub", "antigravity", "openrouter-free"],
+			"models": [
+				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "findings",
+				"can_nest": false,
+				"allowed_artifact_modes": ["findings", "review"]
+			}
+		},
+		"visual": {
+			"strategy": "fallback",
+			"roleType": "scout",
+			"modelTier": "cheap",
+			"effort": "low",
+			"readOnly": true,
+			"capabilities": ["images"],
+			"description": "Extracts media in isolated context so root never loads raw media files.",
+			"backends": ["claude-sub", "opencode-go", "antigravity"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
+			],
+			"routing": {
+				"routes": ["ephemeral"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "findings",
+				"can_nest": false,
+				"allowed_artifact_modes": ["none", "findings"]
+			}
+		},
+		"juror": {
+			"strategy": "council",
+			"roleType": "juror",
+			"modelTier": "cheap",
+			"effort": "low",
+			"readOnly": true,
+			"description": "PoLL disjoint-family blind scorer returning file/line evidence.",
+			"members": ["claude-sub", "opencode-go", "antigravity", "pi"],
+			"synthesizer": ["antigravity", "claude-sub", "opencode-go"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
+				{ "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
+			],
+			"routing": {
+				"routes": ["ephemeral"],
+				"default_route": "ephemeral",
+				"context_mode": "blind_eval",
+				"ownership": "review_only",
+				"artifact_mode": "review",
+				"can_nest": false,
+				"allowed_artifact_modes": ["review"]
+			}
+		},
+		"implementer": {
+			"strategy": "fallback",
+			"roleType": "implementer",
+			"modelTier": "standard",
+			"effort": "medium",
+			"isolate": true,
+			"isolationMode": "worktree",
+			"requireApproval": true,
+			"description": "Isolated implementation in git worktree and OS sandbox with INPUT_REQUIRED approval gate.",
+			"backends": ["claude-sub", "antigravity", "opencode-go", "pi", "copilot", "local-llm"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-sonnet-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen" },
+				{ "runtime": "opencode", "model": "muse-spark-1.3-contributor" },
+				{ "runtime": "opencode", "model": "glm-5.4" },
+				{ "runtime": "antigravity", "model": "claude-sonnet-5-5" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "decision_context",
+				"ownership": "worker_owned",
+				"artifact_mode": "implementation",
+				"can_nest": false,
+				"allowed_artifact_modes": ["implementation"]
+			}
+		},
+		"verifier": {
+			"strategy": "fallback",
+			"roleType": "verifier",
+			"modelTier": "standard",
+			"effort": "medium",
+			"readOnly": true,
+			"description": "Executes deterministic tests and repros read-only without modifying workspace files.",
+			"backends": ["antigravity", "claude-sub", "opencode-go", "copilot"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen" },
+				{ "runtime": "claude-code", "model": "claude-sonnet-5-5" },
+				{ "runtime": "opencode", "model": "muse-spark-1.3-contributor" },
+				{ "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "high" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "review",
+				"can_nest": false,
+				"allowed_artifact_modes": ["review"]
+			}
+		},
+		"designer": {
+			"strategy": "fallback",
+			"roleType": "designer",
+			"modelTier": "standard",
+			"effort": "medium",
+			"capabilities": ["images"],
+			"description": "UI contract covering layout, typography, color, spacing, copy, and motion.",
+			"backends": ["antigravity", "claude-sub", "opencode-go"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen" },
+				{ "runtime": "claude-code", "model": "claude-sonnet-5-5" },
+				{ "runtime": "opencode", "model": "glm-5.4" },
+				{ "runtime": "opencode", "model": "minimax-m4" }
+			],
+			"routing": {
+				"routes": ["ephemeral"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "design",
+				"can_nest": false,
+				"allowed_artifact_modes": ["design"]
+			}
+		},
+		"orchestrator": {
+			"strategy": "fallback",
+			"roleType": "orchestrator",
+			"modelTier": "capable",
+			"effort": "medium",
+			"description": "Plans, spawns, and integrates one durable subtree up to maxDepth 5.",
+			"backends": ["antigravity", "claude-sub", "opencode-go"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "high" },
+				{ "runtime": "claude-code", "model": "claude-sonnet-5-5", "effort": "medium" },
+				{ "runtime": "antigravity", "model": "gemini-4-neon", "effort": "high" },
+				{ "runtime": "claude-code", "model": "claude-opus-5-5", "effort": "medium" },
+				{ "runtime": "opencode", "model": "muse-spark-1.3-contributor", "effort": "high" }
+			],
+			"routing": {
+				"routes": ["durable"],
+				"default_route": "durable",
+				"context_mode": "decision_context",
+				"ownership": "subtree_owned",
+				"artifact_mode": "integration",
+				"can_nest": true,
+				"allowed_artifact_modes": ["plan", "architecture", "integration"]
+			}
+		},
+		"planner": {
+			"strategy": "fallback",
+			"roleType": "planner",
+			"modelTier": "capable",
+			"effort": "high",
+			"description": "Writes a structured plan in isolated context.",
+			"backends": ["antigravity", "claude-sub", "copilot", "opencode-go"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-carbon" },
+				{ "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "xhigh" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "decision_context",
+				"ownership": "review_only",
+				"artifact_mode": "plan",
+				"can_nest": false,
+				"allowed_artifact_modes": ["plan"]
+			}
+		},
+		"architect": {
+			"strategy": "fallback",
+			"roleType": "architect",
+			"modelTier": "capable",
+			"effort": "high",
+			"description": "Complex debugging, architecture design, and cross-module boundary definition.",
+			"backends": ["antigravity", "claude-sub", "pi", "opencode-go", "copilot", "local-llm"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-carbon" },
+				{ "runtime": "pi", "model": "kimi-k3.1-pro" },
+				{ "runtime": "opencode", "model": "grok-4.7" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "decision_context",
+				"ownership": "review_only",
+				"artifact_mode": "architecture",
+				"can_nest": false,
+				"allowed_artifact_modes": ["architecture"]
+			}
+		},
+		"reviewer": {
+			"strategy": "council",
+			"roleType": "reviewer",
+			"modelTier": "capable",
+			"effort": "high",
+			"readOnly": true,
+			"description": "Independent cross-family multi-harness review panel with anonymized synthesis.",
+			"members": ["antigravity", "claude-sub", "opencode-go", "copilot"],
+			"synthesizer": ["copilot", "antigravity", "claude-sub", "opencode-go"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-carbon" },
+				{ "runtime": "opencode", "model": "grok-4.7" },
+				{ "runtime": "copilot", "model": "gpt-6.1-sol", "effort": "xhigh" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "review",
+				"can_nest": false,
+				"allowed_artifact_modes": ["review"]
+			}
+		},
+		"challenger": {
+			"strategy": "fallback",
+			"roleType": "challenger",
+			"modelTier": "capable",
+			"effort": "high",
+			"readOnly": true,
+			"description": "Adversarial review attacking claims in isolated context.",
+			"backends": ["claude-sub", "antigravity", "opencode-go"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "opencode", "model": "grok-4.7" },
+				{ "runtime": "antigravity", "model": "gemini-4-carbon" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "review",
+				"can_nest": false,
+				"allowed_artifact_modes": ["review"]
+			}
+		},
+		"integrator": {
+			"strategy": "fallback",
+			"roleType": "integrator",
+			"modelTier": "capable",
+			"effort": "high",
+			"description": "Combines worker results across subtrees and resolves integration checks.",
+			"backends": ["antigravity", "claude-sub", "opencode-go"],
+			"models": [
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "opencode", "model": "muse-spark-1.3-contributor", "effort": "high" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "decision_context",
+				"ownership": "worker_owned",
+				"artifact_mode": "integration",
+				"can_nest": false,
+				"allowed_artifact_modes": ["integration"]
+			}
+		},
+		"advisor": {
+			"strategy": "fallback",
+			"roleType": "advisor",
+			"modelTier": "capable",
+			"effort": "high",
+			"readOnly": true,
+			"description": "Read-only frontier consult providing options and one recommendation.",
+			"backends": ["claude-sub", "antigravity", "opencode-go"],
+			"models": [
+				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
+				{ "runtime": "antigravity", "model": "gemini-4-neon" },
+				{ "runtime": "antigravity", "model": "gemini-4-carbon" },
+				{ "runtime": "opencode", "model": "grok-4.7" }
+			],
+			"routing": {
+				"routes": ["ephemeral", "durable"],
+				"default_route": "ephemeral",
+				"context_mode": "independent_review",
+				"ownership": "review_only",
+				"artifact_mode": "review",
+				"can_nest": false,
+				"allowed_artifact_modes": ["review"]
+			}
+		}
+	},
+	"backends": {
+		"claude-sub": {
+			"type": "cli",
+			"harness": "claude-code",
+			"layer": "primary-reasoning",
+			"streamFormat": "claude-stream-json",
+			"description": "Claude Code (official binary) in sequential mode with native --resume and subscription quota guard.",
+			"cmd": "claude",
+			"args": [
+				"-p",
+				"{prompt}",
+				"--output-format",
+				"stream-json",
+				"--verbose",
+				"--include-partial-messages",
+				"--strict-mcp-config",
+				"--mcp-config",
+				"{\"mcpServers\":{}}"
+			],
+			"resumeArgs": ["--resume", "{sessionId}"],
+			"models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+			"estimatedCostPerCallUsd": 0.14,
+			"quota": { "maxCalls": 25, "windowMinutes": 300 },
+			"timeoutMs": 240000,
+			"baseCooldownMs": 300000,
+			"maxCooldownMs": 1800000
+		},
+		"antigravity": {
+			"type": "cli",
+			"harness": "antigravity",
+			"layer": "primary-reasoning",
+			"description": "Google Antigravity (unmodified official agy -p CLI) with 5h quota window and FIFO queue.",
+			"cmd": "agy",
+			"args": ["-p", "{prompt}", "--output-format", "text"],
+			"resumeArgs": ["--session", "{sessionId}"],
+			"models": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
+			"estimatedCostPerCallUsd": 0.08,
+			"quota": { "maxCalls": 40, "windowMinutes": 300 },
+			"timeoutMs": 240000,
+			"baseCooldownMs": 180000,
+			"maxCooldownMs": 1800000
+		},
+		"opencode-go": {
+			"type": "cli",
+			"harness": "opencode",
+			"layer": "execution-fast",
+			"description": "OpenCode Go with localhost-bound warm daemon (127.0.0.1) and conservative 5h limit.",
+			"cmd": "opencode",
+			"args": ["run", "--model", "opencode-go/muse-spark-1.3-contributor", "{prompt}"],
+			"resumeArgs": ["--session", "{sessionId}"],
+			"warm": {
+				"cmd": "opencode",
+				"args": ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
+				"healthUrl": "http://127.0.0.1:4096/global/health",
+				"attachArgs": ["--attach", "http://127.0.0.1:4096"],
+				"idleShutdownMs": 600000
+			},
+			"models": [
+				"muse-spark-1.3-contributor",
+				"deepseek-v4.1-flash",
+				"glm-5.3-flash",
+				"glm-5.4",
+				"grok-4.7"
+			],
+			"estimatedCostPerCallUsd": 0.04,
+			"quota": { "maxCalls": 60, "windowMinutes": 300 },
+			"timeoutMs": 180000,
+			"baseCooldownMs": 90000
+		},
+		"pi": {
+			"type": "cli",
+			"harness": "pi",
+			"layer": "execution-fast",
+			"description": "Pi Coding Agent (MIT) using BYOK API key rather than consumer OAuth for automation.",
+			"cmd": "pi",
+			"args": ["--print", "{prompt}"],
+			"resumeArgs": ["--continue", "{sessionId}"],
+			"models": ["deepseek-v4.1-flash", "muse-spark-1.3-contributor", "kimi-k3.1-pro"],
+			"estimatedCostPerCallUsd": 0.03,
+			"quota": { "maxCalls": 80, "windowMinutes": 60 },
+			"timeoutMs": 180000,
+			"baseCooldownMs": 60000
+		},
+		"copilot": {
+			"type": "cli",
+			"harness": "copilot",
+			"layer": "secondary-fallback",
+			"description": "GitHub Copilot CLI as sequential interactive fallback (blocked for cron/bulk per AUP).",
+			"cmd": "copilot",
+			"args": ["-p", "{prompt}"],
+			"models": ["gpt-6.1-sol", "claude-sonnet-5-5", "gpt-6-luna"],
+			"estimatedCostPerCallUsd": 0.05,
+			"quota": { "maxCalls": 50, "windowMinutes": 180 },
+			"timeoutMs": 180000,
+			"baseCooldownMs": 180000,
+			"maxCooldownMs": 1800000
+		},
+		"openrouter-free": {
+			"type": "openrouter",
+			"harness": "openrouter",
+			"layer": "read-only-scout",
+			"description": "OpenRouter free-tier model chain with local 45 RPD / <= 20 RPM rate guard and Retry-After handling.",
+			"models": ["deepseek-v4.1-flash", "glm-5.3-flash", "hy4-flash", "gpt-6-luna"],
+			"estimatedCostPerCallUsd": 0,
+			"quota": { "maxCalls": 45, "windowMinutes": 1440 },
+			"systemPrompt": "Odpovídej stručně, technicky přesně a bez vaty.",
+			"timeoutMs": 60000,
+			"baseCooldownMs": 120000,
+			"maxCooldownMs": 900000
+		},
+		"local-llm": {
+			"type": "local-llm",
+			"harness": "local-llm",
+			"layer": "offline-local-fallback",
+			"description": "Local LLM layer (Ollama / LM Studio / llama.cpp via OpenAI-compatible localhost API) for offline privacy.",
+			"baseUrl": "http://127.0.0.1:11434/v1",
+			"models": ["qwen4-local-14b"],
+			"estimatedCostPerCallUsd": 0,
+			"systemPrompt": "Jsi lokální offline záložní agent v Agent Hubu. Odpovídej věcně a technicky.",
+			"quota": { "maxCalls": 1000, "windowMinutes": 60 },
+			"timeoutMs": 45000,
+			"baseCooldownMs": 30000
+		},
+		"local-simulator": {
+			"type": "simulator",
+			"harness": "hub-simulator",
+			"layer": "resilient-fallback",
+			"description": "Built-in local simulation layer for safe testing of fallbacks, handoffs, and diff approvals.",
+			"models": ["hub-sim-v1"],
+			"estimatedCostPerCallUsd": 0,
+			"quota": { "maxCalls": 500, "windowMinutes": 60 },
+			"timeoutMs": 15000,
+			"baseCooldownMs": 10000
+		}
+	}
 }

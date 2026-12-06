@@ -4,5 +4,5 @@ import { App } from './ui/App';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
-  render(() => <App />, rootEl);
+	render(() => <App />, rootEl);
 }

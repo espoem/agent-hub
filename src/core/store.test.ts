@@ -7,142 +7,142 @@ import { DatabaseSync } from 'node:sqlite';
 import { HubStore, loadConfig } from './store';
 
 test('HubStore circuit breaker opens on threshold and resets cleanly', () => {
-  const s = new HubStore(':memory:');
-  try {
-    assert.equal(s.checkBreaker('claude-sub').status, 'closed');
+	const s = new HubStore(':memory:');
+	try {
+		assert.equal(s.checkBreaker('claude-sub').status, 'closed');
 
-    // First failure does not trip threshold=2
-    const r1 = s.recordFailure('claude-sub', 'temporary error', {
-      failureThreshold: 2,
-      baseCooldownMs: 60_000,
-      maxCooldownMs: 600_000,
-    });
-    assert.equal(r1.tripped, false);
-    assert.equal(s.checkBreaker('claude-sub').allowed, true);
+		// First failure does not trip threshold=2
+		const r1 = s.recordFailure('claude-sub', 'temporary error', {
+			failureThreshold: 2,
+			baseCooldownMs: 60_000,
+			maxCooldownMs: 600_000,
+		});
+		assert.equal(r1.tripped, false);
+		assert.equal(s.checkBreaker('claude-sub').allowed, true);
 
-    // Second failure trips circuit to OPEN
-    const r2 = s.recordFailure('claude-sub', '429 rate limit', {
-      failureThreshold: 2,
-      baseCooldownMs: 60_000,
-      maxCooldownMs: 600_000,
-    });
-    assert.equal(r2.tripped, true);
-    const br = s.checkBreaker('claude-sub');
-    assert.equal(br.allowed, false);
-    assert.equal(br.status, 'open');
-    assert.ok((br.remainingSec ?? 0) > 0);
+		// Second failure trips circuit to OPEN
+		const r2 = s.recordFailure('claude-sub', '429 rate limit', {
+			failureThreshold: 2,
+			baseCooldownMs: 60_000,
+			maxCooldownMs: 600_000,
+		});
+		assert.equal(r2.tripped, true);
+		const br = s.checkBreaker('claude-sub');
+		assert.equal(br.allowed, false);
+		assert.equal(br.status, 'open');
+		assert.ok((br.remainingSec ?? 0) > 0);
 
-    // Reset restores CLOSED
-    s.resetBreaker('claude-sub');
-    assert.equal(s.checkBreaker('claude-sub').allowed, true);
-    assert.equal(s.checkBreaker('claude-sub').status, 'closed');
-  } finally {
-    s.close();
-  }
+		// Reset restores CLOSED
+		s.resetBreaker('claude-sub');
+		assert.equal(s.checkBreaker('claude-sub').allowed, true);
+		assert.equal(s.checkBreaker('claude-sub').status, 'closed');
+	} finally {
+		s.close();
+	}
 });
 
 test('HubStore rolling quota accounting enforces maxCalls inside window', () => {
-  const s = new HubStore(':memory:');
-  try {
-    const cfg = { maxCalls: 2, windowMinutes: 60 };
-    assert.equal(s.checkQuota('opencode-go', cfg).allowed, true);
+	const s = new HubStore(':memory:');
+	try {
+		const cfg = { maxCalls: 2, windowMinutes: 60 };
+		assert.equal(s.checkQuota('opencode-go', cfg).allowed, true);
 
-    s.recordTelemetry({ agentId: 'opencode-go', status: 'ok', durationMs: 250 });
-    s.recordTelemetry({ agentId: 'opencode-go', status: 'error', durationMs: 120 });
-    // Errors do not consume successful quota calls
-    assert.equal(s.checkQuota('opencode-go', cfg).used, 1);
-    assert.equal(s.checkQuota('opencode-go', cfg).allowed, true);
+		s.recordTelemetry({ agentId: 'opencode-go', status: 'ok', durationMs: 250 });
+		s.recordTelemetry({ agentId: 'opencode-go', status: 'error', durationMs: 120 });
+		// Errors do not consume successful quota calls
+		assert.equal(s.checkQuota('opencode-go', cfg).used, 1);
+		assert.equal(s.checkQuota('opencode-go', cfg).allowed, true);
 
-    s.recordTelemetry({ agentId: 'opencode-go', status: 'ok', durationMs: 300 });
-    const q = s.checkQuota('opencode-go', cfg);
-    assert.equal(q.used, 2);
-    assert.equal(q.allowed, false);
-  } finally {
-    s.close();
-  }
+		s.recordTelemetry({ agentId: 'opencode-go', status: 'ok', durationMs: 300 });
+		const q = s.checkQuota('opencode-go', cfg);
+		assert.equal(q.used, 2);
+		assert.equal(q.allowed, false);
+	} finally {
+		s.close();
+	}
 });
 
 test('HubStore unified memory, unified event log, and cross-harness handoff capsule work end-to-end', () => {
-  const s = new HubStore(':memory:');
-  try {
-    const received: string[] = [];
-    const unsub = s.onEvent((e) => received.push(e.eventType));
+	const s = new HubStore(':memory:');
+	try {
+		const received: string[] = [];
+		const unsub = s.onEvent((e) => received.push(e.eventType));
 
-    const mem = s.addMemory({
-      scope: 'project',
-      kind: 'decision',
-      contextId: 'ctx-1',
-      sourceHarness: 'claude-code',
-      title: 'Použít SolidJS 2.x',
-      content: 'Žádný React, jemnozrnná reaktivita.',
-      tags: ['ui', 'solidjs'],
-      pinned: true,
-    });
+		const mem = s.addMemory({
+			scope: 'project',
+			kind: 'decision',
+			contextId: 'ctx-1',
+			sourceHarness: 'claude-code',
+			title: 'Použít SolidJS 2.x',
+			content: 'Žádný React, jemnozrnná reaktivita.',
+			tags: ['ui', 'solidjs'],
+			pinned: true,
+		});
 
-    assert.ok(mem.id.startsWith('mem_'));
-    assert.ok(received.includes('memory.write'));
+		assert.ok(mem.id.startsWith('mem_'));
+		assert.ok(received.includes('memory.write'));
 
-    s.appendUnifiedTurn('ctx-1', {
-      role: 'user',
-      content: 'Implementuj MCP App panel',
-      harness: 'claude-code',
-    });
+		s.appendUnifiedTurn('ctx-1', {
+			role: 'user',
+			content: 'Implementuj MCP App panel',
+			harness: 'claude-code',
+		});
 
-    const capsule = s.createHandoffCapsule({
-      contextId: 'ctx-1',
-      fromHarness: 'claude-code',
-      toHarness: 'opencode',
-      reason: 'Dosažen 5h limit Claude Code',
-    });
+		const capsule = s.createHandoffCapsule({
+			contextId: 'ctx-1',
+			fromHarness: 'claude-code',
+			toHarness: 'opencode',
+			reason: 'Dosažen 5h limit Claude Code',
+		});
 
-    assert.equal(capsule.fromHarness, 'claude-code');
-    assert.equal(capsule.toHarness, 'opencode');
-    assert.equal(capsule.memoryCount, 1);
-    assert.equal(capsule.recentTurns, 1);
-    assert.ok(capsule.promptEnvelope.includes('Použít SolidJS 2.x'));
-    assert.ok(received.includes('harness.handoff'));
+		assert.equal(capsule.fromHarness, 'claude-code');
+		assert.equal(capsule.toHarness, 'opencode');
+		assert.equal(capsule.memoryCount, 1);
+		assert.equal(capsule.recentTurns, 1);
+		assert.ok(capsule.promptEnvelope.includes('Použít SolidJS 2.x'));
+		assert.ok(received.includes('harness.handoff'));
 
-    const events = s.queryEvents({ contextId: 'ctx-1' });
-    assert.ok(events.length >= 2);
+		const events = s.queryEvents({ contextId: 'ctx-1' });
+		assert.ok(events.length >= 2);
 
-    unsub();
-  } finally {
-    s.close();
-  }
+		unsub();
+	} finally {
+		s.close();
+	}
 });
 
 test('loadConfig throws on legacy roles/agents keys and missing roleProfiles/backends', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ahub-store-cfg-'));
-  try {
-    const legacyPath = join(dir, 'legacy.json');
-    writeFileSync(
-      legacyPath,
-      JSON.stringify({
-        agents: { 'claude-sub': { type: 'cli' } },
-        roles: { coder: { agents: ['claude-sub'] } },
-      }),
-      'utf8',
-    );
-    assert.throws(() => loadConfig(legacyPath), /legacy klíče|roles|agents/i);
+	const dir = mkdtempSync(join(tmpdir(), 'ahub-store-cfg-'));
+	try {
+		const legacyPath = join(dir, 'legacy.json');
+		writeFileSync(
+			legacyPath,
+			JSON.stringify({
+				agents: { 'claude-sub': { type: 'cli' } },
+				roles: { coder: { agents: ['claude-sub'] } },
+			}),
+			'utf8',
+		);
+		assert.throws(() => loadConfig(legacyPath), /legacy klíče|roles|agents/i);
 
-    const missingProfilesPath = join(dir, 'missing-profiles.json');
-    writeFileSync(missingProfilesPath, JSON.stringify({ backends: {} }), 'utf8');
-    assert.throws(() => loadConfig(missingProfilesPath), /roleProfiles/);
+		const missingProfilesPath = join(dir, 'missing-profiles.json');
+		writeFileSync(missingProfilesPath, JSON.stringify({ backends: {} }), 'utf8');
+		assert.throws(() => loadConfig(missingProfilesPath), /roleProfiles/);
 
-    const missingBackendsPath = join(dir, 'missing-backends.json');
-    writeFileSync(missingBackendsPath, JSON.stringify({ roleProfiles: {} }), 'utf8');
-    assert.throws(() => loadConfig(missingBackendsPath), /backends/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+		const missingBackendsPath = join(dir, 'missing-backends.json');
+		writeFileSync(missingBackendsPath, JSON.stringify({ roleProfiles: {} }), 'utf8');
+		assert.throws(() => loadConfig(missingBackendsPath), /backends/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempotently on startup', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ahub-store-mig-'));
-  const dbPath = join(dir, 'legacy.sqlite');
-  try {
-    const rawDb = new DatabaseSync(dbPath);
-    rawDb.exec(`
+	const dir = mkdtempSync(join(tmpdir(), 'ahub-store-mig-'));
+	const dbPath = join(dir, 'legacy.sqlite');
+	try {
+		const rawDb = new DatabaseSync(dbPath);
+		rawDb.exec(`
       CREATE TABLE routing_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 100, rule_json TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger_type TEXT NOT NULL, cron_expr TEXT, git_hook TEXT, role TEXT NOT NULL, prompt TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, last_run_at TEXT, next_run_at TEXT, last_status TEXT NOT NULL DEFAULT 'idle', last_output TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
       CREATE TABLE finops_budgets (harness TEXT PRIMARY KEY, daily_limit_usd REAL NOT NULL DEFAULT 5.0, weekly_limit_usd REAL NOT NULL DEFAULT 25.0, soft_warn_ratio REAL NOT NULL DEFAULT 0.8, hard_fallback_to_free INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
@@ -161,49 +161,53 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
       INSERT INTO tasks VALUES ('task-1', 'ctx-1', 'completed', 'coder', 'pi-agent', NULL, '', '', '', NULL, '[]', '2026-01-01T00:00:00Z');
       INSERT INTO federation_peers VALUES ('peer-1', 'Peer', 'http://127.0.0.1:4444', '["coder","council","scout"]', 'none', NULL, 1, 12000, 'unknown', NULL, NULL, NULL, NULL, '2026-01-01T00:00:00Z');
     `);
-    rawDb.close();
+		rawDb.close();
 
-    const s1 = new HubStore(dbPath);
-    const userVersion = s1.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    assert.equal(userVersion.user_version, 2);
-    const backupPath = s1.lastMigrationBackupPath;
-    assert.ok(backupPath !== null);
-    assert.ok(backupPath.includes('.pre-canonical-') && existsSync(backupPath));
+		const s1 = new HubStore(dbPath);
+		const userVersion = s1.db.prepare('PRAGMA user_version').get() as { user_version: number };
+		assert.equal(userVersion.user_version, 2);
+		const backupPath = s1.lastMigrationBackupPath;
+		assert.ok(backupPath !== null);
+		assert.ok(backupPath.includes('.pre-canonical-') && existsSync(backupPath));
 
-    // Pre-migration snapshot preserves legacy rows intact for rollback
-    const bakDb = new DatabaseSync(backupPath);
-    const bakJob = bakDb.prepare("SELECT role FROM scheduled_jobs WHERE id = 'job-1'").get() as {
-      role: string;
-    };
-    assert.equal(bakJob.role, 'council');
-    bakDb.close();
+		// Pre-migration snapshot preserves legacy rows intact for rollback
+		const bakDb = new DatabaseSync(backupPath);
+		const bakJob = bakDb.prepare("SELECT role FROM scheduled_jobs WHERE id = 'job-1'").get() as {
+			role: string;
+		};
+		assert.equal(bakJob.role, 'council');
+		bakDb.close();
 
-    const policies = s1.listRoutingPolicies();
-    assert.equal(policies.find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
-    assert.equal(policies.find((p) => p.id === 'pol-2')?.targetRole, 'reviewer');
-    assert.equal(s1.getScheduledJob('job-1')?.role, 'reviewer');
-    assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'pi'").get());
-    assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'copilot'").get());
-    assert.ok(s1.db.prepare("SELECT * FROM breakers WHERE key = 'pi'").get());
-    assert.ok(s1.db.prepare("SELECT * FROM sessions WHERE agent_id = 'copilot'").get());
-    const taskRow = s1.db.prepare("SELECT role, source_harness FROM tasks WHERE id = 'task-1'").get() as {
-      role: string;
-      source_harness: string;
-    };
-    assert.equal(taskRow.role, 'implementer');
-    assert.equal(taskRow.source_harness, 'pi');
-    const peerRow = s1.db.prepare("SELECT roles_json FROM federation_peers WHERE id = 'peer-1'").get() as {
-      roles_json: string;
-    };
-    assert.deepEqual(JSON.parse(peerRow.roles_json), ['implementer', 'reviewer', 'scout']);
-    s1.close();
+		const policies = s1.listRoutingPolicies();
+		assert.equal(policies.find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
+		assert.equal(policies.find((p) => p.id === 'pol-2')?.targetRole, 'reviewer');
+		assert.equal(s1.getScheduledJob('job-1')?.role, 'reviewer');
+		assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'pi'").get());
+		assert.ok(s1.db.prepare("SELECT * FROM finops_budgets WHERE harness = 'copilot'").get());
+		assert.ok(s1.db.prepare("SELECT * FROM breakers WHERE key = 'pi'").get());
+		assert.ok(s1.db.prepare("SELECT * FROM sessions WHERE agent_id = 'copilot'").get());
+		const taskRow = s1.db
+			.prepare("SELECT role, source_harness FROM tasks WHERE id = 'task-1'")
+			.get() as {
+			role: string;
+			source_harness: string;
+		};
+		assert.equal(taskRow.role, 'implementer');
+		assert.equal(taskRow.source_harness, 'pi');
+		const peerRow = s1.db
+			.prepare("SELECT roles_json FROM federation_peers WHERE id = 'peer-1'")
+			.get() as {
+			roles_json: string;
+		};
+		assert.deepEqual(JSON.parse(peerRow.roles_json), ['implementer', 'reviewer', 'scout']);
+		s1.close();
 
-    // Second startup is idempotent and does not create a second backup
-    const s2 = new HubStore(dbPath);
-    assert.equal(s2.listRoutingPolicies().find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
-    assert.equal(s2.lastMigrationBackupPath, null);
-    s2.close();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+		// Second startup is idempotent and does not create a second backup
+		const s2 = new HubStore(dbPath);
+		assert.equal(s2.listRoutingPolicies().find((p) => p.id === 'pol-1')?.targetRole, 'implementer');
+		assert.equal(s2.lastMigrationBackupPath, null);
+		s2.close();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

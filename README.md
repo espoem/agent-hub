@@ -36,7 +36,8 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 | Command | Purpose |
 | :--- | :--- |
 | `npm run dev` | Start Express 5 and Vite development server (`tsx server.ts`) |
-| `npm run lint` | Run TypeScript type checking and Biome linting (`tsc --noEmit && biome lint .`) |
+| `npm run format` | Format codebase with Oxfmt tab indentation (`oxfmt --write .`) |
+| `npm run lint` | Run TypeScript type checking, Oxlint linting, and Oxfmt check (`tsc --noEmit && oxlint . && oxfmt --check .`) |
 | `npm test` | Run core tests (`tsx --test src/core/*.test.ts`) |
 | `npm run build` | Build frontend (`dist/`) and backend (`dist-server/`) |
 | `npm run start:prod` | Run compiled production server (`NODE_ENV=production node dist-server/server.mjs`) |
