@@ -1,0 +1,18 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"useTabs": true,
+	"tabWidth": 2,
+	"singleQuote": true,
+	"jsxSingleQuote": false,
+	"experimentalOperatorPosition": "start",
+	"ignorePatterns": [
+		"dist",
+		"dist-server",
+		"node_modules",
+		".playwright-cli",
+		"data",
+		"public",
+		"bun.lock",
+		"*.md"
+	]
+}

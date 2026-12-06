@@ -25,8 +25,8 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Verify commands
 
-- Formatter: `none`
-- Linter: `npm run lint` (`tsc --noEmit && biome lint .`)
+- Formatter: `npm run format` (`oxfmt --write .`, tab indentation via `.oxfmtrc.json`)
+- Linter: `npm run lint` (`tsc --noEmit && oxlint . && oxfmt --check .`)
 - Type check: `npx tsc --noEmit` (via `npm run lint`)
 - Test: `npm test` (`tsx --test src/core/*.test.ts`)
 - Build: `npm run build` (`vite build && node scripts/build-backend.mjs`)

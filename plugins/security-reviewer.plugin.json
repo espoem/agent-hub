@@ -1,14 +1,14 @@
 {
-  "id": "security-reviewer-strategy",
-  "name": "Security Reviewer Strategy Plugin",
-  "version": "1.0.0",
-  "kind": "strategy",
-  "description": "Komunitní strategie pro povinný bezpečnostní audit změn v autentizaci a sandboxu před schválením patche.",
-  "roleDefaults": {
-    "strategy": "council",
-    "isolate": true,
-    "requireApproval": true
-  },
-  "capabilities": ["policy-hook", "council-veto", "diff-audit"],
-  "enabled": true
+	"id": "security-reviewer-strategy",
+	"name": "Security Reviewer Strategy Plugin",
+	"version": "1.0.0",
+	"kind": "strategy",
+	"description": "Komunitní strategie pro povinný bezpečnostní audit změn v autentizaci a sandboxu před schválením patche.",
+	"roleDefaults": {
+		"strategy": "council",
+		"isolate": true,
+		"requireApproval": true
+	},
+	"capabilities": ["policy-hook", "council-veto", "diff-audit"],
+	"enabled": true
 }
