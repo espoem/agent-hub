@@ -165,7 +165,7 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
 
 		const s1 = new HubStore(dbPath);
 		const userVersion = s1.db.prepare('PRAGMA user_version').get() as { user_version: number };
-		assert.equal(userVersion.user_version, 2);
+		assert.equal(userVersion.user_version, 3);
 		const backupPath = s1.lastMigrationBackupPath;
 		assert.ok(backupPath !== null);
 		assert.ok(backupPath.includes('.pre-canonical-') && existsSync(backupPath));

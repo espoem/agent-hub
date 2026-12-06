@@ -1,28 +1,44 @@
 import { randomUUID } from 'node:crypto';
+import {
+	buildContextEnvelope,
+	buildRootTaskEnvelope,
+	stripProvenanceBanners,
+} from './contextFirewall';
 import { HttpError, toErrorMessage } from './errors';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
 import { runTaskWithIsolation } from './runner';
 import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
 import type { HubStore } from './store';
 import type {
+	ContextMode,
 	ExecutionHooks,
 	ExecutionRequest,
 	ExecutionResult,
+	ExecutionRoute,
 	HarnessId,
 	HubConfig,
 	PendingPatch,
+	RootTaskEnvelope,
 	TaskRecord,
 	WorktreeConflict,
 } from './types';
 
 export interface DispatchTaskInput {
 	taskId?: string;
+	dagRunId?: string;
+	parentRunId?: string;
 	role?: string;
 	agent?: string;
 	prompt: string;
 	cwd?: string;
 	contextId?: string;
 	sourceHarness: HarnessId;
+	route?: ExecutionRoute;
+	contextMode?: ContextMode;
+	depth?: number;
+	constraints?: string[];
+	deliverable?: string;
+	decisionIds?: string[];
 	isolate?: boolean;
 	requireApproval?: boolean;
 	runGate?: boolean;
@@ -38,6 +54,7 @@ export interface DispatchTaskOutput {
 	task: TaskRecord;
 	result: ExecutionResult;
 	conflicts: WorktreeConflict[];
+	envelope: RootTaskEnvelope;
 }
 
 /**
@@ -62,11 +79,63 @@ export async function dispatchAndPersistTask(
 		}
 	}
 
+	const route: ExecutionRoute = input.route ?? 'ephemeral';
+	const contextMode: ContextMode = input.contextMode ?? 'minimal_handoff';
+	let effectivePrompt = input.prompt;
+	if (
+		input.contextMode
+		|| input.constraints?.length
+		|| input.deliverable
+		|| input.decisionIds?.length
+	) {
+		if (contextMode === 'decision_context') {
+			const allMemories = hubStore.queryMemories({ contextId, limit: 40 });
+			const selectedIds = new Set(input.decisionIds ?? []);
+			const settledDecisions = allMemories
+				.filter(
+					(m) =>
+						(m.kind === 'decision' || m.kind === 'constraint')
+						&& (selectedIds.size === 0 || selectedIds.has(m.id)),
+				)
+				.map((m) => ({
+					id: m.id,
+					title: m.title,
+					content: m.content,
+					scope: m.scope,
+					kind: m.kind === 'constraint' ? ('constraint' as const) : ('decision' as const),
+				}));
+			effectivePrompt = buildContextEnvelope({
+				contextMode: 'decision_context',
+				goal: input.prompt,
+				constraints: input.constraints ?? [],
+				targetFiles: input.targetFiles ?? [],
+				expectedDeliverable: input.deliverable,
+				cwd: input.cwd,
+				settledDecisions,
+				boundaries: [],
+			}).renderedPrompt;
+		} else {
+			effectivePrompt = buildContextEnvelope({
+				contextMode: 'minimal_handoff',
+				goal: input.prompt,
+				constraints: input.constraints ?? [],
+				targetFiles: input.targetFiles ?? [],
+				expectedDeliverable: input.deliverable,
+				cwd: input.cwd,
+			}).renderedPrompt;
+		}
+	}
+
 	const reqObj: ExecutionRequest = {
 		taskId,
+		dagRunId: input.dagRunId,
+		parentRunId: input.parentRunId,
 		role: roleName,
 		agent: input.agent,
-		prompt: input.prompt,
+		route,
+		contextMode,
+		depth: input.depth,
+		prompt: effectivePrompt,
 		cwd: input.cwd,
 		contextId,
 		sourceHarness: input.sourceHarness,
@@ -81,6 +150,7 @@ export async function dispatchAndPersistTask(
 	};
 
 	const result = await runTaskWithIsolation(cfg, reqObj, hooks, hubStore);
+	const cleanOutputText = stripProvenanceBanners(result.text);
 	const nowIso = new Date().toISOString();
 	const effectiveRequireApproval = Boolean(
 		input.requireApproval
@@ -89,6 +159,7 @@ export async function dispatchAndPersistTask(
 		?? false,
 	);
 	const effectiveRole = result.policyDecision?.effectiveRole ?? roleName ?? input.agent ?? null;
+	const roleType = roleCfg?.roleType ?? effectiveRole;
 
 	if (result.ok && result.workspace && result.diff && effectiveRequireApproval) {
 		const conflicts = detectWorktreeConflicts(
@@ -112,40 +183,61 @@ export async function dispatchAndPersistTask(
 			role: effectiveRole,
 			sourceHarness: input.sourceHarness,
 			handledBy: result.handledBy ?? null,
-			outputText: result.text,
+			outputText: cleanOutputText,
 			diffText: result.diff,
 			statusText: `Čeká na ruční schválení patche (${pending.changedFiles.length} změněných souborů${conflicts.length ? `, ${conflicts.length} kolizí` : ''}).`,
 			pending,
 			history: [
 				{ messageId: randomUUID(), role: 'user', text: input.prompt },
-				{ messageId: randomUUID(), role: 'agent', text: result.text },
+				{ messageId: randomUUID(), role: 'agent', text: cleanOutputText },
 			],
 			updatedAt: nowIso,
 		};
 		hubStore.saveTask(task);
-		return { ok: true, task, result, conflicts };
+		const envelope = buildRootTaskEnvelope({
+			task,
+			result: { ...result, text: cleanOutputText },
+			route,
+			roleType,
+			dagRunId: input.dagRunId ?? null,
+			conflictsCount: conflicts.length,
+		});
+		return { ok: true, task, result: { ...result, text: cleanOutputText }, conflicts, envelope };
 	}
 
 	if (result.workspace) cleanupWorkspace(result.workspace);
 	const task: TaskRecord = {
 		id: taskId,
 		contextId,
-		state: result.ok ? 'completed' : 'failed',
+		state: result.canceled ? 'canceled' : result.ok ? 'completed' : 'failed',
 		role: effectiveRole,
 		sourceHarness: input.sourceHarness,
 		handledBy: result.handledBy ?? null,
-		outputText: result.text,
+		outputText: cleanOutputText,
 		diffText: result.diff ?? '',
-		statusText: result.ok ? 'Dokončeno' : result.text.slice(0, 180),
+		statusText: result.ok ? 'Dokončeno' : cleanOutputText.slice(0, 180),
 		pending: null,
 		history: [
 			{ messageId: randomUUID(), role: 'user', text: input.prompt },
-			{ messageId: randomUUID(), role: 'agent', text: result.text },
+			{ messageId: randomUUID(), role: 'agent', text: cleanOutputText },
 		],
 		updatedAt: nowIso,
 	};
 	hubStore.saveTask(task);
-	return { ok: result.ok, task, result, conflicts: [] };
+	const envelope = buildRootTaskEnvelope({
+		task,
+		result: { ...result, text: cleanOutputText },
+		route,
+		roleType,
+		dagRunId: input.dagRunId ?? null,
+	});
+	return {
+		ok: result.ok,
+		task,
+		result: { ...result, text: cleanOutputText },
+		conflicts: [],
+		envelope,
+	};
 }
 
 export interface ReviewPatchInput {
@@ -160,6 +252,7 @@ export interface ReviewPatchOutput {
 	canceled?: boolean;
 	message: string;
 	task: TaskRecord;
+	envelope: RootTaskEnvelope;
 }
 
 /**
@@ -233,10 +326,26 @@ export async function reviewPendingTaskPatch(
 			}
 		});
 
-		return { ok: applied.ok, message: finalMsg, task: updated };
+		return {
+			ok: applied.ok,
+			message: finalMsg,
+			task: updated,
+			envelope: buildRootTaskEnvelope({
+				task: updated,
+				result: {
+					ok: applied.ok,
+					text: finalMsg,
+					changedFiles: task.pending?.changedFiles ?? [],
+					gateReport: task.pending?.gateReport,
+				},
+				route: task.pending?.req.route ?? 'ephemeral',
+				roleType: task.role,
+			}),
+		};
 	}
 
 	if (action === 'reject') {
+		const rejectedFiles = task.pending.changedFiles;
 		cleanupWorkspace(task.pending);
 		const message = 'Patch zahozen a worktree uklizen.';
 		const updated: TaskRecord = {
@@ -260,7 +369,17 @@ export async function reviewPendingTaskPatch(
 			});
 		});
 
-		return { ok: true, message, task: updated };
+		return {
+			ok: true,
+			message,
+			task: updated,
+			envelope: buildRootTaskEnvelope({
+				task: updated,
+				result: { ok: true, canceled: true, text: message, changedFiles: rejectedFiles },
+				route: 'ephemeral',
+				roleType: task.role,
+			}),
+		};
 	}
 
 	// Revise inside preserved isolated workspace
@@ -274,28 +393,50 @@ export async function reviewPendingTaskPatch(
 		hooks,
 		hubStore,
 	);
+	const cleanRevisedText = stripProvenanceBanners(revised.text);
 
 	if (revised.canceled) {
 		const updated: TaskRecord = {
 			...task,
 			state: 'canceled',
-			statusText: revised.text,
+			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),
 		};
 		hubStore.saveTask(updated);
-		return { ok: false, canceled: true, message: revised.text, task: updated };
+		return {
+			ok: false,
+			canceled: true,
+			message: cleanRevisedText,
+			task: updated,
+			envelope: buildRootTaskEnvelope({
+				task: updated,
+				result: { ...revised, text: cleanRevisedText },
+				route: task.pending.req.route ?? 'ephemeral',
+				roleType: task.role,
+			}),
+		};
 	}
 
 	if (!revised.ok) {
 		const updated: TaskRecord = {
 			...task,
 			state: 'failed',
-			outputText: revised.text,
-			statusText: revised.text,
+			outputText: cleanRevisedText,
+			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),
 		};
 		hubStore.saveTask(updated);
-		return { ok: false, message: revised.text, task: updated };
+		return {
+			ok: false,
+			message: cleanRevisedText,
+			task: updated,
+			envelope: buildRootTaskEnvelope({
+				task: updated,
+				result: { ...revised, text: cleanRevisedText },
+				route: task.pending.req.route ?? 'ephemeral',
+				roleType: task.role,
+			}),
+		};
 	}
 
 	const nextFiles = revised.changedFiles?.length ? revised.changedFiles : task.pending.changedFiles;
@@ -312,7 +453,7 @@ export async function reviewPendingTaskPatch(
 	const updated: TaskRecord = {
 		...task,
 		state: 'input-required',
-		outputText: revised.text,
+		outputText: cleanRevisedText,
 		diffText: nextPending.diff,
 		handledBy: revised.handledBy ?? task.handledBy,
 		statusText,
@@ -334,5 +475,16 @@ export async function reviewPendingTaskPatch(
 		});
 	});
 
-	return { ok: true, message: statusText, task: updated };
+	return {
+		ok: true,
+		message: statusText,
+		task: updated,
+		envelope: buildRootTaskEnvelope({
+			task: updated,
+			result: { ...revised, text: cleanRevisedText },
+			route: task.pending.req.route ?? 'ephemeral',
+			roleType: task.role,
+			conflictsCount: conflicts.length,
+		}),
+	};
 }

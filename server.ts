@@ -521,7 +521,39 @@ async function startServer() {
 			bypassCache: input.bypassCache,
 		});
 
-		res.json({ ok: dispatched.ok, task: dispatched.task, result: dispatched.result });
+		res.json({
+			ok: dispatched.ok,
+			task: dispatched.task,
+			result: dispatched.result,
+			envelope: dispatched.envelope,
+		});
+	});
+
+	// --- Coordinator Context On-Demand Inspector (Operator / Web UI — full visibility) ---
+	app.get('/api/tasks/:id/inspect', requireAuth, (req, res) => {
+		const flag = (val: unknown): boolean => val === '1' || val === 'true';
+		const inspected = store.inspectTask({
+			taskId: String(req.params.id),
+			includeRuns: flag(req.query.include_runs),
+			includeTranscript: flag(req.query.include_transcript),
+			transcriptOffset:
+				typeof req.query.transcript_offset === 'string'
+					? Number(req.query.transcript_offset) || 0
+					: undefined,
+			transcriptLimit:
+				typeof req.query.transcript_limit === 'string'
+					? Number(req.query.transcript_limit) || 8192
+					: undefined,
+			includeDiff: flag(req.query.include_diff),
+			filePath: typeof req.query.file_path === 'string' ? req.query.file_path : undefined,
+			includeProvenance: flag(req.query.include_provenance),
+			includeReviews: flag(req.query.include_reviews),
+			enforceBlindLock: false,
+		});
+		if (!inspected) {
+			throw new HttpError(404, 'Úkol nenalezen.');
+		}
+		res.json(inspected);
 	});
 
 	// --- IDEA-13 / IDEA-15: Parsed Hunks & Worktree Conflict Inspector ---
@@ -555,7 +587,12 @@ async function startServer() {
 			feedback: input.feedback,
 			selectedHunks: input.selectedHunks,
 		});
-		res.json({ ok: reviewed.ok, message: reviewed.message, task: reviewed.task });
+		res.json({
+			ok: reviewed.ok,
+			message: reviewed.message,
+			task: reviewed.task,
+			envelope: reviewed.envelope,
+		});
 	});
 
 	// --- Circuit Breaker Controls ---

@@ -39,3 +39,27 @@ _Avoid_: Worker thread, execution session
 **Escalation Payload**:
 A bounded prompt surfaced to the **Root Session** only when human judgment or recovery is required, such as patch approval, high-risk review, unresolved disagreement, quota stop, or an exhausted **Fallback Chain**.
 _Avoid_: Raw error dump, log tail
+
+**Compact Result Envelope**:
+A distilled completion payload returned to the **Root Session** with verification status, touched file paths, and drill-down references, omitting raw diffs and worker logs.
+_Avoid_: Raw worker output, full transcript reply, inline diff reply
+
+**Context Envelope**:
+The allowlist-projected input package delivered to a **Worker Run** under a chosen **Context Mode**, omitting parent history or provenance forbidden by that boundary.
+_Avoid_: Raw prompt concatenation, full chat history dump
+
+**Context Mode**:
+The isolation profile governing which decisions, artifacts, verification evidence, or anonymized candidate payloads cross into a **Context Envelope**.
+_Avoid_: Prompt mode, visibility preset
+
+**Worker Run**:
+A single bounded execution attempt inside the **Coordinator Context** recording one prompt, transcript, exit status, and set of artifacts.
+_Avoid_: Task, root turn, chat thread
+
+**Provenance Ledger**:
+The internal audit record associating each **Worker Run** and artifact with its model, family, tier, effort, **Runtime**, and fallback trace inside the **Coordinator Context**.
+_Avoid_: Handled-by banner, fallback log string
+
+**Review Round**:
+One evaluation pass over artifacts or anonymized candidates inside the **Coordinator Context**, holding the candidate mapping, reviewer scores, evidence, and disagreement state.
+_Avoid_: Council turn, review chat
