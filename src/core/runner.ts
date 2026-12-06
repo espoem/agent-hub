@@ -2,9 +2,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { toErrorMessage } from './errors';
+import { stripProvenanceBanners } from './contextFirewall';
+import { RUNTIME_IDS, toErrorMessage } from './errors';
 import { evaluatePredictiveQuota } from './finops';
 import { DEFAULT_HARNESS_QUEUE_CONFIG, HarnessQueueManager } from './harnessQueue';
+import { DEFAULT_ORCHESTRATION_CONFIG } from './orchestrationConfig';
 import { evaluateRoutingPolicy, rankAgentsAdaptive } from './policies';
 import {
 	cleanupWorkspace,
@@ -24,6 +26,7 @@ import {
 } from './tosCompliance';
 import type {
 	AdaptiveAgentScore,
+	EffortLevel,
 	ExecutionHooks,
 	ExecutionOrigin,
 	ExecutionRequest,
@@ -33,9 +36,11 @@ import type {
 	HarnessQueueLaneSnapshot,
 	HubConfig,
 	HubDefaults,
+	ModelTier,
 	ProgressEvent,
 	QuotaCheck,
 	RoleProfileConfig,
+	RuntimeId,
 	ShadowBenchmarkResult,
 	ShadowRunBranch,
 	VerificationGateReport,
@@ -1366,6 +1371,28 @@ function resolveNextFallbackHarness(
 	return currentHarness === 'local-llm' ? 'hub-simulator' : 'local-llm';
 }
 
+function resolveAttemptProvenance(
+	cfgDoc: HubConfig,
+	agentId: string,
+	cfg: ExecutorBackendConfig,
+	req: ExecutionRequest,
+	res: ExecutionResult,
+): { model: string; family: string; tier: ModelTier; effort: EffortLevel; runtime: RuntimeId } {
+	const roleProfile = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
+	const model = res.model ?? cfg.models?.[0] ?? agentId;
+	const catalogEntry = DEFAULT_ORCHESTRATION_CONFIG.catalog.models[model];
+	const runtime: RuntimeId = (RUNTIME_IDS as readonly string[]).includes(cfg.harness)
+		? (cfg.harness as RuntimeId)
+		: 'hub-simulator';
+	return {
+		model,
+		family: res.modelFamily ?? catalogEntry?.family ?? cfg.harness,
+		tier: res.modelTier ?? catalogEntry?.tier ?? roleProfile?.modelTier ?? 'standard',
+		effort: res.effort ?? roleProfile?.effort ?? 'medium',
+		runtime,
+	};
+}
+
 export async function executeAgent(
 	cfgDoc: HubConfig,
 	agentId: string,
@@ -1632,6 +1659,7 @@ export async function executeAgent(
 		releaseQueueSlot = slot.release;
 	}
 
+	const attemptStartedAt = Date.now();
 	let res: ExecutionResult | undefined;
 	try {
 		if (cfg.type === 'simulator') {
@@ -1647,6 +1675,54 @@ export async function executeAgent(
 		const skippedLocalPreCheck =
 			Boolean(res?.skipped) || /spawn error|Chybí proměnná prostředí/i.test(res?.text ?? '');
 		releaseQueueSlot?.(!skippedLocalPreCheck);
+	}
+
+	if (!res.skipped) {
+		const effectiveTaskId = req.taskId || req.dagRunId || req.contextId || 'standalone';
+		const durationMs = res.durationMs ?? Math.max(0, Date.now() - attemptStartedAt);
+		const runRecord = hubStore.recordWorkerRun({
+			taskId: effectiveTaskId,
+			dagRunId: req.dagRunId ?? null,
+			parentRunId: req.parentRunId ?? null,
+			contextId: req.contextId,
+			role: req.role ?? null,
+			agentId,
+			route: req.route ?? 'ephemeral',
+			contextMode: req.contextMode ?? 'minimal_handoff',
+			depth: req.depth ?? getRuntimeContext().depth,
+			hop: req.attemptHop ?? 0,
+			status: res.canceled ? 'canceled' : res.ok ? 'completed' : 'failed',
+			prompt: req.prompt,
+			stdout: res.rawStdout ?? res.text,
+			stderr: res.rawStderr ?? '',
+			toolSummaries: res.toolSummaries,
+			exitCode: res.exitCode ?? (res.ok ? 0 : 1),
+			durationMs,
+			artifactPaths: res.artifactPaths,
+		});
+		const provMeta = resolveAttemptProvenance(cfgDoc, agentId, cfg, req, res);
+		hubStore.recordProvenance({
+			workerRunId: runRecord.id,
+			taskId: effectiveTaskId,
+			dagRunId: req.dagRunId ?? null,
+			model: provMeta.model,
+			family: provMeta.family,
+			tier: provMeta.tier,
+			effort: provMeta.effort,
+			runtime: provMeta.runtime,
+			harness: cfg.harness,
+			agentId,
+			hop: req.attemptHop ?? 0,
+			fallbackChain: req.attemptFallbackChain ?? [],
+		});
+		res = {
+			...res,
+			workerRunId: runRecord.id,
+			model: provMeta.model,
+			modelFamily: provMeta.family,
+			modelTier: provMeta.tier,
+			effort: provMeta.effort,
+		};
 	}
 
 	return preHandoffTriggered ? { ...res, preHandoffTriggered: true } : res;
@@ -1737,20 +1813,19 @@ async function runFallbackChain(
 		const res = await executeAgent(
 			cfgDoc,
 			agentId,
-			{ ...req, prompt: activePrompt },
+			{ ...req, prompt: activePrompt, attemptHop: hops, attemptFallbackChain: [...trace] },
 			hooks,
 			hubStore,
 		);
 
 		if (res.canceled) return { ok: false, canceled: true, text: res.text, hops };
 		if (res.ok) {
-			const fb = trace.length > 0 ? `\n[fallback log: ${trace.join(' -> ')}]` : '';
 			return {
 				...res,
 				ok: true,
 				handledBy: res.handledBy,
 				handledHarness: res.handledHarness ?? targetHarness,
-				text: `[handled by: ${res.handledBy}]${fb}\n\n${res.text}`,
+				text: stripProvenanceBanners(res.text),
 				hops,
 				fallbackTrace: trace,
 				handoffUsed,
@@ -1861,7 +1936,7 @@ async function runRaceStrategy(
 					...res,
 					ok: true,
 					handledBy: res.handledBy,
-					text: `[handled by race winner: ${res.handledBy}]\n\n${res.text}`,
+					text: stripProvenanceBanners(res.text),
 					hops: Math.max(launchedCount - 1, 0),
 					fallbackTrace: errors,
 				},

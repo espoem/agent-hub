@@ -716,10 +716,17 @@ export type ExecutionOrigin =
 
 export interface ExecutionRequest {
 	taskId?: string;
+	dagRunId?: string;
+	parentRunId?: string;
 	traceId?: string;
 	role?: string;
 	agent?: string;
 	strategy?: string;
+	route?: ExecutionRoute;
+	contextMode?: ContextMode;
+	depth?: number;
+	attemptHop?: number;
+	attemptFallbackChain?: string[];
 	executionOrigin?: ExecutionOrigin;
 	prompt: string;
 	cwd?: string;
@@ -772,8 +779,18 @@ export interface ExecutionResult {
 	skipped?: boolean;
 	cacheHit?: boolean;
 	preHandoffTriggered?: boolean;
+	workerRunId?: string;
 	handledBy?: string;
 	handledHarness?: HarnessId;
+	model?: string;
+	modelFamily?: string;
+	modelTier?: ModelTier;
+	effort?: EffortLevel;
+	exitCode?: number | null;
+	rawStdout?: string;
+	rawStderr?: string;
+	toolSummaries?: string[];
+	artifactPaths?: string[];
 	text: string;
 	ttftMs?: number | null;
 	durationMs?: number;
@@ -785,6 +802,264 @@ export interface ExecutionResult {
 	changedFiles?: string[];
 	gateReport?: VerificationGateReport;
 	policyDecision?: RoutingPolicyDecision;
+}
+
+export interface WorkerRunRecord {
+	id: string;
+	taskId: string;
+	dagRunId: string | null;
+	parentRunId: string | null;
+	contextId: string;
+	role: string | null;
+	agentId: string;
+	route: ExecutionRoute;
+	contextMode: ContextMode;
+	depth: number;
+	hop: number;
+	status: 'completed' | 'failed' | 'canceled' | 'skipped';
+	prompt: string;
+	stdout: string;
+	stderr: string;
+	stdoutTruncated: boolean;
+	stderrTruncated: boolean;
+	dlpRedactions: number;
+	toolSummaries: string[];
+	exitCode: number | null;
+	durationMs: number;
+	artifactPaths: string[];
+	createdAt: string;
+}
+
+export interface RecordWorkerRunInput {
+	id?: string;
+	taskId: string;
+	dagRunId?: string | null;
+	parentRunId?: string | null;
+	contextId: string;
+	role?: string | null;
+	agentId: string;
+	route?: ExecutionRoute;
+	contextMode?: ContextMode;
+	depth?: number;
+	hop?: number;
+	status: 'completed' | 'failed' | 'canceled' | 'skipped';
+	prompt: string;
+	stdout?: string;
+	stderr?: string;
+	toolSummaries?: string[];
+	exitCode?: number | null;
+	durationMs?: number;
+	artifactPaths?: string[];
+}
+
+export interface ProvenanceLedgerRecord {
+	id: string;
+	workerRunId: string;
+	taskId: string;
+	dagRunId: string | null;
+	artifactRef: string | null;
+	model: string;
+	family: string;
+	tier: ModelTier;
+	effort: EffortLevel;
+	runtime: RuntimeId;
+	harness: HarnessId;
+	agentId: string;
+	hop: number;
+	fallbackChain: string[];
+	createdAt: string;
+}
+
+export interface RecordProvenanceInput {
+	id?: string;
+	workerRunId: string;
+	taskId: string;
+	dagRunId?: string | null;
+	artifactRef?: string | null;
+	model: string;
+	family: string;
+	tier: ModelTier;
+	effort: EffortLevel;
+	runtime: RuntimeId;
+	harness: HarnessId;
+	agentId: string;
+	hop?: number;
+	fallbackChain?: string[];
+}
+
+export type ReviewRoundStatus = 'in_progress' | 'completed' | 'escalated' | 'aborted';
+export type ReviewRoundPattern = 'independent_review' | 'blind_eval';
+
+export interface ReviewRoundJurorScore {
+	jurorId?: string;
+	candidateLabel: string;
+	score: number;
+	passed: boolean;
+	notes?: string;
+}
+
+export interface ReviewRoundRecord {
+	id: string;
+	taskId: string;
+	dagRunId: string | null;
+	roundIndex: 1 | 2;
+	pattern: ReviewRoundPattern;
+	status: ReviewRoundStatus;
+	anonymizationMap: Record<string, string> | null;
+	jurorScores: ReviewRoundJurorScore[];
+	evidence: Array<{ filePath?: string; line?: number; finding: string }>;
+	unresolvedDisagreement: boolean;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface CreateReviewRoundInput {
+	id?: string;
+	taskId: string;
+	dagRunId?: string | null;
+	roundIndex: 1 | 2;
+	pattern: ReviewRoundPattern;
+	status?: ReviewRoundStatus;
+	anonymizationMap?: Record<string, string>;
+	jurorScores?: ReviewRoundJurorScore[];
+	evidence?: Array<{ filePath?: string; line?: number; finding: string }>;
+	unresolvedDisagreement?: boolean;
+}
+
+export interface UpdateReviewRoundInput {
+	status?: ReviewRoundStatus;
+	jurorScores?: ReviewRoundJurorScore[];
+	evidence?: Array<{ filePath?: string; line?: number; finding: string }>;
+	unresolvedDisagreement?: boolean;
+}
+
+export type EscalationReason =
+	| 'patch_approval'
+	| 'high_risk_gate'
+	| 'unresolved_disagreement'
+	| 'budget_tos_hard_stop'
+	| 'no_valid_model_available';
+
+export interface EnvelopeVerificationSummary {
+	status: 'passed' | 'failed' | 'skipped';
+	checks: Array<{
+		name: string;
+		passed: boolean;
+		exitCode: number | null;
+	}>;
+}
+
+export interface CompactResultEnvelope {
+	kind: 'compact_result';
+	schemaVersion: number;
+	taskId: string;
+	contextId: string;
+	dagRunId?: string | null;
+	status: 'completed' | 'failed' | 'canceled';
+	route: ExecutionRoute;
+	roleType: string | null;
+	summary: string;
+	truncated: boolean;
+	changedFiles: string[];
+	verification: EnvelopeVerificationSummary;
+	artifactRefs: string[];
+}
+
+export interface EscalationPayload {
+	kind: 'escalation';
+	schemaVersion: number;
+	taskId: string;
+	contextId: string;
+	dagRunId?: string | null;
+	status: 'input-required' | 'failed';
+	route: ExecutionRoute;
+	roleType: string | null;
+	reason: EscalationReason;
+	summary: string;
+	changedFiles: string[];
+	options: Array<{ action: string; label: string; recommended?: boolean }>;
+	recommendation: string;
+	rollbackNote: string;
+	conflictSummary: string | null;
+	gateSummary: string | null;
+	artifactRefs: string[];
+}
+
+export type RootTaskEnvelope = CompactResultEnvelope | EscalationPayload;
+
+export interface ContextEnvelopeAudit {
+	strippedFields: string[];
+	redactionsCount: number;
+	leakCheckPassed: boolean;
+}
+
+export interface ContextEnvelope {
+	mode: ContextMode;
+	schemaVersion: number;
+	payload: Record<string, unknown>;
+	renderedPrompt: string;
+	audit: ContextEnvelopeAudit;
+}
+
+export interface TaskInspectOptions {
+	taskId?: string;
+	runId?: string;
+	dagRunId?: string;
+	includeRuns?: boolean;
+	includeTranscript?: boolean;
+	transcriptOffset?: number;
+	transcriptLimit?: number;
+	includeDiff?: boolean;
+	filePath?: string;
+	includeProvenance?: boolean;
+	includeReviews?: boolean;
+	enforceBlindLock?: boolean;
+}
+
+export interface TaskInspectResult {
+	taskId: string;
+	contextId: string;
+	dagRunId: string | null;
+	state: TaskState;
+	role: string | null;
+	statusText: string;
+	changedFiles: string[];
+	updatedAt: string;
+	blindReviewActive: boolean;
+	provenanceRedacted: boolean;
+	runs?: Array<
+		Omit<WorkerRunRecord, 'stdout' | 'stderr' | 'toolSummaries'> & {
+			transcript?: {
+				stdoutSlice: string;
+				stderrSlice: string;
+				totalStdoutBytes: number;
+				totalStderrBytes: number;
+				offset: number;
+				limit: number;
+				hasMore: boolean;
+				toolSummaries: string[];
+			};
+		}
+	>;
+	diff?: {
+		filePathFilter: string | null;
+		rawDiff: string;
+		files: ParsedPatchFile[];
+	};
+	provenance?: ProvenanceLedgerRecord[];
+	reviews?: ReviewRoundRecord[];
+}
+
+export interface TaskListItem {
+	taskId: string;
+	contextId: string;
+	state: TaskState;
+	role: string | null;
+	escalationReason: EscalationReason | null;
+	changedFilesCount: number;
+	runsCount: number;
+	blindReviewActive: boolean;
+	updatedAt: string;
 }
 
 export interface CouncilIdea {

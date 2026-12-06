@@ -1,7 +1,8 @@
 # ADR-0001: Orchestrating integration and isolated coordinator context
 
-- **Status:** Proposed
+- **Status:** Accepted (Phases 1–2 settled; Phases 3–6 proposed)
 - **Date:** 2026-12-04
+- **Updated:** 2026-12-06
 - **Scope:** `agent-hub` core (`src/core/*`, `src/transports/mcpServer.ts`, `config/*`), SQLite schema, and canonical project instructions (`AGENTS.md`, `.agents/`)
 
 ## Context
@@ -98,28 +99,33 @@ flowchart LR
 
 ### Boundary contract
 
-1. **State kept strictly inside coordinator SQLite storage.**
-   - `worker_runs`: Full worker prompt, raw stdout/stderr transcript, tool invocation summaries, exit codes, `route`, `context_mode`, `depth`, `parent_run_id`, and `artifact_paths`.
-   - `provenance_ledger`: Author `model`, `family`, `tier`, `effort`, `runtime`, `harness`, `hop`, and fallback history for every worker and artifact.
-   - `review_rounds`: Round index (`1` or `2`), review pattern (`independent_review` or `blind_eval`), randomized anonymization map (`Candidate-A` to `worker_run_id`), juror rubric scores, file/line evidence, and `unresolved_disagreement` flags.
+1. **State kept strictly inside coordinator SQLite storage (`PRAGMA user_version = 3`).**
+   - Replace per-commit `PRAGMA user_version = 2` writes in `runInTransaction()` with an explicit startup migration to `user_version = 3` (taking a pre-migration SQLite backup before DDL changes).
+   - `worker_runs`: One row per execution attempt (every fallback hop, DAG node, council member, and juror leg, linked by `task_id` and `parent_run_id`) storing the full worker prompt, DLP-redacted stdout/stderr transcripts via `redactSecrets()`, tool invocation summaries, exit codes, `route`, `context_mode`, `depth`, and `artifact_paths`. Cap each transcript at 256 KB (head+tail truncation) and prune rolling retention on startup/maintenance (keep last 500 runs or 30 days).
+   - `provenance_ledger`: Author `model`, `family`, `tier`, `effort`, `runtime`, `harness`, `hop`, and fallback history per `worker_run_id` and artifact. Remove `[handled by: ...]` and `[fallback log: ...]` banner mutation from `runner.ts` (`ExecutionResult.fallbackTrace` + `provenance_ledger` hold it structurally instead, with a defensive banner stripper at the envelope boundary).
+   - `review_rounds`: Round index (`1` or `2`), pattern (`independent_review` or `blind_eval`), lifecycle status (`in_progress`, `completed`, `escalated`, `aborted`), `crypto.randomInt` Fisher-Yates anonymization map (`Candidate-A/B/C -> worker_run_id`), juror rubric scores, file/line evidence, and `unresolved_disagreement` flags.
    - Raw bulky artifacts (full unified diffs, test logs, media extractions) stored by path or task record, never inlined into root chat responses by default.
-2. **Payloads crossing to the human-facing root session.**
+2. **Structured root session payloads (`CompactResultEnvelope` & `EscalationPayload`).**
+   - All six prose/ad-hoc MCP root tools (`delegate_role`, `delegate_agent`, `dag_execute`, `review_patch`, `hub_status`, `session_handoff`) switch to structured I/O using MCP `outputSchema` and `structuredContent` (with serialized JSON fallback in `content[0].text`), adding lean `task_list` and `task_inspect` while keeping `context_envelope_preview` internal (and keeping human-formatted prose strictly in Web UI / MCP App and human prompts such as `cross-harness-handoff`). HTTP `/api/*`, Web UI, and `hub_app_state` keep rich inspection views alongside the shared `envelope`.
    - `CompactResultEnvelope` (normal completion):
      - `taskId`, `contextId`, `status` (`completed` or `failed`), `route`, `roleType`.
-     - `summary`: concise distilled conclusion, stripped of `[handled by: ...]`, `[fallback log: ...]`, and raw worker transcripts.
+     - `summary`: purely deterministic distilled conclusion (strips banners, fenced diffs/log dumps, and tool chatter; no extra LLM call), capped at ~1,200 characters with a `truncated` flag.
      - `changedFiles`: paths only; diffs are fetched on demand through `task_inspect`, Web UI, or MCP App.
      - `verification`: `passed`, `failed`, or `skipped`, check names, and exit codes.
-     - `artifactRefs`: paths or URIs to inspect full logs or diffs on demand.
+     - `artifactRefs`: paths or URIs (`task_inspect` references) for logs or diffs on demand.
    - `EscalationPayload` (emitted only when human action is required):
      - `reason`: `'patch_approval'` (`INPUT_REQUIRED`), `'high_risk_gate'`, `'unresolved_disagreement'` (after max 2 review rounds), `'budget_tos_hard_stop'`, or `'no_valid_model_available'` (when the **Fallback Chain** is exhausted in production).
      - `options`: bounded choices (`approve`, `reject`, `revise`, or competing candidate summaries) with one clear recommendation and rollback note.
      - `conflictSummary` and `gateSummary` without raw transcript dumps.
 3. **`context_mode` prompt firewall (`buildContextEnvelope`).**
-   - `minimal_handoff`: Goal, constraints, file paths, and expected deliverable.
-   - `decision_context`: Settled parent decisions and boundaries from `memories` and `handoffs`.
-   - `independent_review`: Raw diff or artifact paths, original requirements or spec, and deterministic verification evidence ONLY. Deterministically strips author `model`, author `family`, commit messages, `git log`, PR descriptions, author reasoning/CoT, and fallback traces.
-   - `blind_eval`: Anonymized `Candidate-A`, `Candidate-B`, `Candidate-C` payloads (randomized order stored only in `review_rounds`) plus fixed scoring rubric, with zero author provenance.
-4. **On-demand inspection.** Full transcripts, raw diffs, and provenance remain inspectable without polluting root chat via the Web UI, the MCP App (`hub_app_state`), and a dedicated `task_inspect` MCP tool (`include_transcript`, `include_diff`, `include_provenance` flags defaulting to `false` on `delegate_role`).
+   - Accepts a Zod-validated discriminated union by `context_mode` and returns a structured `ContextEnvelope` (`{ mode, schemaVersion, payload, renderedPrompt, audit: { strippedFields, redactionsCount, leakCheckPassed } }`):
+     - `minimal_handoff`: Allowlist `{ goal, constraints[], targetFiles[], expectedDeliverable, cwd? }` — strips parent chat history, prior worker transcripts, and unrelated memories.
+     - `decision_context`: Extends `minimal_handoff` with `{ settledDecisions[], boundaries[], handoffSummary? }` from `memories` (`decision`/`constraint`) and structured handoffs — zero raw worker turns.
+     - `independent_review`: Allowlist `{ spec, diffHunksOrRefs, artifactPaths[], verificationEvidence[] }`. Uses a code-safe diff-header scrubber that strips git patch preambles above `diff --git` / `--- a/`, `From:`/`Date:`/`Subject:` headers, and trailer lines (`Co-Authored-By:`, `Signed-off-by:`) without mutating `+`/`-`/` ` lines inside `@@` hunks. Fails closed (`ContextFirewallViolationError`) if `[handled by:...]`, `[fallback log:...]`, trailers, or recorded author `model`/`runtime`/`handledBy` appear in any non-diff section.
+     - `blind_eval`: Allowlist `{ spec, rubric[], candidates[] }` with `Candidate-A/B/C` labels generated via `crypto.randomInt` Fisher-Yates shuffle (label mapping stored solely in `review_rounds`, never inside `ContextEnvelope`). Fails closed if `< 2` candidates or empty `rubric`, and applies the same code-safe diff-header scrubbing and non-diff leak assertion per candidate.
+4. **Progressive-disclosure inspection and active blind-round provenance lock (`task_inspect`).**
+   - MCP `task_inspect` accepts `task_id`, `run_id`, or `dag_run_id` with explicit opt-in flags defaulting to `false`: `include_runs`, `include_transcript` (DLP-redacted stdout/stderr + tool summaries paged via `transcript_offset` and `transcript_limit`, 8 KB default, 64 KB max), `include_diff` (optional `file_path` filter), `include_provenance`, and `include_reviews`.
+   - **Active blind-round lock**: While any `review_round` for the target task has `status === 'in_progress'`, MCP `task_inspect` returns `provenanceRedacted: true` and withholds author provenance (`model`, `family`, `runtime`, `handledBy`) and `anonymizationMap` until the round reaches a terminal state (`completed`, `escalated`, or `aborted`). HTTP `/api/tasks/:id/inspect`, Web UI, and `hub_app_state` continue to expose full human operator inspection with an explicit `blindReviewActive: true` indicator.
 
 ## Decision 3: Execution governance, cross-family review, and deterministic lanes
 

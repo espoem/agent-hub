@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { buildDagRootEnvelope, stripProvenanceBanners } from './contextFirewall';
 import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
 import type { HubStore } from './store';
 import type {
@@ -237,7 +238,9 @@ export async function executeDagPlan(
 				const depSummaries = spec.dependsOn
 					.map((depId) => {
 						const out = completedOutputs.get(depId);
-						return out ? `[Výstup uzlu ${depId}]:\n${out.slice(0, 600)}` : null;
+						return out
+							? `[Výstup uzlu ${depId}]:\n${stripProvenanceBanners(out).slice(0, 600)}`
+							: null;
 					})
 					.filter(Boolean)
 					.join('\n\n');
@@ -257,9 +260,12 @@ export async function executeDagPlan(
 				const nodeStart = Date.now();
 				try {
 					const res = await runNode({
+						dagRunId: runId,
 						traceId: runId,
 						contextId,
 						role: validRole,
+						route: 'durable',
+						contextMode: 'minimal_handoff',
 						prompt: enrichedPrompt,
 						sourceHarness: 'ui',
 						executionOrigin,
@@ -422,3 +428,5 @@ export async function executeDagPlan(
 
 	return record;
 }
+
+export { buildDagRootEnvelope };

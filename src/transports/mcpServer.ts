@@ -11,12 +11,22 @@ import {
 import { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import {
+	buildDagRootEnvelope,
+	HandoffCapsulePayloadSchema,
+	HubStatusPayloadSchema,
+	ReviewPatchMcpOutputSchema,
+	RootTaskEnvelopeMcpOutputSchema,
+	TaskInspectResultSchema,
+	TaskListResultSchema,
+} from '../core/contextFirewall';
 import { DagNodeSpecSchema, executeDagPlan } from '../core/dag';
 import { HarnessIdSchema, toErrorMessage } from '../core/errors';
+import { ContextModeSchema, ExecutionRouteSchema } from '../core/orchestrationConfig';
 import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
 import { runTaskWithIsolation } from '../core/runner';
-import { cleanupWorkspace, confinePath, probeSandboxBackends } from '../core/sandbox';
+import { confinePath, probeSandboxBackends } from '../core/sandbox';
 import { getRuntimeContext, loadConfig, store } from '../core/store';
 import {
 	applyProjectInstructionsSync,
@@ -182,6 +192,14 @@ function readMcpAppHtml(publicBaseUrl: string): string {
   </div>
 </body>
 </html>`;
+}
+
+function structuredToolResult<T extends Record<string, unknown>>(payload: T, isError = false) {
+	return {
+		...(isError ? { isError: true } : {}),
+		structuredContent: payload,
+		content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
+	};
 }
 
 export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000'): McpServer {
@@ -411,6 +429,8 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				const diff = task.pending?.diff || task.diffText || '';
 				hunksByTask[task.id] = diff ? parseUnifiedDiffHunks(diff) : [];
 			}
+			const activeBlindReviewTaskIds = store.listActiveBlindReviewTaskIds();
+			const recentRunsCount = store.listWorkerRuns({ limit: 200 }).length;
 			const snapshot = {
 				backends: Object.keys(cfgDoc.backends).map((id) => ({
 					id,
@@ -419,6 +439,8 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				pendingApprovals,
 				memoriesCount: store.queryMemories({ limit: 200 }).length,
 				checkpointsCount: store.listCheckpoints(100).length,
+				recentRunsCount,
+				activeBlindReviewTaskIds,
 				events: store.queryEvents({ limit: 10 }),
 				hunksByTask,
 			};
@@ -434,7 +456,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Delegovat úkol podle role',
 			description:
-				'Deleguje úkol podle role (architect, implementer, scout, reviewer) s automatickým fallbackem napříč harnessy, hedged race nebo council syntézou a volitelným git worktree sandboxem.',
+				'Deleguje úkol podle role (architect, implementer, scout, reviewer) s izolací Coordinator Contextu a vrací strukturovaný CompactResultEnvelope nebo EscalationPayload bez raw diffů a logů.',
 			inputSchema: {
 				role: z.string().describe('Název role (architect, implementer, scout, reviewer)'),
 				prompt: z.string().min(1).describe('Zadání úkolu'),
@@ -449,6 +471,22 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					.describe(
 						'Zdrojový harness (claude-code, antigravity, opencode, pi, copilot, amp, codex)',
 					),
+				route: ExecutionRouteSchema.optional().describe(
+					'Cesta provedení: inline | ephemeral | durable',
+				),
+				context_mode: ContextModeSchema.optional().describe(
+					'Firewall režim kontextu: minimal_handoff | decision_context | independent_review | blind_eval',
+				),
+				constraints: z
+					.array(z.string())
+					.optional()
+					.describe('Seznam závazných omezení pro pracovníka'),
+				target_files: z.array(z.string()).optional().describe('Očekávané cílové soubory'),
+				deliverable: z.string().optional().describe('Očekávaný strukturovaný výstup'),
+				decision_ids: z
+					.array(z.string())
+					.optional()
+					.describe('ID rozhodnutí z paměti předávaných v režimu decision_context'),
 				isolate: z.boolean().optional().describe('Spustit v izolovaném git worktree + OS sandboxu'),
 				require_approval: z
 					.boolean()
@@ -456,6 +494,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					.describe('Pozastavit v INPUT_REQUIRED a vyžadovat review_patch'),
 				exclude_agents: z.array(z.string()).optional(),
 			},
+			outputSchema: RootTaskEnvelopeMcpOutputSchema,
 			_meta: buildMcpAppToolMeta(),
 		},
 		async (args) => {
@@ -481,35 +520,27 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				: null;
 			const sourceHarness: HarnessId = parsedHarness?.success ? parsedHarness.data : 'mcp';
 
-			const { ok, task, result, conflicts } = await dispatchAndPersistTask(store, cfgDoc, {
+			const { ok, task, envelope } = await dispatchAndPersistTask(store, cfgDoc, {
 				role: args.role,
 				prompt: args.prompt,
 				cwd: safeCwd,
 				contextId: args.session_id || randomUUID(),
 				sourceHarness,
+				route: args.route,
+				contextMode: args.context_mode,
+				constraints: args.constraints,
+				targetFiles: args.target_files,
+				deliverable: args.deliverable,
+				decisionIds: args.decision_ids,
 				isolate: args.isolate,
 				requireApproval: args.require_approval,
 				excludeAgents: args.exclude_agents,
 			});
 
-			if (task.state === 'input-required' && task.pending) {
-				return {
-					content: [
-						{
-							type: 'text',
-							text: `[INPUT REQUIRED | task_id: ${task.id}]\nSoubory: ${task.pending.changedFiles.join(', ')}\nGate: ${result.gateReport ? (result.gateReport.passed ? 'PASS' : 'FAIL') : 'n/a'} | Konflikty: ${conflicts.length}\n\n${result.text}\n\n\`\`\`diff\n${task.pending.diff}\n\`\`\`\n\nPro aplikaci zavolej review_patch(task_id="${task.id}", action="approve"|"reject"|"revise", selected_hunks=[...]).`,
-						},
-					],
-				};
-			}
-
-			const out = result.diff
-				? `${result.text}\n\n\`\`\`diff\n${result.diff}\n\`\`\``
-				: result.text;
-			return {
-				isError: !ok,
-				content: [{ type: 'text', text: out }],
-			};
+			return structuredToolResult(
+				envelope as unknown as Record<string, unknown>,
+				!ok && task.state !== 'input-required',
+			);
 		},
 	);
 
@@ -519,15 +550,21 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Zavolat konkrétního agenta',
 			description:
-				'Zavolá přímo konkrétního agenta (claude-sub, antigravity, opencode-go, pi, copilot, openrouter-free, local-llm, local-simulator).',
+				'Zavolá přímo konkrétního backend agenta a vrátí strukturovaný CompactResultEnvelope nebo EscalationPayload.',
 			inputSchema: {
 				agent: z.string(),
 				prompt: z.string().min(1),
 				cwd: z.string().optional(),
 				session_id: z.string().optional(),
+				route: ExecutionRouteSchema.optional(),
+				context_mode: ContextModeSchema.optional(),
+				constraints: z.array(z.string()).optional(),
+				target_files: z.array(z.string()).optional(),
+				deliverable: z.string().optional(),
 				isolate: z.boolean().optional(),
 				force: z.boolean().optional(),
 			},
+			outputSchema: RootTaskEnvelopeMcpOutputSchema,
 		},
 		async (args) => {
 			const cfgDoc = loadConfig();
@@ -537,21 +574,32 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					content: [{ type: 'text', text: 'Rekurzivní delegace zakázána.' }],
 				};
 			}
-			const res = await runTaskWithIsolation(cfgDoc, {
-				taskId: randomUUID(),
+			let safeCwd: string | undefined;
+			if (args.cwd) {
+				try {
+					safeCwd = confinePath(args.cwd, process.cwd());
+				} catch (err) {
+					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
+				}
+			}
+			const { ok, task, envelope } = await dispatchAndPersistTask(store, cfgDoc, {
 				agent: args.agent,
 				prompt: args.prompt,
-				cwd: args.cwd,
+				cwd: safeCwd,
 				contextId: args.session_id || randomUUID(),
 				sourceHarness: 'mcp',
+				route: args.route,
+				contextMode: args.context_mode,
+				constraints: args.constraints,
+				targetFiles: args.target_files,
+				deliverable: args.deliverable,
 				isolate: args.isolate,
 				force: Boolean(args.force),
 			});
-			if (res.workspace) cleanupWorkspace(res.workspace);
-			return {
-				isError: !res.ok,
-				content: [{ type: 'text', text: res.text }],
-			};
+			return structuredToolResult(
+				envelope as unknown as Record<string, unknown>,
+				!ok && task.state !== 'input-required',
+			);
 		},
 	);
 
@@ -561,13 +609,14 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Schválit, zamítnout nebo revidovat patch (včetně hunk-level výběru)',
 			description:
-				'Vyřídí pozastavený izolovaný úkol (TASK_STATE_INPUT_REQUIRED), volitelně jen pro vybrané hunky.',
+				'Vyřídí pozastavený izolovaný úkol (TASK_STATE_INPUT_REQUIRED), volitelně jen pro vybrané hunky, a vrátí strukturovaný výsledek bez inline diffů.',
 			inputSchema: {
 				task_id: z.string(),
 				action: z.enum(['approve', 'reject', 'revise']),
 				feedback: z.string().optional(),
 				selected_hunks: z.array(z.string()).optional(),
 			},
+			outputSchema: ReviewPatchMcpOutputSchema,
 			_meta: buildMcpAppToolMeta(),
 		},
 		async (args) => {
@@ -579,21 +628,17 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					feedback: args.feedback,
 					selectedHunks: args.selected_hunks,
 				});
-				if (args.action === 'revise') {
-					return {
-						isError: !outcome.ok,
-						content: [
-							{
-								type: 'text',
-								text: `${outcome.task.outputText}\n\n--- GIT DIFF (${outcome.task.id}) ---\n${outcome.task.diffText}`,
-							},
-						],
-					};
-				}
-				return {
-					isError: !outcome.ok,
-					content: [{ type: 'text', text: outcome.message }],
+				const payload = {
+					ok: outcome.ok,
+					...(outcome.canceled !== undefined ? { canceled: outcome.canceled } : {}),
+					action: args.action,
+					taskId: outcome.task.id,
+					state: outcome.task.state,
+					statusText: outcome.message,
+					changedFiles: outcome.task.pending?.changedFiles ?? outcome.envelope.changedFiles,
+					envelope: outcome.envelope,
 				};
+				return structuredToolResult(payload, !outcome.ok);
 			} catch (err) {
 				return {
 					isError: true,
@@ -609,18 +654,17 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Stav hubu, kvóty a circuit breakery',
 			description:
-				'Zobrazí role, SQLite telemetrii, kvóty a circuit breakery (volitelně resetuje vybraný breaker).',
+				'Vrátí strukturovaný JSON přehled rolí, kvót, circuit breakerů, telemetrie a počtů záznamů v Coordinator Contextu.',
 			inputSchema: {
 				reset: z.string().optional(),
 			},
+			outputSchema: HubStatusPayloadSchema,
 			_meta: buildMcpAppToolMeta(),
 		},
 		async (args) => {
 			const cfgDoc = loadConfig();
-			const resetMsg = args.reset ? `${store.resetBreaker(args.reset)}\n\n` : '';
-			return {
-				content: [{ type: 'text', text: resetMsg + store.formatStatus(cfgDoc) }],
-			};
+			const resetMessage = args.reset ? store.resetBreaker(args.reset) : null;
+			return structuredToolResult(store.buildStructuredStatus(cfgDoc, resetMessage));
 		},
 	);
 
@@ -693,7 +737,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Přenos kontextu mezi harnessy',
 			description:
-				'Vygeneruje přenosnou handoff kapsli (sdílená paměť + poslední kroky) při přepnutí z jednoho harnessu do jiného nebo při dosažení limitů.',
+				'Vygeneruje strukturovanou přenosnou handoff kapsli (sdílená paměť + poslední kroky) při přepnutí mezi harnessy.',
 			inputSchema: {
 				context_id: z.string().min(1),
 				from_harness: z.string(),
@@ -705,6 +749,7 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					.optional()
 					.describe('Zapnout sémantickou kompresi pro úsporu tokenů (výchozí true)'),
 			},
+			outputSchema: HandoffCapsulePayloadSchema,
 		},
 		async (args) => {
 			const capsule = store.createHandoffCapsule({
@@ -715,9 +760,104 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				note: args.note,
 				compact: args.compact !== false,
 			});
-			return {
-				content: [{ type: 'text', text: capsule.promptEnvelope }],
+			const payload = {
+				id: capsule.id,
+				contextId: capsule.contextId,
+				fromHarness: capsule.fromHarness,
+				toHarness: capsule.toHarness,
+				reason: capsule.reason,
+				summary: capsule.summary,
+				memoryCount: capsule.memoryCount,
+				recentTurns: capsule.recentTurns,
+				compacted: Boolean(capsule.compacted),
+				savedTokensPercent: capsule.savedTokensPercent ?? 0,
+				estimatedTokens: capsule.estimatedTokens ?? 0,
+				createdAt: capsule.createdAt,
 			};
+			return structuredToolResult(payload);
+		},
+	);
+
+	// 10b. Tools: task_list & task_inspect (Root Session progressive disclosure with blind-round lock)
+	server.registerTool(
+		'task_list',
+		{
+			title: 'Přehled úkolů a čekajících eskalací',
+			description:
+				'Vrátí kompaktní strukturovaný seznam úkolů, počty worker běhů a aktivní blind review příznaky.',
+			inputSchema: {
+				limit: z.number().int().min(1).max(100).optional(),
+				state: z
+					.enum(['submitted', 'working', 'input-required', 'completed', 'failed', 'canceled'])
+					.optional(),
+				context_id: z.string().optional(),
+			},
+			outputSchema: TaskListResultSchema,
+		},
+		async (args) => {
+			const tasks = store.listTaskSummaries({
+				limit: args.limit,
+				state: args.state,
+				contextId: args.context_id,
+			});
+			return structuredToolResult({ tasks });
+		},
+	);
+
+	server.registerTool(
+		'task_inspect',
+		{
+			title: 'On-demand inspekce worker běhů, diffů, provenience a review kol',
+			description:
+				'Progressive-disclosure inspekce detailů z Coordinator Contextu (výchozí hodnoty include_* jsou false; během aktivního in_progress blind review kola chrání anonymitu autorů).',
+			inputSchema: {
+				task_id: z.string().optional(),
+				run_id: z.string().optional(),
+				dag_run_id: z.string().optional(),
+				include_runs: z.boolean().optional(),
+				include_transcript: z.boolean().optional(),
+				transcript_offset: z.number().int().min(0).optional(),
+				transcript_limit: z.number().int().min(256).max(65536).optional(),
+				include_diff: z.boolean().optional(),
+				file_path: z.string().optional(),
+				include_provenance: z.boolean().optional(),
+				include_reviews: z.boolean().optional(),
+			},
+			outputSchema: TaskInspectResultSchema,
+		},
+		async (args) => {
+			if (!args.task_id && !args.run_id && !args.dag_run_id) {
+				return {
+					isError: true,
+					content: [
+						{
+							type: 'text',
+							text: 'Je nutné zadat alespoň jeden identifikátor (task_id, run_id nebo dag_run_id).',
+						},
+					],
+				};
+			}
+			const inspected = store.inspectTask({
+				taskId: args.task_id,
+				runId: args.run_id,
+				dagRunId: args.dag_run_id,
+				includeRuns: args.include_runs,
+				includeTranscript: args.include_transcript,
+				transcriptOffset: args.transcript_offset,
+				transcriptLimit: args.transcript_limit,
+				includeDiff: args.include_diff,
+				filePath: args.file_path,
+				includeProvenance: args.include_provenance,
+				includeReviews: args.include_reviews,
+				enforceBlindLock: true,
+			});
+			if (!inspected) {
+				return {
+					isError: true,
+					content: [{ type: 'text', text: 'Požadovaný úkol, běh nebo DAG run nenalezen.' }],
+				};
+			}
+			return structuredToolResult(inspected as unknown as Record<string, unknown>);
 		},
 	);
 
@@ -1034,13 +1174,14 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		{
 			title: 'Spustit hierarchický DAG orchestrátor (IDEA-17)',
 			description:
-				'Rozloží složitý cíl do paralelních vln DAG (Plánovač -> Paralelní sub-úkoly -> Integrátor) s topologickou validací a rollbackem při selhání.',
+				'Rozloží složitý cíl do paralelních vln DAG (Plánovač -> Paralelní sub-úkoly -> Integrátor) a vrátí strukturovaný CompactResultEnvelope.',
 			inputSchema: {
 				objective: z.string().trim().min(3).max(2000),
 				context_id: z.string().trim().min(1).max(120).optional(),
 				abort_on_failure: z.boolean().optional(),
 				nodes: z.array(DagNodeSpecSchema).min(1).max(16).optional(),
 			},
+			outputSchema: RootTaskEnvelopeMcpOutputSchema,
 		},
 		async ({ objective, context_id, abort_on_failure, nodes }) => {
 			const cfgDoc = loadConfig();
@@ -1055,24 +1196,11 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				},
 				(nodeReq) => runTaskWithIsolation(cfgDoc, nodeReq),
 			);
-			return {
-				content: [
-					{
-						type: 'text',
-						text: JSON.stringify(
-							{
-								id: run.id,
-								status: run.status,
-								waves: run.waves,
-								totalDurationMs: run.totalDurationMs,
-								synthesizedOutput: run.synthesizedOutput,
-							},
-							null,
-							2,
-						),
-					},
-				],
-			};
+			const envelope = buildDagRootEnvelope(run);
+			return structuredToolResult(
+				envelope as unknown as Record<string, unknown>,
+				run.status !== 'completed',
+			);
 		},
 	);
 

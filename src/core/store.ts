@@ -19,6 +19,7 @@ import {
 	DEFAULT_ROUTING_POLICIES,
 	type TelemetrySample,
 } from './policies';
+import { parseUnifiedDiffHunks } from './patchReview';
 import { computeNextCronRun } from './scheduler';
 import {
 	computeEventHash,
@@ -35,8 +36,11 @@ import type {
 	ChatTurn,
 	CheckpointRecord,
 	CheckpointReplayResult,
+	ContextMode,
+	CreateReviewRoundInput,
 	DagRunRecord,
 	EventSeverity,
+	ExecutionRoute,
 	FederationPeerHealth,
 	FederationPeerRecord,
 	HandoffCapsule,
@@ -46,8 +50,16 @@ import type {
 	MemoryEntry,
 	MemoryKind,
 	MemoryScope,
+	ModelTier,
+	ProvenanceLedgerRecord,
 	QuotaCheck,
 	QuotaConfig,
+	RecordProvenanceInput,
+	RecordWorkerRunInput,
+	ReviewRoundJurorScore,
+	ReviewRoundPattern,
+	ReviewRoundRecord,
+	ReviewRoundStatus,
 	RoutingPolicyRule,
 	RuntimeCatalogModelEntry,
 	RuntimeCatalogSnapshot,
@@ -56,10 +68,17 @@ import type {
 	ScheduledJobRecord,
 	SessionState,
 	ShadowBenchmarkResult,
+	TaskInspectOptions,
+	TaskInspectResult,
+	TaskListItem,
 	TaskRecord,
+	TaskState,
 	TelemetrySummaryRow,
 	TosCoordinationMode,
+	EffortLevel,
 	UnifiedEvent,
+	UpdateReviewRoundInput,
+	WorkerRunRecord,
 } from './types';
 
 export function getDefaultConfigPath(): string {
@@ -211,7 +230,6 @@ export class HubStore {
 			result = fn();
 			this.#txDepth -= 1;
 			if (isOuter) {
-				db.exec('PRAGMA user_version = 2');
 				db.exec('COMMIT');
 			} else {
 				db.exec(`RELEASE SAVEPOINT ${spName}`);
@@ -580,11 +598,113 @@ export class HubStore {
 		}
 
 		this.#migrateLegacyNames(db);
+		this.#migrateToCoordinatorContextV3(db);
 		this.#db = db;
+		this.pruneWorkerRuns();
 		this.seedDefaultBudgetsIfEmpty();
 		this.seedDefaultPoliciesIfEmpty();
 		this.seedDefaultScheduledJobsIfEmpty();
 		return db;
+	}
+
+	/** Migrates SQLite storage to user_version = 3 with worker_runs, provenance_ledger, and review_rounds. */
+	#migrateToCoordinatorContextV3(db: DatabaseSync): void {
+		const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
+		const currentVersion = Number(row?.user_version ?? 0);
+
+		if (
+			currentVersion > 0
+			&& currentVersion < 3
+			&& !this.#lastMigrationBackupPath
+			&& this.#resolvedDbPath
+			&& this.#resolvedDbPath !== ':memory:'
+		) {
+			const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+			const backupPath = `${this.#resolvedDbPath}.pre-v3-${stamp}-${randomUUID().slice(0, 6)}.bak`;
+			db.prepare('VACUUM INTO ?').run(backupPath);
+			this.#lastMigrationBackupPath = backupPath;
+			debugLog('Created pre-v3 SQLite backup: %s', backupPath);
+		}
+
+		db.exec('BEGIN IMMEDIATE');
+		try {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS worker_runs (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL,
+          dag_run_id TEXT,
+          parent_run_id TEXT,
+          context_id TEXT NOT NULL,
+          role TEXT,
+          agent_id TEXT NOT NULL,
+          route TEXT NOT NULL DEFAULT 'ephemeral',
+          context_mode TEXT NOT NULL DEFAULT 'minimal_handoff',
+          depth INTEGER NOT NULL DEFAULT 0,
+          hop INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          prompt TEXT NOT NULL DEFAULT '',
+          stdout TEXT NOT NULL DEFAULT '',
+          stderr TEXT NOT NULL DEFAULT '',
+          stdout_truncated INTEGER NOT NULL DEFAULT 0,
+          stderr_truncated INTEGER NOT NULL DEFAULT 0,
+          dlp_redactions INTEGER NOT NULL DEFAULT 0,
+          tool_summaries_json TEXT NOT NULL DEFAULT '[]',
+          exit_code INTEGER,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          artifact_paths_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_worker_runs_task ON worker_runs(task_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_worker_runs_dag ON worker_runs(dag_run_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_worker_runs_context ON worker_runs(context_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_worker_runs_parent ON worker_runs(parent_run_id);
+
+        CREATE TABLE IF NOT EXISTS provenance_ledger (
+          id TEXT PRIMARY KEY,
+          worker_run_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          dag_run_id TEXT,
+          artifact_ref TEXT,
+          model TEXT NOT NULL,
+          family TEXT NOT NULL,
+          tier TEXT NOT NULL,
+          effort TEXT NOT NULL,
+          runtime TEXT NOT NULL,
+          harness TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          hop INTEGER NOT NULL DEFAULT 0,
+          fallback_chain_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_provenance_run ON provenance_ledger(worker_run_id);
+        CREATE INDEX IF NOT EXISTS idx_provenance_task ON provenance_ledger(task_id);
+        CREATE INDEX IF NOT EXISTS idx_provenance_dag ON provenance_ledger(dag_run_id);
+
+        CREATE TABLE IF NOT EXISTS review_rounds (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL,
+          dag_run_id TEXT,
+          round_index INTEGER NOT NULL,
+          pattern TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'in_progress',
+          anonymization_map_json TEXT NOT NULL DEFAULT '{}',
+          juror_scores_json TEXT NOT NULL DEFAULT '[]',
+          evidence_json TEXT NOT NULL DEFAULT '[]',
+          unresolved_disagreement INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_review_rounds_task ON review_rounds(task_id, round_index);
+        CREATE INDEX IF NOT EXISTS idx_review_rounds_status ON review_rounds(status);
+      `);
+			if (currentVersion < 3) {
+				db.exec('PRAGMA user_version = 3');
+			}
+			db.exec('COMMIT');
+		} catch (err) {
+			db.exec('ROLLBACK');
+			throw err;
+		}
 	}
 
 	#hasLegacyNames(db: DatabaseSync): boolean {
@@ -3296,6 +3416,677 @@ export class HubStore {
 		};
 	}
 
+	// --- Isolated Coordinator Context (worker_runs, provenance_ledger, review_rounds) ---
+
+	recordWorkerRun(input: RecordWorkerRunInput): WorkerRunRecord {
+		const id = input.id?.trim() || `run-${randomUUID()}`;
+		const now = new Date().toISOString();
+
+		const promptRed = redactSecrets(input.prompt);
+		const stdoutRed = redactSecrets(input.stdout ?? '');
+		const stderrRed = redactSecrets(input.stderr ?? '');
+		const totalRedactions =
+			promptRed.totalRedacted + stdoutRed.totalRedacted + stderrRed.totalRedacted;
+
+		const promptCap = capTranscriptBytes(promptRed.redacted);
+		const stdoutCap = capTranscriptBytes(stdoutRed.redacted);
+		const stderrCap = capTranscriptBytes(stderrRed.redacted);
+		const toolSummaries = (input.toolSummaries ?? []).map((t) => redactSecrets(t).redacted);
+
+		const record: WorkerRunRecord = {
+			id,
+			taskId: input.taskId,
+			dagRunId: input.dagRunId ?? null,
+			parentRunId: input.parentRunId ?? null,
+			contextId: input.contextId,
+			role: input.role ?? null,
+			agentId: input.agentId,
+			route: input.route ?? 'ephemeral',
+			contextMode: input.contextMode ?? 'minimal_handoff',
+			depth: input.depth ?? 0,
+			hop: input.hop ?? 0,
+			status: input.status,
+			prompt: promptCap.text,
+			stdout: stdoutCap.text,
+			stderr: stderrCap.text,
+			stdoutTruncated: stdoutCap.truncated,
+			stderrTruncated: stderrCap.truncated,
+			dlpRedactions: totalRedactions,
+			toolSummaries,
+			exitCode: input.exitCode ?? null,
+			durationMs: Math.max(0, Math.trunc(input.durationMs ?? 0)),
+			artifactPaths: input.artifactPaths ?? [],
+			createdAt: now,
+		};
+
+		this.db
+			.prepare(`
+        INSERT INTO worker_runs (
+          id, task_id, dag_run_id, parent_run_id, context_id, role, agent_id,
+          route, context_mode, depth, hop, status, prompt, stdout, stderr,
+          stdout_truncated, stderr_truncated, dlp_redactions, tool_summaries_json,
+          exit_code, duration_ms, artifact_paths_json, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+			.run(
+				record.id,
+				record.taskId,
+				record.dagRunId,
+				record.parentRunId,
+				record.contextId,
+				record.role,
+				record.agentId,
+				record.route,
+				record.contextMode,
+				record.depth,
+				record.hop,
+				record.status,
+				record.prompt,
+				record.stdout,
+				record.stderr,
+				record.stdoutTruncated ? 1 : 0,
+				record.stderrTruncated ? 1 : 0,
+				record.dlpRedactions,
+				JSON.stringify(record.toolSummaries),
+				record.exitCode,
+				record.durationMs,
+				JSON.stringify(record.artifactPaths),
+				record.createdAt,
+			);
+
+		if (totalRedactions > 0) {
+			this.appendEvent({
+				taskId: record.taskId,
+				contextId: record.contextId,
+				harness: 'mcp',
+				agentId: record.agentId,
+				eventType: 'dlp.worker_run_redacted',
+				severity: 'warn',
+				message: `DLP guard redigoval ${totalRedactions} tajemství v worker_run ${record.id.slice(0, 12)}.`,
+				extraDlpRedactions: totalRedactions,
+			});
+		}
+
+		return record;
+	}
+
+	#hydrateWorkerRun(row: Record<string, unknown>): WorkerRunRecord {
+		return {
+			id: String(row.id),
+			taskId: String(row.task_id),
+			dagRunId: row.dag_run_id ? String(row.dag_run_id) : null,
+			parentRunId: row.parent_run_id ? String(row.parent_run_id) : null,
+			contextId: String(row.context_id),
+			role: row.role ? String(row.role) : null,
+			agentId: String(row.agent_id),
+			route: String(row.route) as ExecutionRoute,
+			contextMode: String(row.context_mode) as ContextMode,
+			depth: Number(row.depth ?? 0),
+			hop: Number(row.hop ?? 0),
+			status: String(row.status) as WorkerRunRecord['status'],
+			prompt: String(row.prompt ?? ''),
+			stdout: String(row.stdout ?? ''),
+			stderr: String(row.stderr ?? ''),
+			stdoutTruncated: Number(row.stdout_truncated ?? 0) === 1,
+			stderrTruncated: Number(row.stderr_truncated ?? 0) === 1,
+			dlpRedactions: Number(row.dlp_redactions ?? 0),
+			toolSummaries: safeJsonParse<string[]>(row.tool_summaries_json, []),
+			exitCode:
+				row.exit_code === null || row.exit_code === undefined ? null : Number(row.exit_code),
+			durationMs: Number(row.duration_ms ?? 0),
+			artifactPaths: safeJsonParse<string[]>(row.artifact_paths_json, []),
+			createdAt: String(row.created_at),
+		};
+	}
+
+	listWorkerRuns(filter: {
+		taskId?: string;
+		runId?: string;
+		dagRunId?: string;
+		contextId?: string;
+		limit?: number;
+	}): WorkerRunRecord[] {
+		const where: string[] = [];
+		const args: Array<string | number> = [];
+		if (filter.runId) {
+			where.push('id = ?');
+			args.push(filter.runId);
+		}
+		if (filter.taskId) {
+			where.push('task_id = ?');
+			args.push(filter.taskId);
+		}
+		if (filter.dagRunId) {
+			where.push('dag_run_id = ?');
+			args.push(filter.dagRunId);
+		}
+		if (filter.contextId) {
+			where.push('context_id = ?');
+			args.push(filter.contextId);
+		}
+		const sql = `SELECT * FROM worker_runs ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at ASC, hop ASC LIMIT ?`;
+		args.push(Math.min(200, Math.max(1, filter.limit ?? 50)));
+		const rows = this.db.prepare(sql).all(...args) as Array<Record<string, unknown>>;
+		return rows.map((r) => this.#hydrateWorkerRun(r));
+	}
+
+	recordProvenance(input: RecordProvenanceInput): ProvenanceLedgerRecord {
+		const id = input.id?.trim() || `prov-${randomUUID()}`;
+		const now = new Date().toISOString();
+		const record: ProvenanceLedgerRecord = {
+			id,
+			workerRunId: input.workerRunId,
+			taskId: input.taskId,
+			dagRunId: input.dagRunId ?? null,
+			artifactRef: input.artifactRef ?? null,
+			model: input.model,
+			family: input.family,
+			tier: input.tier,
+			effort: input.effort,
+			runtime: input.runtime,
+			harness: input.harness,
+			agentId: input.agentId,
+			hop: input.hop ?? 0,
+			fallbackChain: input.fallbackChain ?? [],
+			createdAt: now,
+		};
+
+		this.db
+			.prepare(`
+        INSERT INTO provenance_ledger (
+          id, worker_run_id, task_id, dag_run_id, artifact_ref,
+          model, family, tier, effort, runtime, harness, agent_id, hop,
+          fallback_chain_json, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+			.run(
+				record.id,
+				record.workerRunId,
+				record.taskId,
+				record.dagRunId,
+				record.artifactRef,
+				record.model,
+				record.family,
+				record.tier,
+				record.effort,
+				record.runtime,
+				record.harness,
+				record.agentId,
+				record.hop,
+				JSON.stringify(record.fallbackChain),
+				record.createdAt,
+			);
+
+		return record;
+	}
+
+	listProvenance(filter: {
+		taskId?: string;
+		workerRunId?: string;
+		dagRunId?: string;
+	}): ProvenanceLedgerRecord[] {
+		const where: string[] = [];
+		const args: string[] = [];
+		if (filter.workerRunId) {
+			where.push('worker_run_id = ?');
+			args.push(filter.workerRunId);
+		}
+		if (filter.taskId) {
+			where.push('task_id = ?');
+			args.push(filter.taskId);
+		}
+		if (filter.dagRunId) {
+			where.push('dag_run_id = ?');
+			args.push(filter.dagRunId);
+		}
+		const sql = `SELECT * FROM provenance_ledger ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at ASC, hop ASC`;
+		const rows = this.db.prepare(sql).all(...args) as Array<Record<string, unknown>>;
+		return rows.map((r) => ({
+			id: String(r.id),
+			workerRunId: String(r.worker_run_id),
+			taskId: String(r.task_id),
+			dagRunId: r.dag_run_id ? String(r.dag_run_id) : null,
+			artifactRef: r.artifact_ref ? String(r.artifact_ref) : null,
+			model: String(r.model),
+			family: String(r.family),
+			tier: String(r.tier) as ModelTier,
+			effort: String(r.effort) as EffortLevel,
+			runtime: String(r.runtime) as RuntimeId,
+			harness: String(r.harness) as HarnessId,
+			agentId: String(r.agent_id),
+			hop: Number(r.hop ?? 0),
+			fallbackChain: safeJsonParse<string[]>(r.fallback_chain_json, []),
+			createdAt: String(r.created_at),
+		}));
+	}
+
+	createReviewRound(input: CreateReviewRoundInput): ReviewRoundRecord {
+		const id = input.id?.trim() || `rev-${randomUUID()}`;
+		const now = new Date().toISOString();
+		const record: ReviewRoundRecord = {
+			id,
+			taskId: input.taskId,
+			dagRunId: input.dagRunId ?? null,
+			roundIndex: input.roundIndex,
+			pattern: input.pattern,
+			status: input.status ?? 'in_progress',
+			anonymizationMap: input.anonymizationMap ?? {},
+			jurorScores: input.jurorScores ?? [],
+			evidence: input.evidence ?? [],
+			unresolvedDisagreement: Boolean(input.unresolvedDisagreement),
+			createdAt: now,
+			updatedAt: now,
+		};
+
+		this.db
+			.prepare(`
+        INSERT INTO review_rounds (
+          id, task_id, dag_run_id, round_index, pattern, status,
+          anonymization_map_json, juror_scores_json, evidence_json,
+          unresolved_disagreement, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+			.run(
+				record.id,
+				record.taskId,
+				record.dagRunId,
+				record.roundIndex,
+				record.pattern,
+				record.status,
+				JSON.stringify(record.anonymizationMap ?? {}),
+				JSON.stringify(record.jurorScores),
+				JSON.stringify(record.evidence),
+				record.unresolvedDisagreement ? 1 : 0,
+				record.createdAt,
+				record.updatedAt,
+			);
+
+		return record;
+	}
+
+	updateReviewRound(id: string, patch: UpdateReviewRoundInput): ReviewRoundRecord | null {
+		const existing = this.db.prepare('SELECT * FROM review_rounds WHERE id = ?').get(id) as
+			| Record<string, unknown>
+			| undefined;
+		if (!existing) return null;
+
+		const updatedAt = new Date().toISOString();
+		const status = patch.status ?? (String(existing.status) as ReviewRoundStatus);
+		const jurorScores =
+			patch.jurorScores ?? safeJsonParse<ReviewRoundJurorScore[]>(existing.juror_scores_json, []);
+		const evidence =
+			patch.evidence ?? safeJsonParse<ReviewRoundRecord['evidence']>(existing.evidence_json, []);
+		const unresolvedDisagreement =
+			patch.unresolvedDisagreement !== undefined
+				? patch.unresolvedDisagreement
+				: Number(existing.unresolved_disagreement ?? 0) === 1;
+
+		this.db
+			.prepare(`
+        UPDATE review_rounds
+        SET status = ?,
+            juror_scores_json = ?,
+            evidence_json = ?,
+            unresolved_disagreement = ?,
+            updated_at = ?
+        WHERE id = ?
+      `)
+			.run(
+				status,
+				JSON.stringify(jurorScores),
+				JSON.stringify(evidence),
+				unresolvedDisagreement ? 1 : 0,
+				updatedAt,
+				id,
+			);
+
+		const row = this.db.prepare('SELECT * FROM review_rounds WHERE id = ?').get(id) as Record<
+			string,
+			unknown
+		>;
+		return this.#hydrateReviewRound(row);
+	}
+
+	#hydrateReviewRound(row: Record<string, unknown>): ReviewRoundRecord {
+		return {
+			id: String(row.id),
+			taskId: String(row.task_id),
+			dagRunId: row.dag_run_id ? String(row.dag_run_id) : null,
+			roundIndex: Number(row.round_index) === 2 ? 2 : 1,
+			pattern: String(row.pattern) as ReviewRoundPattern,
+			status: String(row.status) as ReviewRoundStatus,
+			anonymizationMap: safeJsonParse<Record<string, string>>(row.anonymization_map_json, {}),
+			jurorScores: safeJsonParse<ReviewRoundJurorScore[]>(row.juror_scores_json, []),
+			evidence: safeJsonParse<ReviewRoundRecord['evidence']>(row.evidence_json, []),
+			unresolvedDisagreement: Number(row.unresolved_disagreement ?? 0) === 1,
+			createdAt: String(row.created_at),
+			updatedAt: String(row.updated_at),
+		};
+	}
+
+	listReviewRounds(filter: {
+		taskId?: string;
+		dagRunId?: string;
+		status?: ReviewRoundStatus;
+	}): ReviewRoundRecord[] {
+		const where: string[] = [];
+		const args: string[] = [];
+		if (filter.taskId) {
+			where.push('task_id = ?');
+			args.push(filter.taskId);
+		}
+		if (filter.dagRunId) {
+			where.push('dag_run_id = ?');
+			args.push(filter.dagRunId);
+		}
+		if (filter.status) {
+			where.push('status = ?');
+			args.push(filter.status);
+		}
+		const sql = `SELECT * FROM review_rounds ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY round_index ASC, created_at ASC`;
+		const rows = this.db.prepare(sql).all(...args) as Array<Record<string, unknown>>;
+		return rows.map((r) => this.#hydrateReviewRound(r));
+	}
+
+	hasActiveBlindReviewRound(taskId: string): boolean {
+		const row = this.db
+			.prepare("SELECT 1 FROM review_rounds WHERE task_id = ? AND status = 'in_progress' LIMIT 1")
+			.get(taskId);
+		return Boolean(row);
+	}
+
+	listActiveBlindReviewTaskIds(): string[] {
+		const rows = this.db
+			.prepare("SELECT DISTINCT task_id FROM review_rounds WHERE status = 'in_progress'")
+			.all() as Array<{ task_id: string }>;
+		return rows.map((r) => r.task_id);
+	}
+
+	pruneWorkerRuns(opts?: { maxRuns?: number; maxAgeDays?: number }): {
+		deletedRuns: number;
+		deletedProvenance: number;
+	} {
+		const maxRuns = Math.max(1, opts?.maxRuns ?? 500);
+		const maxAgeDays = Math.max(1, opts?.maxAgeDays ?? 30);
+		const cutoffIso = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
+
+		const delByAge = this.db.prepare('DELETE FROM worker_runs WHERE created_at < ?').run(cutoffIso);
+		const delByCount = this.db
+			.prepare(`
+        DELETE FROM worker_runs
+        WHERE id NOT IN (
+          SELECT id FROM worker_runs ORDER BY created_at DESC LIMIT ?
+        )
+      `)
+			.run(maxRuns);
+		const delProv = this.db
+			.prepare(
+				'DELETE FROM provenance_ledger WHERE worker_run_id NOT IN (SELECT id FROM worker_runs)',
+			)
+			.run();
+
+		return {
+			deletedRuns: Number(delByAge.changes ?? 0) + Number(delByCount.changes ?? 0),
+			deletedProvenance: Number(delProv.changes ?? 0),
+		};
+	}
+
+	listTaskSummaries(opts?: {
+		limit?: number;
+		state?: TaskState;
+		contextId?: string;
+	}): TaskListItem[] {
+		const limit = Math.min(100, Math.max(1, opts?.limit ?? 20));
+		const where: string[] = [];
+		const args: Array<string | number> = [];
+		if (opts?.state) {
+			where.push('state = ?');
+			args.push(opts.state);
+		}
+		if (opts?.contextId) {
+			where.push('context_id = ?');
+			args.push(opts.contextId);
+		}
+		args.push(limit);
+
+		const rows = this.db
+			.prepare(
+				`SELECT * FROM tasks ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT ?`,
+			)
+			.all(...args) as Array<Record<string, unknown>>;
+
+		const activeBlindSet = new Set(this.listActiveBlindReviewTaskIds());
+		const countRunsStmt = this.db.prepare(
+			'SELECT COUNT(*) AS cnt FROM worker_runs WHERE task_id = ?',
+		);
+
+		return rows.map((row) => {
+			const t = this.#hydrateTask(row);
+			const runsCount = Number((countRunsStmt.get(t.id) as { cnt?: number })?.cnt ?? 0);
+			const changedFilesCount =
+				t.pending?.changedFiles.length
+				?? (t.diffText ? parseUnifiedDiffHunks(t.diffText).length : 0);
+			const escalationReason =
+				t.state === 'input-required'
+					? t.pending?.gateReport && !t.pending.gateReport.passed
+						? 'high_risk_gate'
+						: 'patch_approval'
+					: null;
+			return {
+				taskId: t.id,
+				contextId: t.contextId,
+				state: t.state,
+				role: t.role,
+				escalationReason,
+				changedFilesCount,
+				runsCount,
+				blindReviewActive: activeBlindSet.has(t.id),
+				updatedAt: t.updatedAt,
+			};
+		});
+	}
+
+	inspectTask(options: TaskInspectOptions): TaskInspectResult | null {
+		let resolvedTaskId = options.taskId?.trim() || undefined;
+		let resolvedDagRunId = options.dagRunId?.trim() || undefined;
+		const runIdFilter = options.runId?.trim() || undefined;
+
+		if (runIdFilter && !resolvedTaskId) {
+			const runRow = this.db
+				.prepare('SELECT task_id, dag_run_id FROM worker_runs WHERE id = ?')
+				.get(runIdFilter) as { task_id?: string; dag_run_id?: string | null } | undefined;
+			if (!runRow?.task_id) return null;
+			resolvedTaskId = runRow.task_id;
+			if (!resolvedDagRunId && runRow.dag_run_id) {
+				resolvedDagRunId = runRow.dag_run_id;
+			}
+		}
+
+		const task = resolvedTaskId ? this.getTask(resolvedTaskId) : null;
+		const dagRun = resolvedDagRunId ? this.getDagRun(resolvedDagRunId) : null;
+		if (!task && !dagRun && !resolvedTaskId && !resolvedDagRunId) return null;
+
+		const targetTaskId = task?.id ?? resolvedTaskId ?? dagRun?.id ?? '';
+		const runs = this.listWorkerRuns({
+			taskId: task?.id ?? resolvedTaskId,
+			runId: runIdFilter,
+			dagRunId: resolvedDagRunId,
+		});
+		if (!task && !dagRun && runs.length === 0) return null;
+
+		const rounds = this.listReviewRounds({
+			taskId: task?.id ?? resolvedTaskId,
+			dagRunId: resolvedDagRunId,
+		});
+		const blindReviewActive = rounds.some((r) => r.status === 'in_progress');
+		const provenanceRedacted = Boolean(options.enforceBlindLock && blindReviewActive);
+
+		const rawDiffFull = task?.pending?.diff || task?.diffText || '';
+		const allFiles = rawDiffFull ? parseUnifiedDiffHunks(rawDiffFull) : [];
+		const changedFiles =
+			task?.pending?.changedFiles
+			?? (dagRun
+				? [...new Set(dagRun.nodeResults.flatMap((n) => n.changedFiles))]
+				: allFiles.map((f) => f.filePath));
+
+		const out: TaskInspectResult = {
+			taskId: targetTaskId,
+			contextId: task?.contextId ?? dagRun?.contextId ?? runs[0]?.contextId ?? '',
+			dagRunId: resolvedDagRunId ?? runs[0]?.dagRunId ?? null,
+			state: task?.state ?? (dagRun?.status === 'completed' ? 'completed' : 'failed'),
+			role: task?.role ?? (dagRun ? 'orchestrator' : (runs[0]?.role ?? null)),
+			statusText: task?.statusText ?? (dagRun ? dagRun.status : ''),
+			changedFiles,
+			updatedAt:
+				task?.updatedAt ?? dagRun?.createdAt ?? runs[0]?.createdAt ?? new Date().toISOString(),
+			blindReviewActive,
+			provenanceRedacted,
+		};
+
+		if (options.includeRuns || options.includeTranscript) {
+			const offset = Math.max(0, Math.trunc(options.transcriptOffset ?? 0));
+			const limit = Math.min(65_536, Math.max(256, Math.trunc(options.transcriptLimit ?? 8192)));
+			out.runs = runs.map((run) => {
+				const { stdout, stderr, toolSummaries, ...meta } = run;
+				const safeMeta = provenanceRedacted ? { ...meta, agentId: '[redacted]' } : meta;
+				if (!options.includeTranscript) {
+					return safeMeta;
+				}
+				const stdoutBuf = Buffer.from(stdout, 'utf8');
+				const stderrBuf = Buffer.from(stderr, 'utf8');
+				const stdoutSlice = stdoutBuf.subarray(offset, offset + limit).toString('utf8');
+				const stderrSlice = stderrBuf.subarray(offset, offset + limit).toString('utf8');
+				const hasMore =
+					offset + limit < stdoutBuf.byteLength || offset + limit < stderrBuf.byteLength;
+				return {
+					...safeMeta,
+					transcript: {
+						stdoutSlice,
+						stderrSlice,
+						totalStdoutBytes: stdoutBuf.byteLength,
+						totalStderrBytes: stderrBuf.byteLength,
+						offset,
+						limit,
+						hasMore,
+						toolSummaries,
+					},
+				};
+			});
+		}
+
+		if (options.includeDiff) {
+			const filterPath = options.filePath?.trim() || null;
+			const filteredFiles = filterPath
+				? allFiles.filter((f) => f.filePath === filterPath || f.filePath.endsWith(filterPath))
+				: allFiles;
+			out.diff = {
+				filePathFilter: filterPath,
+				rawDiff: rawDiffFull,
+				files: filteredFiles,
+			};
+		}
+
+		if (options.includeProvenance) {
+			out.provenance = provenanceRedacted
+				? []
+				: this.listProvenance({
+						taskId: task?.id ?? resolvedTaskId,
+						workerRunId: runIdFilter,
+						dagRunId: resolvedDagRunId,
+					});
+		}
+
+		if (options.includeReviews) {
+			out.reviews = provenanceRedacted
+				? rounds.map((r) => ({ ...r, anonymizationMap: null }))
+				: rounds;
+		}
+
+		return out;
+	}
+
+	buildStructuredStatus(cfgDoc: HubConfig, resetMessage: string | null = null) {
+		const now = Date.now();
+		const runtime = getRuntimeContext();
+		const roleProfiles = Object.entries(cfgDoc.roleProfiles).map(([name, c]) => {
+			const strategy = c.strategy ?? 'fallback';
+			const targets = strategy === 'council' ? (c.members ?? []) : (c.backends ?? []);
+			return {
+				name,
+				strategy,
+				targets,
+				isolate: Boolean(c.isolate),
+				requireApproval: Boolean(c.requireApproval),
+			};
+		});
+
+		const quotas = Object.entries(cfgDoc.backends)
+			.filter(([, cfg]) => Boolean(cfg.quota))
+			.map(([agentId, cfg]) => {
+				const q = this.checkQuota(agentId, cfg.quota);
+				return {
+					agentId,
+					harness: cfg.harness,
+					used: q.used,
+					max: q.max,
+					windowMinutes: q.windowMinutes,
+					allowed: q.allowed,
+				};
+			});
+
+		const breakers = this.listBreakers().map((b) => ({
+			key: b.key,
+			status:
+				b.open_until > now
+					? `OPEN (${Math.ceil((b.open_until - now) / 1000)}s)`
+					: b.open_until > 0
+						? 'HALF-OPEN'
+						: 'CLOSED (s chybou)',
+			trips: b.trips,
+			lastError: b.last_error,
+		}));
+
+		const telemetry24h = this.getTelemetrySummary(24).map((s) => ({
+			agentId: s.agent_id,
+			model: s.model ?? null,
+			okCount: s.ok_count,
+			total: s.total,
+			avgDurationMs: s.avg_dur_ms,
+		}));
+
+		const countTable = (table: string, whereClause = ''): number =>
+			Number(
+				(
+					this.db.prepare(`SELECT COUNT(*) AS cnt FROM ${table} ${whereClause}`).get() as
+						| { cnt?: number }
+						| undefined
+				)?.cnt ?? 0,
+			);
+
+		return {
+			resetMessage,
+			dbPath: this.dbPath,
+			nodeVersion: process.version,
+			selfAgent: runtime.selfAgent || null,
+			depth: runtime.depth,
+			maxDepth: cfgDoc.defaults.maxDepth,
+			roleProfiles,
+			quotas,
+			breakers,
+			telemetry24h,
+			counts: {
+				memories: countTable('memories'),
+				events: countTable('events'),
+				tasks: countTable('tasks'),
+				workerRuns: countTable('worker_runs'),
+				pendingApprovals: countTable('tasks', "WHERE state = 'input-required'"),
+			},
+		};
+	}
+
 	setRuntimeCatalogCache(snapshot: RuntimeCatalogSnapshot): RuntimeCatalogSnapshot {
 		const models = [...new Set(snapshot.models)];
 		const entries = snapshot.entries ?? models.map((id) => ({ id }));
@@ -3368,6 +4159,34 @@ function getChangedFilesSinceCommit(repoDir: string, commitSha: string): Set<str
 	} catch {
 		return new Set();
 	}
+}
+
+const MAX_TRANSCRIPT_BYTES = 256 * 1024;
+
+function capTranscriptBytes(
+	text: string,
+	maxBytes = MAX_TRANSCRIPT_BYTES,
+): { text: string; truncated: boolean } {
+	const buf = Buffer.from(text, 'utf8');
+	if (buf.byteLength <= maxBytes) {
+		return { text, truncated: false };
+	}
+	const markerReserve = 96;
+	const half = Math.max(64, Math.floor((maxBytes - markerReserve) / 2));
+	const head = buf
+		.subarray(0, half)
+		.toString('utf8')
+		.replace(/\uFFFD+$/, '');
+	const tail = buf
+		.subarray(buf.byteLength - half)
+		.toString('utf8')
+		.replace(/^\uFFFD+/, '');
+	const omitted =
+		buf.byteLength - Buffer.byteLength(head, 'utf8') - Buffer.byteLength(tail, 'utf8');
+	return {
+		text: `${head}\n\n...[truncated ${Math.max(0, omitted)} bytes]...\n\n${tail}`,
+		truncated: true,
+	};
 }
 
 function safeJsonParse<T>(raw: unknown, fallback: T): T {
