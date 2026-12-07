@@ -185,6 +185,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap socat ripgrep
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          shopt -s nullglob
+          for profile in /etc/apparmor.d/*bwrap*; do
+            if [[ -f "$profile" ]]; then
+              sudo apparmor_parser -R "$profile" || true
+            fi
+          done
           if [[ -e /dev/kvm ]]; then
             sudo chmod a+rw /dev/kvm
           fi
