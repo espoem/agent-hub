@@ -6,9 +6,11 @@ import {
 } from './contextFirewall';
 import { DispatchInvariantError, validateDispatchInvariants } from './dispatchPlanner';
 import { HttpError, toErrorMessage } from './errors';
+import { auditLaneWorktree, evaluateStopCheck } from './laneCheck';
 import { assertCanNest, type VerifiedLease } from './nestingLease';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
-import { runTaskWithIsolation } from './runner';
+import { evaluateHighRiskTriggers } from './policies';
+import { runRole, runTaskWithIsolation } from './runner';
 import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
 import type { HubStore } from './store';
 import type {
@@ -20,6 +22,7 @@ import type {
 	ExecutionResult,
 	ExecutionRoute,
 	HarnessId,
+	HighRiskEvaluation,
 	HubConfig,
 	PendingPatch,
 	RootTaskEnvelope,
@@ -42,6 +45,8 @@ export interface DispatchTaskInput {
 	effort?: EffortLevel;
 	reviewTargetTaskId?: string;
 	allowSimulator?: boolean;
+	highRiskTriggers?: string[];
+	allowedOwns?: string[];
 	depth?: number;
 	activeLease?: VerifiedLease | null;
 	constraints?: string[];
@@ -238,6 +243,8 @@ export async function dispatchAndPersistTask(
 		effort: input.effort,
 		reviewTargetTaskId: input.reviewTargetTaskId,
 		allowSimulator: input.allowSimulator,
+		highRiskTriggers: input.highRiskTriggers,
+		allowedOwns: input.allowedOwns,
 		depth: authoritativeDepth,
 		prompt: effectivePrompt,
 		cwd: input.cwd,
@@ -253,8 +260,8 @@ export async function dispatchAndPersistTask(
 		simulateLimitAgents,
 	};
 
-	const result = await runTaskWithIsolation(cfg, reqObj, hooks, hubStore);
-	const cleanOutputText = stripProvenanceBanners(result.text);
+	let result = await runTaskWithIsolation(cfg, reqObj, hooks, hubStore);
+	let cleanOutputText = stripProvenanceBanners(result.text);
 	const nowIso = new Date().toISOString();
 	const effectiveRequireApproval = roleCfg?.readOnly
 		? false
@@ -266,6 +273,181 @@ export async function dispatchAndPersistTask(
 			);
 	const effectiveRole = result.policyDecision?.effectiveRole ?? roleName ?? input.agent ?? null;
 	const roleType = roleCfg?.roleType ?? effectiveRole;
+	const isReviewOnlyRole =
+		Boolean(roleCfg?.readOnly)
+		|| effectiveRole === 'reviewer'
+		|| effectiveRole === 'challenger'
+		|| effectiveRole === 'juror'
+		|| effectiveRole === 'verifier';
+
+	if (result.ok && result.diff && !isReviewOnlyRole) {
+		if (input.allowedOwns?.length) {
+			const audit = auditLaneWorktree({
+				laneId: taskId,
+				owns: input.allowedOwns,
+				workDir: result.workspace?.workDir,
+				baseCommit: result.workspace?.baseCommit,
+				virtualChangedFiles:
+					!result.workspace || result.workspace.mode === 'virtual'
+						? (result.changedFiles ?? [])
+						: undefined,
+			});
+			if (!audit.ok) {
+				const violationMsg = `lane_ownership_violation: changes outside allowed owns (${audit.violations.join(', ')})`;
+				hubStore.appendEvent({
+					taskId,
+					contextId,
+					harness: input.sourceHarness,
+					agentId: result.handledBy ?? null,
+					eventType: 'lane.audit_violation',
+					severity: 'error',
+					message: violationMsg,
+					metadata: { owns: input.allowedOwns, violations: audit.violations },
+				});
+				if (result.workspace) cleanupWorkspace(result.workspace);
+				return buildRejectedDispatch(violationMsg, 'lane_ownership_violation');
+			}
+		}
+
+		const highRiskEval: HighRiskEvaluation = evaluateHighRiskTriggers({
+			phase: 'post_diff',
+			explicitTriggers: input.highRiskTriggers,
+			changedFiles: result.changedFiles ?? [],
+			diffText: result.diff,
+		});
+		const stopCheck = evaluateStopCheck({
+			store: hubStore,
+			taskId,
+			contextId,
+			diffText: result.diff,
+			changedFiles: result.changedFiles ?? [],
+			roleReadOnly: roleCfg?.readOnly,
+			gatePassed: result.gateReport?.passed,
+		});
+		if (!stopCheck.ok) {
+			hubStore.appendEvent({
+				taskId,
+				contextId,
+				harness: input.sourceHarness,
+				agentId: result.handledBy ?? null,
+				eventType: 'policy.verifier_required',
+				severity: 'warn',
+				message: stopCheck.reason ?? 'verifier_required',
+				metadata: { fileCount: stopCheck.fileCount, lineCount: stopCheck.lineCount },
+			});
+		}
+		result = {
+			...result,
+			highRiskEvaluation: highRiskEval,
+			stopCheck,
+		};
+
+		if (highRiskEval.triggered && !input.reviewTargetTaskId) {
+			const triggerList = highRiskEval.triggers.map((t) => t.id).join(', ');
+			let pattern5Verdict = '';
+			let pattern5Blocked = false;
+
+			if (cfg.roleProfiles.reviewer) {
+				const reviewRes = await runRole(
+					cfg,
+					{
+						role: 'reviewer',
+						taskId: `${taskId}-p5`,
+						reviewTargetTaskId: taskId,
+						contextMode: 'independent_review',
+						prompt: `Pattern 5 High-Risk Review (triggers: ${triggerList}). Check security, contracts, migrations, and invariants for task "${taskId}".\n\nTarget files: ${(result.changedFiles ?? []).join(', ')}`,
+						contextId,
+						sourceHarness: input.sourceHarness,
+						readOnly: true,
+						targetFiles: result.changedFiles,
+						allowSimulator: input.allowSimulator,
+					},
+					{ signal: hooks.signal },
+					hubStore,
+				);
+				pattern5Verdict = stripProvenanceBanners(reviewRes.text).slice(0, 500);
+				pattern5Blocked =
+					!reviewRes.ok || /\b(blocker|critical|reject|unsafe)\b/i.test(reviewRes.text);
+				hubStore.appendEvent({
+					taskId,
+					contextId,
+					harness: input.sourceHarness,
+					agentId: reviewRes.handledBy ?? 'reviewer',
+					eventType: 'policy.high_risk_review',
+					severity: pattern5Blocked ? 'warn' : 'info',
+					message: `Pattern 5 review (${triggerList}): ${pattern5Blocked ? 'BLOCKED/ESCALATED' : 'COMPLETED'}`,
+					metadata: { triggers: highRiskEval.triggers, blocked: pattern5Blocked },
+				});
+			} else {
+				pattern5Blocked = true;
+				pattern5Verdict = 'reviewer role profile missing for Pattern 5 escalation';
+			}
+
+			if (pattern5Blocked || effectiveRequireApproval) {
+				cleanOutputText =
+					`${cleanOutputText}\n\n### Pattern 5 High-Risk Gate (${triggerList})\n${pattern5Verdict}`.trim();
+				const conflicts = detectWorktreeConflicts(
+					hubStore.listTasks(40),
+					result.changedFiles ?? [],
+					taskId,
+				);
+				const pending: PendingPatch = {
+					...(result.workspace ?? {
+						workDir: input.cwd ?? process.cwd(),
+						repoDir: input.cwd ?? process.cwd(),
+						mode: 'virtual' as const,
+						isGit: false,
+					}),
+					allowedOwns: input.allowedOwns,
+					diff: result.diff ?? '',
+					changedFiles: result.changedFiles ?? [],
+					req: reqObj,
+					gateReport: result.gateReport,
+					highRiskEvaluation: highRiskEval,
+					conflicts,
+					networkPolicy: result.policyDecision?.networkPolicy,
+				};
+				const gatedResult: ExecutionResult = {
+					...result,
+					text: cleanOutputText,
+					escalationReason: 'high_risk_gate',
+				};
+				const task: TaskRecord = {
+					id: taskId,
+					contextId,
+					state: 'input-required',
+					role: effectiveRole,
+					sourceHarness: input.sourceHarness,
+					handledBy: result.handledBy ?? null,
+					outputText: cleanOutputText,
+					diffText: result.diff ?? '',
+					statusText: `High-risk gate (${triggerList}) — requires manual confirmation after independent review.`,
+					pending,
+					history: [
+						{ messageId: randomUUID(), role: 'user', text: input.prompt },
+						{ messageId: randomUUID(), role: 'agent', text: cleanOutputText },
+					],
+					updatedAt: nowIso,
+				};
+				hubStore.saveTask(task);
+				const envelope = buildRootTaskEnvelope({
+					task,
+					result: gatedResult,
+					route,
+					roleType,
+					dagRunId: input.dagRunId ?? null,
+					conflictsCount: conflicts.length,
+				});
+				return {
+					ok: !pattern5Blocked,
+					task,
+					result: gatedResult,
+					conflicts,
+					envelope,
+				};
+			}
+		}
+	}
 
 	if (result.ok && result.workspace && result.diff && effectiveRequireApproval) {
 		const conflicts = detectWorktreeConflicts(
@@ -275,10 +457,12 @@ export async function dispatchAndPersistTask(
 		);
 		const pending: PendingPatch = {
 			...result.workspace,
+			allowedOwns: input.allowedOwns,
 			diff: result.diff,
 			changedFiles: result.changedFiles ?? [],
 			req: reqObj,
 			gateReport: result.gateReport,
+			highRiskEvaluation: result.highRiskEvaluation,
 			conflicts,
 			networkPolicy: result.policyDecision?.networkPolicy,
 		};
@@ -392,7 +576,9 @@ export async function reviewPendingTaskPatch(
 			}
 		}
 
-		const applied = applyWorkspacePatch(task.pending.repoDir, patchToApply, task.pending.mode);
+		const applied = applyWorkspacePatch(task.pending.repoDir, patchToApply, task.pending.mode, {
+			allowedOwns: task.pending.allowedOwns,
+		});
 		cleanupWorkspace(task.pending);
 		const finalMsg = `${applied.message}${selectiveNote}`;
 		const updated: TaskRecord = {

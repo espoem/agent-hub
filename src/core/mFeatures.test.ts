@@ -208,7 +208,8 @@ test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutati
 		targetFiles: ['src/core/auth/verifier.ts'],
 	});
 	assert.equal(secDecision.matchedRuleId, 'policy-auth-security');
-	assert.equal(secDecision.effectiveRole, 'reviewer');
+	assert.equal(secDecision.effectiveRole, 'implementer');
+	assert.ok(secDecision.highRiskTriggers?.includes('security_sensitive'));
 	assert.equal(secDecision.isolate, true);
 	assert.equal(secDecision.runGate, true);
 	assert.equal(secDecision.networkPolicy.mode, 'localhost-only');

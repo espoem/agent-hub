@@ -20,6 +20,7 @@ import {
 	TaskInspectResultSchema,
 	TaskListResultSchema,
 } from '../core/contextFirewall';
+import { runBestOfN } from '../core/bestOfN';
 import { DagNodeSpecSchema, executeDagPlan } from '../core/dag';
 import { HarnessIdSchema, toErrorMessage } from '../core/errors';
 import { assertCanNest, defaultLeaseRegistry, type VerifiedLease } from '../core/nestingLease';
@@ -1195,18 +1196,19 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'dag_execute',
 		{
-			title: 'Spustit hierarchický DAG orchestrátor (IDEA-17)',
+			title: 'Run hierarchical DAG orchestrator',
 			description:
-				'Rozloží složitý cíl do paralelních vln DAG (Plánovač -> Paralelní sub-úkoly -> Integrátor) a vrátí strukturovaný CompactResultEnvelope.',
+				'Decomposes a complex goal into parallel DAG waves with deterministic lane ownership checks and returns a structured CompactResultEnvelope or EscalationPayload.',
 			inputSchema: {
 				objective: z.string().trim().min(3).max(2000),
 				context_id: z.string().trim().min(1).max(120).optional(),
+				task_type: z.enum(['feature', 'refactor', 'bugfix', 'sequential_plan']).optional(),
 				abort_on_failure: z.boolean().optional(),
 				nodes: z.array(DagNodeSpecSchema).min(1).max(16).optional(),
 			},
 			outputSchema: RootTaskEnvelopeMcpOutputSchema,
 		},
-		async ({ objective, context_id, abort_on_failure, nodes }) => {
+		async ({ objective, context_id, task_type, abort_on_failure, nodes }) => {
 			const cfgDoc = loadConfig();
 			const activeLease = options.activeLease ?? null;
 			const currentDepth = activeLease ? activeLease.depth : getRuntimeContext().depth;
@@ -1229,26 +1231,86 @@ export function createAgentHubMcpServer(
 					};
 				}
 			}
-			const run = await executeDagPlan(
-				store,
-				cfgDoc,
-				{
-					objective,
-					contextId: context_id,
-					abortOnFailure: abort_on_failure ?? true,
-					nodes,
-				},
-				(nodeReq) =>
-					runTaskWithIsolation(cfgDoc, {
-						...nodeReq,
-						depth: activeLease ? activeLease.depth : currentDepth,
-						parentRunId: activeLease ? activeLease.workerRunId : nodeReq.parentRunId,
-					}),
-			);
-			const envelope = buildDagRootEnvelope(run);
+			try {
+				const run = await executeDagPlan(
+					store,
+					cfgDoc,
+					{
+						objective,
+						contextId: context_id,
+						taskType: task_type,
+						abortOnFailure: abort_on_failure ?? true,
+						nodes,
+					},
+					(nodeReq) =>
+						runTaskWithIsolation(cfgDoc, {
+							...nodeReq,
+							depth: activeLease ? activeLease.depth : currentDepth,
+							parentRunId: activeLease ? activeLease.workerRunId : nodeReq.parentRunId,
+						}),
+				);
+				const envelope = buildDagRootEnvelope(run);
+				return structuredToolResult(
+					envelope as unknown as Record<string, unknown>,
+					run.status !== 'completed' || Boolean(run.escalationReason),
+				);
+			} catch (err) {
+				return {
+					isError: true,
+					content: [{ type: 'text', text: toErrorMessage(err) }],
+				};
+			}
+		},
+	);
+
+	server.registerTool(
+		'best_of_n',
+		{
+			title: 'Run Best-of-N in isolated worktrees',
+			description:
+				'Runs N isolated attempts (default 3, max 5 without allow_large) against a deterministic sandboxed --eval command, cleans up losing worktrees, and stages the winner for review_patch approval.',
+			inputSchema: {
+				prompt: z.string().trim().min(3).max(4000),
+				eval_cmd: z.string().trim().min(1).max(1000),
+				n: z.number().int().min(1).max(100).optional(),
+				allow_large: z.boolean().optional(),
+				cwd: z.string().optional(),
+				role: z.string().optional(),
+				session_id: z.string().optional(),
+				metric_regex: z.string().max(240).optional(),
+				higher_is_better: z.boolean().optional(),
+				eval_timeout_ms: z.number().int().min(100).max(600_000).optional(),
+				require_approval: z.boolean().optional(),
+			},
+			outputSchema: RootTaskEnvelopeMcpOutputSchema,
+		},
+		async (args) => {
+			const cfgDoc = loadConfig();
+			let safeCwd: string | undefined;
+			if (args.cwd) {
+				try {
+					safeCwd = confinePath(args.cwd, process.cwd());
+				} catch (err) {
+					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
+				}
+			}
+			const outcome = await runBestOfN(store, cfgDoc, {
+				prompt: args.prompt,
+				evalCmd: args.eval_cmd,
+				n: args.n,
+				allowLarge: args.allow_large,
+				cwd: safeCwd,
+				role: args.role,
+				contextId: args.session_id,
+				sourceHarness: 'mcp',
+				metricRegex: args.metric_regex,
+				higherIsBetter: args.higher_is_better,
+				evalTimeoutMs: args.eval_timeout_ms,
+				requireApproval: args.require_approval,
+			});
 			return structuredToolResult(
-				envelope as unknown as Record<string, unknown>,
-				run.status !== 'completed',
+				outcome.envelope as unknown as Record<string, unknown>,
+				!outcome.ok,
 			);
 		},
 	);

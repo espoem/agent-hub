@@ -1,7 +1,11 @@
 import picomatch from 'picomatch';
 import { z } from 'zod';
+import { countUnifiedDiffLines, normalizeRelPath } from './laneCheck';
 import type {
 	AdaptiveAgentScore,
+	HighRiskEvaluation,
+	HighRiskTriggerId,
+	HighRiskTriggerMatch,
 	HubConfig,
 	QuotaCheck,
 	RoleProfileConfig,
@@ -51,14 +55,14 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		priority: 10,
 		fileGlobs: ['**/auth/**', '**/security/**', '**/*secret*', '**/*token*'],
 		promptPattern: '(auth|oauth|token|secret|security|sandbox)',
-		targetRole: 'reviewer',
+		targetRole: 'implementer',
 		isolate: true,
 		requireApproval: true,
 		runGate: true,
 		sandbox: 'auto',
 		networkPolicy: { mode: 'localhost-only' },
 		reason:
-			'Změny v autentizaci a bezpečnosti vyžadují sandbox, Test & Lint gate a schválení patche.',
+			'Changes to authentication and security files require isolated writes, sandboxing, Test & Lint gate verification, independent review, and patch approval.',
 	},
 	{
 		id: 'policy-core-code',
@@ -128,6 +132,157 @@ export function extractFileHintsFromPrompt(prompt: string): string[] {
 	);
 	if (!matches) return [];
 	return [...new Set(matches.map((m) => m.trim().replace(/^[(`"']+/, '')))];
+}
+
+const KNOWN_EXPLICIT_TRIGGERS = new Set<HighRiskTriggerId>([
+	'security_sensitive',
+	'public_contract',
+	'migration',
+	'architectural',
+	'broad_scope',
+	'unresolved_disagreement',
+	'diff_lines_exceeded',
+	'modified_files_exceeded',
+	'ui_cli_behavior_change',
+]);
+
+const SECURITY_PATH_MATCHERS = [
+	'**/auth/**',
+	'**/security/**',
+	'**/*secret*',
+	'**/*token*',
+	'**/sandbox*',
+	'**/nestingLease*',
+].map((p) => picomatch(p, { dot: true }));
+
+const PUBLIC_CONTRACT_MATCHERS = [
+	'src/core/types.ts',
+	'**/api/**',
+	'**/openapi*',
+	'**/schema*.json',
+	'src/transports/**',
+].map((p) => picomatch(p, { dot: true }));
+
+const MIGRATION_PATH_MATCHERS = ['**/migrations/**', '**/*.sql'].map((p) =>
+	picomatch(p, { dot: true }),
+);
+
+const ARCHITECTURAL_PATH_MATCHERS = [
+	'docs/adr/**',
+	'src/core/orchestrationConfig.ts',
+	'config/agents.json',
+].map((p) => picomatch(p, { dot: true }));
+
+const UI_CLI_PATH_MATCHERS = ['src/ui/**', 'src/mcp-app/**', 'cli.ts', 'server.ts'].map((p) =>
+	picomatch(p, { dot: true }),
+);
+
+function anyPathMatches(files: string[], matchers: Array<(p: string) => boolean>): string[] {
+	return files.filter((f) => matchers.some((m) => m(f)));
+}
+
+/**
+ * Deterministic pre-dispatch and post-diff `high_risk_triggers` evaluator.
+ * Uses only explicit trigger tags, changed/target file paths, unresolved disagreement flags,
+ * and concrete diff size thresholds (never auto-escalating on advisory prompt words alone).
+ */
+export function evaluateHighRiskTriggers(input: {
+	phase: 'pre_dispatch' | 'post_diff';
+	explicitTriggers?: string[];
+	changedFiles?: string[];
+	targetFiles?: string[];
+	diffText?: string;
+	unresolvedDisagreement?: boolean;
+}): HighRiskEvaluation {
+	const files = [...new Set([...(input.changedFiles ?? []), ...(input.targetFiles ?? [])])]
+		.map((f) => normalizeRelPath(f.replace(/^[MADRCU?!]{1,2}\s+/, '')))
+		.filter(Boolean);
+	const diffLines = countUnifiedDiffLines(input.diffText ?? '');
+	const matches: HighRiskTriggerMatch[] = [];
+	const seen = new Set<HighRiskTriggerId>();
+
+	const addMatch = (
+		id: HighRiskTriggerId,
+		source: HighRiskTriggerMatch['source'],
+		detail: string,
+	) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		matches.push({ id, source, detail });
+	};
+
+	for (const rawTrig of input.explicitTriggers ?? []) {
+		const trimmed = rawTrig.trim() as HighRiskTriggerId;
+		if (KNOWN_EXPLICIT_TRIGGERS.has(trimmed)) {
+			addMatch(trimmed, 'explicit', `Explicit trigger "${trimmed}"`);
+		}
+	}
+
+	const secHits = anyPathMatches(files, SECURITY_PATH_MATCHERS);
+	if (secHits.length > 0) {
+		addMatch('security_sensitive', 'path', `Security/auth paths: ${secHits.join(', ')}`);
+	}
+
+	const contractHits = anyPathMatches(files, PUBLIC_CONTRACT_MATCHERS);
+	if (contractHits.length > 0) {
+		addMatch('public_contract', 'path', `Public contract paths: ${contractHits.join(', ')}`);
+	}
+
+	const migHits = anyPathMatches(files, MIGRATION_PATH_MATCHERS);
+	const diffHasMigration =
+		Boolean(input.diffText)
+		&& /#migrate|PRAGMA\s+user_version|CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS|ALTER\s+TABLE/i.test(
+			input.diffText ?? '',
+		);
+	if (migHits.length > 0 || diffHasMigration) {
+		addMatch(
+			'migration',
+			migHits.length > 0 ? 'path' : 'diff_threshold',
+			migHits.length > 0
+				? `Migration paths: ${migHits.join(', ')}`
+				: 'Schema migration diff detected',
+		);
+	}
+
+	const archHits = anyPathMatches(files, ARCHITECTURAL_PATH_MATCHERS);
+	if (archHits.length > 0) {
+		addMatch('architectural', 'path', `Architectural paths: ${archHits.join(', ')}`);
+	}
+
+	const uiCliHits = anyPathMatches(files, UI_CLI_PATH_MATCHERS);
+	if (uiCliHits.length > 0) {
+		addMatch('ui_cli_behavior_change', 'path', `UI/CLI behavior paths: ${uiCliHits.join(', ')}`);
+	}
+
+	if (input.unresolvedDisagreement) {
+		addMatch(
+			'unresolved_disagreement',
+			'review',
+			'Unresolved disagreement across reviewers/jurors',
+		);
+	}
+
+	if (files.length > 5) {
+		addMatch('broad_scope', 'diff_threshold', `Modified file count (${files.length}) exceeds 5`);
+		addMatch(
+			'modified_files_exceeded',
+			'diff_threshold',
+			`Modified file count (${files.length}) > 5`,
+		);
+	}
+
+	if (diffLines > 300) {
+		addMatch('diff_lines_exceeded', 'diff_threshold', `Changed lines (${diffLines}) exceed 300`);
+	}
+
+	const triggered = matches.length > 0;
+	return {
+		triggered,
+		triggers: matches,
+		diffLines,
+		fileCount: files.length,
+		recommendedPattern: triggered ? 'team_of_reviewers' : 'none',
+	};
 }
 
 export function evaluateRoutingPolicy(
@@ -201,6 +356,11 @@ export function evaluateRoutingPolicy(
 		reasons.push(`Výchozí politika role "${effectiveRole}" (síť: ${networkPolicy.mode}).`);
 	}
 
+	const preRisk = evaluateHighRiskTriggers({
+		phase: 'pre_dispatch',
+		targetFiles: candidateFiles,
+	});
+
 	return {
 		matchedRuleId: matched?.id ?? null,
 		matchedRuleName: matched?.name ?? null,
@@ -211,6 +371,7 @@ export function evaluateRoutingPolicy(
 		sandbox,
 		networkPolicy,
 		reasons,
+		...(preRisk.triggered ? { highRiskTriggers: preRisk.triggers.map((t) => t.id) } : {}),
 	};
 }
 

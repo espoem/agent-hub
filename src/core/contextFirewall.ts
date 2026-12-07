@@ -672,6 +672,8 @@ export const EscalationReasonSchema = z.enum([
 	'no_valid_model_available',
 	'read_only_invariance_violation',
 	'nesting_denied',
+	'lane_ownership_violation',
+	'eval_sandbox_unavailable',
 ]);
 
 export const EnvelopeVerificationSummarySchema = z.object({
@@ -843,7 +845,9 @@ export function buildEscalationPayload(params: {
 			: null;
 	const gateSummary = gateReport
 		? `${gateReport.passed ? 'PASS' : 'FAIL'} (${gateReport.checks.length} kontrol)`
-		: null;
+		: params.result?.highRiskEvaluation?.triggered
+			? `HIGH RISK: ${params.result.highRiskEvaluation.triggers.map((t) => t.id).join(', ')}`
+			: null;
 
 	const options =
 		params.reason === 'patch_approval'
@@ -894,7 +898,11 @@ export function buildEscalationPayload(params: {
 						? 'Zkontroluj dirty soubory přes git status; read_only role nesmí měnit pracovní strom.'
 						: params.reason === 'unresolved_disagreement'
 							? 'PoLL porota se neshodla ani ve 2 kolech; zkontroluj review_rounds přes task_inspect.'
-							: 'Zkontroluj detail přes task_inspect a zvol další krok.'),
+							: params.reason === 'lane_ownership_violation'
+								? 'Worker modified files outside declared lane ownership (`owns`); inspect the reported paths.'
+								: params.reason === 'eval_sandbox_unavailable'
+									? 'No OS sandbox is available on this host for safe `--eval` execution.'
+									: 'Zkontroluj detail přes task_inspect a zvol další krok.'),
 		rollbackNote:
 			params.rollbackNote
 			?? 'Izolovaný worktree je stále držen odděleně; volba reject jej bezpečně uklidí bez zásahu do pracovního stromu.',
@@ -913,10 +921,11 @@ export function buildRootTaskEnvelope(params: {
 	conflictsCount?: number;
 }): RootTaskEnvelope {
 	if (params.task.state === 'input-required') {
+		const explicitReason = params.result?.escalationReason;
 		const gateFailed = params.result?.gateReport && !params.result.gateReport.passed;
 		return buildEscalationPayload({
 			...params,
-			reason: gateFailed ? 'high_risk_gate' : 'patch_approval',
+			reason: explicitReason ?? (gateFailed ? 'high_risk_gate' : 'patch_approval'),
 		});
 	}
 	const rawText = params.result?.text ?? params.task.outputText;
@@ -964,6 +973,51 @@ export function buildDagRootEnvelope(run: DagRunRecord): RootTaskEnvelope {
 		(n) => n.status === 'failed' || n.status === 'rolled-back',
 	);
 	const { summary, truncated } = distillSummary(run.synthesizedOutput);
+
+	if (run.escalationReason) {
+		const isHighRisk = run.escalationReason === 'high_risk_gate';
+		const triggersList =
+			run.highRiskEvaluation?.triggers.map((t) => t.id).join(', ') || 'unspecified';
+		return {
+			kind: 'escalation',
+			schemaVersion: ROOT_ENVELOPE_SCHEMA_VERSION,
+			taskId: run.id,
+			contextId: run.contextId,
+			dagRunId: run.id,
+			status: isHighRisk && run.status === 'completed' ? 'input-required' : 'failed',
+			route: 'durable',
+			roleType: 'orchestrator',
+			reason: run.escalationReason,
+			summary:
+				isHighRisk && run.highRiskEvaluation?.triggered
+					? `${summary}\n\nHigh-risk triggers: ${triggersList}`
+					: summary,
+			changedFiles,
+			options: isHighRisk
+				? [
+						{
+							action: 'inspect',
+							label: 'Inspect review and diff via task_inspect',
+							recommended: true,
+						},
+						{ action: 'approve', label: 'Confirm after independent review inspection' },
+					]
+				: [
+						{ action: 'inspect', label: 'Inspect details via task_inspect', recommended: true },
+						{ action: 'retry', label: 'Adjust lane ownership (`owns`) and retry' },
+					],
+			recommendation:
+				run.escalationReason === 'lane_ownership_violation'
+					? 'Inspect out-of-scope paths via task_inspect(dag_run_id) and narrow or split lane ownership.'
+					: 'Run independent review inspection via task_inspect before integrating.',
+			rollbackNote: run.abortOnFailure
+				? 'Isolated worktrees were automatically rolled back and cleaned up on failure.'
+				: 'Worktrees were preserved for inspection (abortOnFailure=false).',
+			conflictSummary: null,
+			gateSummary: run.highRiskEvaluation?.triggered ? `HIGH RISK: ${triggersList}` : null,
+			artifactRefs: [`task_inspect:dag:${run.id}`],
+		};
+	}
 
 	const checks = run.nodeResults.map((n) => ({
 		name: `${n.nodeId} (${n.role})`,

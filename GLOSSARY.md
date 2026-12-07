@@ -75,3 +75,15 @@ _Avoid_: Silent auto-revert, best-effort read-only prompt
 **PoLL Jury**:
 A panel of three to four cheap or standard **Worker Runs** from disjoint model families evaluating anonymized candidates in a `blind_eval` **Review Round** using structured votes over at most two fresh rounds.
 _Avoid_: Legacy council, named multi-model summary
+
+**Lane Ownership**:
+The explicit set of relative write globs assigned to a concurrent write node in a DAG wave, validated for pairwise disjointness before spawn and audited against immutable base-commit diffs before integration.
+_Avoid_: Informal file hint, post-hoc merge guess
+
+**High-Risk Trigger**:
+A deterministic pre-dispatch or post-diff risk condition (`security_sensitive`, `public_contract`, `migration`, `architectural`, `broad_scope`, `unresolved_disagreement`, `> 300` changed lines, `> 5` modified files, or UI/CLI changes) that automatically requires cross-family Pattern 5 review and fail-closed human escalation.
+_Avoid_: Prompt-only warning, soft heuristic
+
+**Best-of-N Run**:
+A bounded multi-worktree execution (`2 <= N <= 5`, up to `20` with explicit `allowLarge`) gated by a sandboxed, deterministic `--eval` command that scores candidates and stages only the winning patch for human approval.
+_Avoid_: Unbounded parallel fan-out, unverified auto-apply
