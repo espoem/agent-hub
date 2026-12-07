@@ -55,7 +55,7 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 
 - [Mise config](mise.toml): Pinned CI and local tooling (`node`, `bun`, `hk`, `pkl`, `actionlint`, `shellcheck`, `zizmor`, `gitleaks`, `trivy`, `@anthropic-ai/sandbox-runtime`), locked in [mise.lock](mise.lock).
 - [Pre-commit hooks](hk.pkl): Formats and checks staged files with `oxfmt`, `oxlint`, `tsc --noEmit`, `actionlint`, `zizmor`, and `gitleaks`. Install locally with `mise install && mise exec -- hk install --mise` (or run `mise exec -- hk check --all`).
-- [CI workflow](.github/workflows/ci.yml): Runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`), `verify` (`npm run lint`, `npm test`, `npm run build`, and built-artifact server/CLI smoke checks on `ubuntu-latest` + `macos-latest`), and `sandbox-smoke` (`srt`, `microsandbox`, `bwrap`, `seatbelt`).
+- [CI workflow](.github/workflows/ci.yml): Runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`) and `verify` (`npm run lint`, `npm test`, `npm run build`, built-artifact server/CLI smoke checks, plus conditional `srt`, `microsandbox`, `bwrap`, and `seatbelt` write-boundary checks on `ubuntu-latest` + `macos-latest`).
 - [Security workflow](.github/workflows/security.yml): Runs CodeQL (`javascript-typescript`, `actions`), PR dependency review, `gitleaks` (with [.gitleaks.toml](.gitleaks.toml)), and Trivy filesystem scans.
 - [Renovate config](renovate.json5): Tracks `bun.lock`, `mise.toml`/`mise.lock`, [hk.pkl](hk.pkl), pinned workflow action SHAs, `msb`, and `trivy` via the Mend Renovate GitHub App.
 

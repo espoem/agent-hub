@@ -4,7 +4,7 @@ This runbook defines the **Parity Exit Gate** checklist for retiring `~/.gemini/
 
 ## 1. Automated Parity Exit Gate
 
-Run the repository verification gate on clean `main` (automated in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) via `verify`, built-artifact runtime smoke checks, and `sandbox-smoke`) before starting any live shadow trial:
+Run the repository verification gate on clean `main` (automated in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) via `verify`, built-artifact runtime smoke checks, and conditional sandbox smoke steps) before starting any live shadow trial:
 
 ```bash
 npm run format && npm run lint && npm test && npm run build

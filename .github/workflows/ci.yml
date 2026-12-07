@@ -80,6 +80,7 @@ jobs:
 
   verify:
     name: Verify (${{ matrix.os }})
+    needs: [changes]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
@@ -88,13 +89,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+    env:
+      MSB_VERSION: '0.8.4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: node bun
+          install_args: ${{ needs.changes.outputs.sandbox == 'true' && 'node bun npm:@anthropic-ai/sandbox-runtime' || 'node bun' }}
           cache: true
       - name: Cache Bun install cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -147,39 +150,8 @@ jobs:
             const res = JSON.parse(fs.readFileSync(0, "utf8"));
             if (res.valid !== true) throw new Error("Expected valid === true from --verify-chain");
           '
-
-  sandbox-smoke:
-    name: Sandbox smoke (${{ matrix.os }})
-    needs: [changes]
-    if: needs.changes.outputs.sandbox == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    env:
-      MSB_VERSION: '0.8.4'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          install_args: node bun npm:@anthropic-ai/sandbox-runtime
-          cache: true
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
       - name: Install Linux sandbox prerequisites
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.sandbox == 'true' && runner.os == 'Linux'
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -195,6 +167,7 @@ jobs:
             sudo chmod a+rw /dev/kvm
           fi
       - name: Install pinned Microsandbox CLI (msb)
+        if: needs.changes.outputs.sandbox == 'true'
         env:
           TARGET_OS: ${{ runner.os }}
         run: |
@@ -230,4 +203,5 @@ jobs:
           chmod +x "$INSTALL_DIR/msb"
           echo "$INSTALL_DIR" >> "$GITHUB_PATH"
       - name: Run sandbox smoke verification
+        if: needs.changes.outputs.sandbox == 'true'
         run: npx tsx scripts/sandbox-smoke.ts --require-ci-backends
