@@ -1181,6 +1181,7 @@ async function startServer() {
 				{
 					objective: data.objective,
 					contextId: data.contextId,
+					taskType: data.taskType,
 					abortOnFailure: data.abortOnFailure,
 					nodes: data.nodes,
 				},

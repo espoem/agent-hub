@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { buildDagRootEnvelope, stripProvenanceBanners } from './contextFirewall';
+import { auditLaneWorktree, isWriteDagNode, planDagLanes } from './laneCheck';
+import { evaluateHighRiskTriggers } from './policies';
 import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
 import type { HubStore } from './store';
 import type {
@@ -8,9 +10,12 @@ import type {
 	DagNodeSpec,
 	DagPlan,
 	DagRunRecord,
+	EscalationReason,
 	ExecutionRequest,
 	ExecutionResult,
+	HighRiskEvaluation,
 	HubConfig,
+	LaneTaskType,
 	WorkspaceHandle,
 } from './types';
 
@@ -25,6 +30,7 @@ export const DagNodeSpecSchema = z.object({
 	role: z.string().trim().min(1).max(64),
 	prompt: z.string().trim().min(3).max(4000),
 	dependsOn: z.array(z.string().trim()).max(16).default([]),
+	owns: z.array(z.string().trim().min(1).max(200)).max(32).optional(),
 	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	sandbox: SandboxModeSchema.optional(),
@@ -34,6 +40,7 @@ export const DagNodeSpecSchema = z.object({
 export const DagExecuteInputSchema = z.object({
 	objective: z.string().trim().min(3).max(2000),
 	contextId: z.string().trim().min(1).max(120).optional(),
+	taskType: z.enum(['feature', 'refactor', 'bugfix', 'sequential_plan']).default('feature'),
 	abortOnFailure: z.boolean().default(true),
 	nodes: z.array(DagNodeSpecSchema).min(1).max(16).optional(),
 });
@@ -88,7 +95,10 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
  * Validates DAG invariants and computes deterministic parallel execution waves via Kahn's algorithm.
  * Rejects duplicate IDs, missing dependencies, self-loops, and cycles.
  */
-export function validateAndPlanDag(nodes: DagNodeSpec[]): DagPlan {
+export function validateAndPlanDag(
+	nodes: DagNodeSpec[],
+	opts?: { taskType?: LaneTaskType; cfg?: Pick<HubConfig, 'defaults' | 'roleProfiles'> },
+): DagPlan {
 	if (nodes.length === 0) {
 		throw new Error('DAG musí obsahovat alespoň jeden uzel.');
 	}
@@ -154,6 +164,22 @@ export function validateAndPlanDag(nodes: DagNodeSpec[]): DagPlan {
 	const lastWave = waves[waves.length - 1] ?? [];
 	const integratorNodeId = explicitIntegrator ?? (lastWave.length === 1 ? lastWave[0] : null);
 
+	if (opts?.cfg || opts?.taskType || nodes.some((n) => Boolean(n.owns?.length))) {
+		const fallbackCfg: Pick<HubConfig, 'defaults' | 'roleProfiles'> = opts?.cfg ?? {
+			defaults: { defaultRole: 'implementer' } as HubConfig['defaults'],
+			roleProfiles: {},
+		};
+		const lanePlan = planDagLanes({
+			taskType: opts?.taskType ?? 'feature',
+			nodes,
+			waves,
+			cfg: fallbackCfg,
+		});
+		if (!lanePlan.ok) {
+			throw new Error(`DAG lane-check failed:\n${lanePlan.errors.join('\n')}`);
+		}
+	}
+
 	return {
 		nodes,
 		waves,
@@ -174,6 +200,7 @@ export async function executeDagPlan(
 	opts: {
 		objective: string;
 		contextId?: string;
+		taskType?: LaneTaskType;
 		abortOnFailure?: boolean;
 		nodes?: DagNodeSpec[];
 	},
@@ -182,10 +209,11 @@ export async function executeDagPlan(
 	const startedAt = Date.now();
 	const runId = `dag-${randomUUID().slice(0, 8)}`;
 	const contextId = opts.contextId?.trim() || `dag-${runId}`;
+	const taskType: LaneTaskType = opts.taskType ?? 'feature';
 	const abortOnFailure = opts.abortOnFailure ?? true;
 	const rawNodes =
 		opts.nodes && opts.nodes.length > 0 ? opts.nodes : buildDefaultDagTemplate(opts.objective);
-	const plan = validateAndPlanDag(rawNodes);
+	const plan = validateAndPlanDag(rawNodes, { taskType, cfg });
 	const nodeMap = new Map(plan.nodes.map((n) => [n.id, n]));
 
 	store.appendEvent({
@@ -195,14 +223,16 @@ export async function executeDagPlan(
 		eventType: 'dag.started',
 		severity: 'info',
 		message: `Spuštěn hierarchický DAG "${opts.objective.slice(0, 80)}" (${plan.nodes.length} uzlů v ${plan.waves.length} vlnách).`,
-		metadata: { runId, waves: plan.waves, abortOnFailure },
+		metadata: { runId, taskType, waves: plan.waves, abortOnFailure },
 	});
 
 	const completedOutputs = new Map<string, string>();
 	const createdWorkspaces: WorkspaceHandle[] = [];
 	const nodeResults: DagNodeResult[] = [];
+	const combinedDiffs: string[] = [];
 	let aborted = false;
 	let hadFailure = false;
+	let escalationReason: EscalationReason | null = null;
 
 	for (let waveIndex = 0; waveIndex < plan.waves.length; waveIndex++) {
 		const waveIds = plan.waves[waveIndex];
@@ -250,6 +280,8 @@ export async function executeDagPlan(
 					: spec.prompt;
 
 				const validRole = cfg.roleProfiles[spec.role] ? spec.role : cfg.defaults.defaultRole;
+				const roleCfg = cfg.roleProfiles[validRole];
+				const nodeIsWrite = isWriteDagNode(spec, roleCfg);
 				const executionOrigin =
 					spec.isIntegrator || spec.id === plan.integratorNodeId
 						? 'dag-integrator'
@@ -269,6 +301,8 @@ export async function executeDagPlan(
 						prompt: enrichedPrompt,
 						sourceHarness: 'ui',
 						executionOrigin,
+						readOnly: !nodeIsWrite,
+						allowedOwns: spec.owns,
 						isolate: spec.isolate ?? false,
 						requireApproval: spec.requireApproval ?? false,
 						sandbox: spec.sandbox,
@@ -292,10 +326,65 @@ export async function executeDagPlan(
 								durationMs,
 								outputPreview: res.text.slice(0, 320),
 								changedFiles: res.changedFiles ?? [],
+								...(spec.owns?.length ? { owns: spec.owns } : {}),
+								...(res.escalationReason ? { escalationReason: res.escalationReason } : {}),
 								error: res.text.slice(0, 240),
 							},
 							fullText: res.text,
+							diff: res.diff ?? '',
 						};
+					}
+
+					if (spec.owns?.length && nodeIsWrite) {
+						const audit = auditLaneWorktree({
+							laneId: spec.id,
+							owns: spec.owns,
+							workDir: res.workspace?.workDir,
+							baseCommit: res.workspace?.baseCommit,
+							virtualChangedFiles:
+								!res.workspace || res.workspace.mode === 'virtual'
+									? (res.changedFiles ?? [])
+									: undefined,
+						});
+						if (!audit.ok) {
+							const msg = `lane_ownership_violation: lane "${spec.id}" modified files outside owns (${audit.violations.join(', ')})`;
+							store.appendEvent({
+								traceId: runId,
+								contextId,
+								harness: res.handledHarness ?? 'ui',
+								agentId: res.handledBy ?? null,
+								eventType: 'lane.audit_violation',
+								severity: 'error',
+								message: msg,
+								metadata: {
+									nodeId: spec.id,
+									owns: spec.owns,
+									violations: audit.violations,
+								},
+							});
+							return {
+								spec,
+								ok: false,
+								result: {
+									nodeId: spec.id,
+									title: spec.title,
+									role: validRole,
+									waveIndex,
+									status: 'failed' as const,
+									handledBy: res.handledBy ?? null,
+									handledHarness: res.handledHarness ?? null,
+									durationMs,
+									outputPreview: msg,
+									changedFiles: res.changedFiles ?? [],
+									owns: spec.owns,
+									laneViolations: audit.violations,
+									escalationReason: 'lane_ownership_violation' as const,
+									error: msg.slice(0, 240),
+								},
+								fullText: msg,
+								diff: res.diff ?? '',
+							};
+						}
 					}
 
 					return {
@@ -312,8 +401,10 @@ export async function executeDagPlan(
 							durationMs,
 							outputPreview: res.text.slice(0, 320),
 							changedFiles: res.changedFiles ?? [],
+							...(spec.owns?.length ? { owns: spec.owns } : {}),
 						},
 						fullText: res.text,
+						diff: res.diff ?? '',
 					};
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
@@ -331,9 +422,11 @@ export async function executeDagPlan(
 							durationMs: Date.now() - nodeStart,
 							outputPreview: '',
 							changedFiles: [],
+							...(spec.owns?.length ? { owns: spec.owns } : {}),
 							error: msg,
 						},
 						fullText: '',
+						diff: '',
 					};
 				}
 			}),
@@ -342,6 +435,7 @@ export async function executeDagPlan(
 		let waveFailed = false;
 		for (const outcome of waveOutcomes) {
 			nodeResults.push(outcome.result);
+			if (outcome.diff) combinedDiffs.push(outcome.diff);
 			if (outcome.ok) {
 				completedOutputs.set(outcome.spec.id, outcome.fullText);
 				store.addMemory({
@@ -357,6 +451,9 @@ export async function executeDagPlan(
 			} else {
 				waveFailed = true;
 				hadFailure = true;
+				if (!escalationReason && outcome.result.escalationReason) {
+					escalationReason = outcome.result.escalationReason;
+				}
 			}
 		}
 
@@ -401,15 +498,45 @@ export async function executeDagPlan(
 			.join('\n\n')
 		|| 'DAG nebyl dokončen bez chyb.';
 
+	let highRiskEvaluation: HighRiskEvaluation | undefined;
+	if (!aborted && !hadFailure) {
+		const allChangedFiles = [...new Set(nodeResults.flatMap((r) => r.changedFiles))];
+		highRiskEvaluation = evaluateHighRiskTriggers({
+			phase: 'post_diff',
+			changedFiles: allChangedFiles,
+			diffText: combinedDiffs.join('\n'),
+		});
+		if (highRiskEvaluation.triggered) {
+			if (!escalationReason) escalationReason = 'high_risk_gate';
+			store.appendEvent({
+				traceId: runId,
+				contextId,
+				harness: 'ui',
+				eventType: 'dag.high_risk_triggered',
+				severity: 'warn',
+				message: `DAG ${runId} triggered high-risk review gates: ${highRiskEvaluation.triggers.map((t) => t.id).join(', ')}`,
+				metadata: {
+					runId,
+					triggers: highRiskEvaluation.triggers,
+					diffLines: highRiskEvaluation.diffLines,
+					fileCount: highRiskEvaluation.fileCount,
+				},
+			});
+		}
+	}
+
 	const record: DagRunRecord = {
 		id: runId,
 		objective: opts.objective,
 		contextId,
+		taskType,
 		status,
 		abortOnFailure,
 		waves: plan.waves,
 		nodeResults,
 		synthesizedOutput,
+		escalationReason,
+		...(highRiskEvaluation ? { highRiskEvaluation } : {}),
 		totalDurationMs: Date.now() - startedAt,
 		createdAt: new Date().toISOString(),
 	};

@@ -12,8 +12,15 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import picomatch from 'picomatch';
 import which from 'which';
 import { z } from 'zod';
+import {
+	normalizeGlob,
+	normalizeRelPath,
+	parsePatchTouchedFiles,
+	validateOwnsGlob,
+} from './laneCheck';
 import type {
 	ContainerSandboxConfig,
 	IsolationMode,
@@ -304,11 +311,13 @@ export function prepareWorkspace(
 				}
 			}
 		}
+		const baseRes = runSync('git', ['rev-parse', 'HEAD'], workDir);
 		return {
 			workDir: realpathSync(workDir),
 			repoDir: gitRoot,
 			mode: 'worktree',
 			isGit: true,
+			baseCommit: baseRes.ok ? baseRes.stdout.trim() : null,
 		};
 	}
 
@@ -332,11 +341,13 @@ export function prepareWorkspace(
 		);
 	}
 
+	const cowBase = runSync('git', ['rev-parse', 'HEAD'], workDir);
 	return {
 		workDir: safeRealpath(workDir),
 		repoDir: baseDir,
 		mode: 'cow',
 		isGit: Boolean(gitRoot),
+		baseCommit: cowBase.ok ? cowBase.stdout.trim() : null,
 	};
 }
 
@@ -355,13 +366,30 @@ export function collectWorkspaceDiff(ws: WorkspaceHandle | null): {
 	if (!ws || ws.mode === 'virtual' || !ws.workDir || !existsSync(ws.workDir)) {
 		return { diff: '', changedFiles: [] };
 	}
+	const baseRef = ws.baseCommit?.trim() || 'HEAD';
 	runSync('git', ['add', '-N', '.'], ws.workDir);
-	const diffRes = runSync('git', ['diff', '--binary', 'HEAD'], ws.workDir);
-	const statusRes = runSync('git', ['status', '--short'], ws.workDir);
-	const changedFiles = statusRes.stdout
-		.split(/\r?\n/)
-		.map((l) => l.trim())
-		.filter(Boolean);
+	const diffRes = runSync(
+		'git',
+		['-c', 'core.quotepath=false', 'diff', '--binary', baseRef],
+		ws.workDir,
+	);
+	const namesRes = runSync(
+		'git',
+		['-c', 'core.quotepath=false', 'diff', '--no-renames', '--name-only', '-z', baseRef],
+		ws.workDir,
+	);
+	const untrackedRes = runSync(
+		'git',
+		['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
+		ws.workDir,
+	);
+	const changedFiles = [
+		...new Set(
+			[...namesRes.stdout.split('\0'), ...untrackedRes.stdout.split('\0')]
+				.map((s) => normalizeRelPath(s))
+				.filter(Boolean),
+		),
+	].toSorted();
 
 	return {
 		diff: diffRes.stdout,
@@ -373,9 +401,42 @@ export function applyWorkspacePatch(
 	repoDir: string,
 	diffText: string,
 	mode: WorkspaceHandle['mode'] = 'worktree',
-): { ok: boolean; message: string } {
+	opts: { allowedOwns?: string[] } = {},
+): { ok: boolean; message: string; errorCode?: 'lane_ownership_violation' } {
 	if (!diffText?.trim()) {
 		return { ok: true, message: 'Patch je prázdný, není co aplikovat.' };
+	}
+	const parsed = parsePatchTouchedFiles(diffText);
+	if (parsed.traversalPaths.length > 0) {
+		return {
+			ok: false,
+			errorCode: 'lane_ownership_violation',
+			message: `Patch contains forbidden paths (traversal or absolute path): ${parsed.traversalPaths.join(', ')}`,
+		};
+	}
+	if (parsed.hasSymlinkMode) {
+		return {
+			ok: false,
+			errorCode: 'lane_ownership_violation',
+			message: 'Patch must not create or modify symlink entries (mode 120000).',
+		};
+	}
+	if (opts.allowedOwns?.length) {
+		for (const glob of opts.allowedOwns) {
+			const globErr = validateOwnsGlob(glob);
+			if (globErr) {
+				return { ok: false, errorCode: 'lane_ownership_violation', message: globErr };
+			}
+		}
+		const matchers = opts.allowedOwns.map((pat) => picomatch(normalizeGlob(pat), { dot: true }));
+		const violations = parsed.files.filter((filePath) => !matchers.some((m) => m(filePath)));
+		if (violations.length > 0) {
+			return {
+				ok: false,
+				errorCode: 'lane_ownership_violation',
+				message: `lane_ownership_violation: patch modifies files outside lane ownership (${violations.join(', ')}).`,
+			};
+		}
 	}
 	if (mode === 'virtual') {
 		return {

@@ -159,12 +159,92 @@ export interface SandboxPreviewResult {
 	warnings: string[];
 }
 
+export type LaneTaskType = 'feature' | 'refactor' | 'bugfix' | 'sequential_plan';
+
+export type HighRiskTriggerId =
+	| 'security_sensitive'
+	| 'public_contract'
+	| 'migration'
+	| 'architectural'
+	| 'broad_scope'
+	| 'unresolved_disagreement'
+	| 'diff_lines_exceeded'
+	| 'modified_files_exceeded'
+	| 'ui_cli_behavior_change';
+
+export interface HighRiskTriggerMatch {
+	id: HighRiskTriggerId;
+	source: 'explicit' | 'path' | 'diff_threshold' | 'review';
+	detail: string;
+}
+
+export interface HighRiskEvaluation {
+	triggered: boolean;
+	triggers: HighRiskTriggerMatch[];
+	diffLines: number;
+	fileCount: number;
+	recommendedPattern: 'team_of_reviewers' | 'none';
+}
+
+export interface LanePlanResult {
+	ok: boolean;
+	errors: string[];
+	lanes: number;
+}
+
+export interface LaneAuditResult {
+	ok: boolean;
+	lane: string;
+	violations: string[];
+	checked: number;
+}
+
+export interface LaneWriteCheckResult {
+	ok: boolean;
+	relativePath: string | null;
+	message?: string;
+}
+
+export interface StopCheckResult {
+	ok: boolean;
+	required: boolean;
+	verifierFresh: boolean;
+	fileCount: number;
+	lineCount: number;
+	reason?: string;
+}
+
+export interface BestOfNCandidateScore {
+	rank: number;
+	id: string;
+	agentId: string;
+	workDir: string;
+	passed: boolean;
+	exitCode: number | null;
+	metric: number | null;
+	diffLines: number;
+	durationMs: number;
+	error?: string;
+}
+
+export interface BestOfNResult {
+	ok: boolean;
+	taskId: string;
+	evalCmd: string;
+	n: number;
+	winner: BestOfNCandidateScore | null;
+	candidates: BestOfNCandidateScore[];
+	escalationReason?: EscalationReason;
+	summary: string;
+}
+
 export interface DagNodeSpec {
 	id: string;
 	title: string;
 	role: string;
 	prompt: string;
 	dependsOn: string[];
+	owns?: string[];
 	isolate?: boolean;
 	requireApproval?: boolean;
 	sandbox?: SandboxMode;
@@ -188,6 +268,9 @@ export interface DagNodeResult {
 	durationMs: number;
 	outputPreview: string;
 	changedFiles: string[];
+	owns?: string[];
+	laneViolations?: string[];
+	escalationReason?: EscalationReason;
 	error?: string;
 }
 
@@ -195,11 +278,14 @@ export interface DagRunRecord {
 	id: string;
 	objective: string;
 	contextId: string;
+	taskType?: LaneTaskType;
 	status: 'completed' | 'partial-failed' | 'rolled-back' | 'failed';
 	abortOnFailure: boolean;
 	waves: string[][];
 	nodeResults: DagNodeResult[];
 	synthesizedOutput: string;
+	escalationReason?: EscalationReason | null;
+	highRiskEvaluation?: HighRiskEvaluation;
 	totalDurationMs: number;
 	createdAt: string;
 }
@@ -507,6 +593,7 @@ export interface RoutingPolicyDecision {
 	sandbox: SandboxMode;
 	networkPolicy: SandboxNetworkPolicy;
 	reasons: string[];
+	highRiskTriggers?: HighRiskTriggerId[];
 }
 
 export interface AdaptiveAgentScore {
@@ -619,6 +706,7 @@ export interface WorkspaceHandle {
 	repoDir: string;
 	mode: IsolationMode | 'virtual';
 	isGit: boolean;
+	baseCommit?: string | null;
 }
 
 export interface PendingPatch {
@@ -626,10 +714,13 @@ export interface PendingPatch {
 	repoDir: string;
 	mode: IsolationMode | 'virtual';
 	isGit: boolean;
+	baseCommit?: string | null;
+	allowedOwns?: string[];
 	diff: string;
 	changedFiles: string[];
 	req: ExecutionRequest;
 	gateReport?: VerificationGateReport;
+	highRiskEvaluation?: HighRiskEvaluation;
 	conflicts?: WorktreeConflict[];
 	networkPolicy?: SandboxNetworkPolicy;
 }
@@ -756,6 +847,8 @@ export interface ExecutionRequest {
 	readOnly?: boolean;
 	canNest?: boolean;
 	nestingToken?: string;
+	highRiskTriggers?: string[];
+	allowedOwns?: string[];
 	depth?: number;
 	attemptHop?: number;
 	attemptFallbackChain?: string[];
@@ -882,6 +975,8 @@ export interface ExecutionResult {
 	diff?: string;
 	changedFiles?: string[];
 	gateReport?: VerificationGateReport;
+	highRiskEvaluation?: HighRiskEvaluation;
+	stopCheck?: StopCheckResult;
 	policyDecision?: RoutingPolicyDecision;
 }
 
@@ -1021,7 +1116,9 @@ export type EscalationReason =
 	| 'budget_tos_hard_stop'
 	| 'no_valid_model_available'
 	| 'read_only_invariance_violation'
-	| 'nesting_denied';
+	| 'nesting_denied'
+	| 'lane_ownership_violation'
+	| 'eval_sandbox_unavailable';
 
 export interface EnvelopeVerificationSummary {
 	status: 'passed' | 'failed' | 'skipped';
