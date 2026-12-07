@@ -32,7 +32,7 @@ import { confinePath, probeSandboxBackends } from '../core/sandbox';
 import { getRuntimeContext, loadConfig, store } from '../core/store';
 import {
 	applyProjectInstructionsSync,
-	buildProjectInstructions,
+	buildProjectInstructionsPlan,
 	PROMPT_TEMPLATES,
 	runActiveHealthProbes,
 } from '../core/sync';
@@ -952,38 +952,68 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'sync_instructions',
 		{
-			title: 'Sync Project Instructions (AGENTS.md / CLAUDE.md / Copilot)',
+			title: 'Sync Project Instructions (AGENTS.md / Copilot / OpenCode)',
 			description:
-				'Generates a preview or writes instruction files from pinned project shared memory.',
+				'Reads canonical AGENTS.md and .agents/ sources plus pinned shared memory to preview or update managed blocks without overwriting unmanaged prose.',
 			inputSchema: {
 				write: z
 					.boolean()
 					.optional()
 					.describe('true to write to disk, false/omitted for a dry-run preview'),
+				ids: z
+					.array(z.enum(['agents-md', 'copilot-md', 'opencode-md']))
+					.optional()
+					.describe('Optional subset of targets to apply (agents-md, copilot-md, opencode-md)'),
 			},
 		},
 		async (args) => {
 			const cfg = loadConfig();
 			const memories = store.queryMemories({ limit: 100 });
 			if (args.write) {
-				const res = applyProjectInstructionsSync(memories, cfg, process.cwd());
-				return {
-					content: [
-						{
-							type: 'text',
-							text: JSON.stringify({ written: res.written, unchanged: res.unchanged }, null, 2),
-						},
-					],
-				};
+				try {
+					const res = applyProjectInstructionsSync(memories, cfg, process.cwd(), args.ids);
+					return {
+						content: [
+							{
+								type: 'text',
+								text: JSON.stringify(
+									{
+										written: res.written,
+										unchanged: res.unchanged,
+										sources: res.sources,
+									},
+									null,
+									2,
+								),
+							},
+						],
+					};
+				} catch (err) {
+					return {
+						isError: true,
+						content: [{ type: 'text', text: toErrorMessage(err) }],
+					};
+				}
 			}
-			const preview = buildProjectInstructions(memories, cfg, process.cwd()).map((t) => ({
-				id: t.id,
-				targetFile: t.targetFile,
-				status: t.status,
-			}));
+			const plan = buildProjectInstructionsPlan(memories, cfg, process.cwd());
+			const preview = plan.targets
+				.filter((t) => !args.ids?.length || args.ids.includes(t.id))
+				.map((t) => ({
+					id: t.id,
+					targetFile: t.targetFile,
+					status: t.status,
+					...(t.error ? { error: t.error } : {}),
+				}));
 			return {
 				content: [
-					{ type: 'text', text: JSON.stringify({ dryRun: true, targets: preview }, null, 2) },
+					{
+						type: 'text',
+						text: JSON.stringify(
+							{ dryRun: true, targets: preview, sources: plan.sources },
+							null,
+							2,
+						),
+					},
 				],
 			};
 		},

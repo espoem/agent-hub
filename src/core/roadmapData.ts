@@ -240,10 +240,10 @@ const RAW_IDEAS: RawIdea[] = [
 	},
 	{
 		id: 'IDEA-16',
-		title: 'Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions)',
+		title: 'Project Instructions Sync (AGENTS.md / .agents/ / Copilot / OpenCode)',
 		category: 'MCP & Harnesses',
 		description:
-			'Maintains a single canonical source of project rules in hub memory and projects it into the format expected by each harness (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md).',
+			'Reads canonical AGENTS.md and .agents/ sources plus hub memory and updates managed blocks in AGENTS.md, .github/copilot-instructions.md, and .opencode/instructions.md non-destructively.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.2, feasibility: 9.4 },

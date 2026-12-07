@@ -1,5 +1,9 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
-import type { HarnessSyncPlanItem, InstructionTarget } from '../../core/sync';
+import type {
+	HarnessSyncPlanItem,
+	InstructionSourceSummary,
+	InstructionTarget,
+} from '../../core/sync';
 import type { TosCoordinationMode } from '../../core/types';
 import {
 	applyHarnessSyncFiles,
@@ -30,12 +34,13 @@ interface HarnessesMcpViewProps {
 }
 
 const SYNC_STATUS_LABELS: Record<
-	'create' | 'update' | 'unchanged',
+	'create' | 'update' | 'unchanged' | 'error',
 	{ label: string; cls: string }
 > = {
 	create: { label: 'New file', cls: 'text-blue-700 font-medium' },
 	update: { label: 'Update', cls: 'text-amber-700 font-medium' },
 	unchanged: { label: 'Up to date', cls: 'text-emerald-700 font-medium' },
+	error: { label: 'Error', cls: 'text-red-700 font-semibold' },
 };
 
 const TOS_RISK_LABELS: Record<'high' | 'medium' | 'low' | 'none', { label: string; cls: string }> =
@@ -79,7 +84,9 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 
 	// Canonical Project Instructions Sync
 	const [instrTargets, setInstrTargets] = createSignal<InstructionTarget[]>([]);
+	const [instrSources, setInstrSources] = createSignal<InstructionSourceSummary | null>(null);
 	const [selectedInstrId, setSelectedInstrId] = createSignal<string>('agents-md');
+	const [selectedInstrSyncIds, setSelectedInstrSyncIds] = createSignal<string[]>([]);
 	const [instrLoading, setInstrLoading] = createSignal(false);
 	const [instrNotice, setInstrNotice] = createSignal<string | null>(null);
 
@@ -130,6 +137,8 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			setSyncPlan(hPlan.plan);
 			setSelectedSyncIds(hPlan.plan.map((item) => item.harnessId));
 			setInstrTargets(iPlan.targets);
+			setInstrSources(iPlan.sources ?? null);
+			setSelectedInstrSyncIds(iPlan.targets.map((t) => t.id));
 		} catch (err) {
 			if (isAbortError(err)) return;
 			setSyncNotice(`Failed to load sync plan: ${toErrorMessage(err)}`);
@@ -202,12 +211,21 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 		}
 	};
 
+	const toggleInstrSelection = (id: string) => {
+		setSelectedInstrSyncIds((prev) =>
+			prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+		);
+	};
+
 	const handleApplyInstructionsSync = async () => {
+		const ids = selectedInstrSyncIds();
+		if (ids.length === 0) return;
 		setInstrLoading(true);
 		setInstrNotice(null);
 		try {
-			const res = await applyInstructionsSyncFiles();
+			const res = await applyInstructionsSyncFiles(ids);
 			setInstrTargets(res.targets);
+			setInstrSources(res.sources ?? null);
 			setInstrNotice(
 				`Instructions synced: ${res.written.length} files written (${res.written.join(', ') || 'no new changes'}), ${res.unchanged.length} unchanged.`,
 			);
@@ -724,7 +742,14 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 												<td class="py-2.5 px-4 font-medium text-slate-900">{item().name}</td>
 												<td class="py-2.5 px-4 font-mono text-slate-600">{item().targetFile}</td>
 												<td class={`py-2.5 px-4 text-right whitespace-nowrap ${st().cls}`}>
-													{st().label}
+													<div>{st().label}</div>
+													<Show when={item().error}>
+														{(errText) => (
+															<div class="text-[11px] text-red-700 font-normal whitespace-normal max-w-xs ml-auto">
+																{errText()}
+															</div>
+														)}
+													</Show>
 												</td>
 											</tr>
 										);
@@ -741,20 +766,53 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">Project Instructions Sync</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Generates <code class="font-mono text-slate-700">AGENTS.md</code>,{' '}
-								<code class="font-mono text-slate-700">CLAUDE.md</code>, Copilot, and OpenCode
-								instructions from pinned SQLite memory
+								Reads canonical <code class="font-mono text-slate-700">AGENTS.md</code> and{' '}
+								<code class="font-mono text-slate-700">.agents/</code> plus pinned SQLite memory to
+								update managed blocks in <code class="font-mono text-slate-700">AGENTS.md</code>,
+								Copilot, and OpenCode instructions
 							</p>
 						</div>
 						<button
 							type="button"
-							disabled={instrLoading()}
+							disabled={instrLoading() || selectedInstrSyncIds().length === 0}
 							onClick={() => void handleApplyInstructionsSync()}
 							class="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 						>
-							{instrLoading() ? 'Syncing...' : 'Sync files'}
+							{instrLoading() ? 'Syncing...' : 'Sync selected'}
 						</button>
 					</div>
+
+					<Show when={instrSources()}>
+						{(src) => (
+							<div class="p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-md space-y-1 text-slate-700">
+								<div class="flex flex-wrap gap-x-4 gap-y-1">
+									<span>
+										<span class="font-medium">AGENTS.md:</span>{' '}
+										{src().agentsMdPresent ? 'present' : 'not yet created'}
+									</span>
+									<span>
+										<span class="font-medium">.agents/ rules:</span> {src().ruleCount}
+									</span>
+									<span>
+										<span class="font-medium">.agents/ skills:</span> {src().skillCount}
+									</span>
+									<span>
+										<span class="font-medium">Pinned memories:</span> {src().memoryCount}
+									</span>
+									<Show when={src().dlpRedactions > 0}>
+										<span class="text-amber-700 font-medium">
+											DLP redactions: {src().dlpRedactions}
+										</span>
+									</Show>
+								</div>
+								<Show when={src().warnings.length > 0}>
+									<ul class="list-disc pl-4 text-amber-800 space-y-0.5">
+										<For each={src().warnings}>{(w) => <li>{w}</li>}</For>
+									</ul>
+								</Show>
+							</div>
+						)}
+					</Show>
 
 					<Show when={instrNotice()}>
 						<div class="p-2.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md">
@@ -762,20 +820,29 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						</div>
 					</Show>
 
-					<div class="flex flex-wrap gap-1.5">
+					<div class="flex flex-wrap gap-2">
 						<For each={instrTargets()} keyed={(t) => t.id}>
 							{(t) => (
-								<button
-									type="button"
-									onClick={() => setSelectedInstrId(t().id)}
-									class={`px-2.5 py-1.5 text-xs font-mono rounded-md transition-colors cursor-pointer ${
-										selectedInstrId() === t().id
-											? 'bg-blue-700 text-white'
-											: 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-									}`}
-								>
-									{t().targetFile}
-								</button>
+								<div class="inline-flex items-center gap-1.5 bg-slate-100 rounded-md pr-1">
+									<input
+										type="checkbox"
+										checked={selectedInstrSyncIds().includes(t().id)}
+										onChange={() => toggleInstrSelection(t().id)}
+										aria-label={`Select ${t().targetFile} for sync`}
+										class="ml-2 h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+									/>
+									<button
+										type="button"
+										onClick={() => setSelectedInstrId(t().id)}
+										class={`px-2.5 py-1.5 text-xs font-mono rounded-md transition-colors cursor-pointer ${
+											selectedInstrId() === t().id
+												? 'bg-blue-700 text-white'
+												: 'text-slate-700 hover:bg-slate-200'
+										}`}
+									>
+										{t().targetFile}
+									</button>
+								</div>
 							)}
 						</For>
 					</div>
@@ -789,6 +856,13 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 										<span class="text-slate-600">{t().label}</span>
 										<span class={st().cls}>{st().label}</span>
 									</div>
+									<Show when={t().error}>
+										{(errText) => (
+											<div class="p-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md">
+												{errText()}
+											</div>
+										)}
+									</Show>
 									<pre class="p-3.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-800 overflow-auto max-h-60 whitespace-pre-wrap">
 										{t().content}
 									</pre>

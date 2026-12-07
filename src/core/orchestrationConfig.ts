@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
-import { RUNTIME_IDS, RuntimeIdSchema } from './errors';
+import { RUNTIME_IDS, RuntimeIdSchema, toErrorMessage } from './errors';
 import type {
 	ArtifactMode,
 	ContextMode,
@@ -1465,6 +1465,103 @@ export function loadOrchestrationConfig(
 		config: verified,
 	});
 	return verified;
+}
+
+export interface RepoOrchestrationSummary {
+	overriddenRoleProfiles: string[];
+	overriddenRuntimes: string[];
+	maxDepth?: number;
+	defaultEffort?: string;
+	highRiskTriggerCount?: number;
+}
+
+/**
+ * Parses and validates a single repo-local orchestration override file
+ * (`.agents/orchestration.local.{yaml,json}`) using untrusted-repo trust rules
+ * without touching `~/.agents/`.
+ */
+export function validateRepoOrchestrationOverride(
+	rawContent: string,
+	filePath: string,
+): { ok: true; summary: RepoOrchestrationSummary } | { ok: false; error: string } {
+	const byteLength = Buffer.byteLength(rawContent, 'utf8');
+	if (byteLength > MAX_OVERRIDE_FILE_BYTES) {
+		return {
+			ok: false,
+			error: `Orchestration override "${filePath}" exceeds maximum size of ${MAX_OVERRIDE_FILE_BYTES} bytes (${byteLength} bytes).`,
+		};
+	}
+
+	if (!rawContent.trim()) {
+		return {
+			ok: true,
+			summary: {
+				overriddenRoleProfiles: [],
+				overriddenRuntimes: [],
+			},
+		};
+	}
+
+	let parsed: unknown;
+	try {
+		parsed = filePath.endsWith('.json') ? JSON.parse(rawContent) : YAML.parse(rawContent);
+	} catch (err) {
+		return {
+			ok: false,
+			error: `Failed to parse "${filePath}": ${toErrorMessage(err)}`,
+		};
+	}
+
+	if (!isPlainObject(parsed)) {
+		return {
+			ok: false,
+			error: `Invalid orchestration override in "${filePath}": expected an object map.`,
+		};
+	}
+
+	try {
+		assertTrustedRepoOverride(parsed, DEFAULT_ORCHESTRATION_CONFIG, filePath);
+	} catch (err) {
+		return {
+			ok: false,
+			error: toErrorMessage(err),
+		};
+	}
+
+	const merged = deepMergeOrchestration(
+		cloneValue(DEFAULT_ORCHESTRATION_CONFIG),
+		parsed,
+	) as OrchestrationConfig;
+	const schemaCheck = safeVerifyOrchestrationConfig(merged);
+	if (!schemaCheck.ok) {
+		return {
+			ok: false,
+			error: `Schema validation failed for "${filePath}": ${schemaCheck.errors.slice(0, 3).join('; ')}`,
+		};
+	}
+
+	const overriddenRoleProfiles = isPlainObject(parsed.roleProfiles)
+		? Object.keys(parsed.roleProfiles).toSorted()
+		: [];
+	const overriddenRuntimes = isPlainObject(parsed.runtimes)
+		? Object.keys(parsed.runtimes).toSorted()
+		: [];
+
+	return {
+		ok: true,
+		summary: {
+			overriddenRoleProfiles,
+			overriddenRuntimes,
+			maxDepth: typeof parsed.max_depth === 'number' ? parsed.max_depth : undefined,
+			defaultEffort:
+				isPlainObject(parsed.effort) && typeof parsed.effort.default === 'string'
+					? parsed.effort.default
+					: undefined,
+			highRiskTriggerCount: Array.isArray(parsed.high_risk_triggers)
+				? schemaCheck.config.high_risk_triggers.length
+				: undefined,
+		},
+	};
 }
 
 export type EffortResolutionSource =

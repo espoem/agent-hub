@@ -25,7 +25,7 @@ import {
 	applyHarnessSync,
 	applyProjectInstructionsSync,
 	buildHarnessSyncPlan,
-	buildProjectInstructions,
+	buildProjectInstructionsPlan,
 	runActiveHealthProbes,
 } from '../core/sync';
 import { mountA2aRoutes, verifyBearerToken } from '../transports/a2aHttp';
@@ -75,6 +75,7 @@ interface CliOpts {
 	runJobId: string | null;
 	checkpointContextId: string | null;
 	write: boolean;
+	ids?: string[];
 }
 
 const CLI_MODE_PRIORITY: ReadonlyArray<Exclude<CliMode, 'mcp'>> = [
@@ -120,6 +121,7 @@ function parseCliOpts(args: string[]): CliOpts {
 			'detect-stale': { type: 'boolean' },
 			'list-plugins': { type: 'boolean' },
 			write: { type: 'boolean' },
+			ids: { type: 'string' },
 			'reset-breaker': { type: 'string' },
 			'export-harness': { type: 'string' },
 			'run-job': { type: 'string' },
@@ -160,6 +162,13 @@ function parseCliOpts(args: string[]): CliOpts {
 		checkpointContextId:
 			typeof values['create-checkpoint'] === 'string' ? values['create-checkpoint'] : null,
 		write: Boolean(values.write),
+		ids:
+			typeof values.ids === 'string'
+				? values.ids
+						.split(',')
+						.map((s) => s.trim())
+						.filter(Boolean)
+				: undefined,
 	};
 }
 
@@ -243,16 +252,19 @@ async function main(): Promise<void> {
 		}
 		case 'sync-harnesses': {
 			if (opts.write) {
-				const res = applyHarnessSync(baseUrl, cliEntry, process.cwd());
+				const res = applyHarnessSync(baseUrl, cliEntry, process.cwd(), opts.ids);
 				process.stdout.write(
 					`${JSON.stringify({ mode: 'write', hubUrl: baseUrl, written: res.written, unchanged: res.unchanged }, null, 2)}\n`,
 				);
 			} else {
-				const plan = buildHarnessSyncPlan(baseUrl, cliEntry, process.cwd()).map((p) => ({
-					harnessId: p.harnessId,
-					targetFile: p.targetFile,
-					status: p.status,
-				}));
+				const plan = buildHarnessSyncPlan(baseUrl, cliEntry, process.cwd())
+					.filter((p) => !opts.ids?.length || opts.ids.includes(p.harnessId))
+					.map((p) => ({
+						harnessId: p.harnessId,
+						targetFile: p.targetFile,
+						status: p.status,
+						...(p.error ? { error: p.error } : {}),
+					}));
 				process.stdout.write(
 					`${JSON.stringify({ mode: 'dry-run', hubUrl: baseUrl, hint: 'Add --write to apply changes', plan }, null, 2)}\n`,
 				);
@@ -263,18 +275,40 @@ async function main(): Promise<void> {
 			const cfg = loadConfig();
 			const memories = store.queryMemories({ limit: 100 });
 			if (opts.write) {
-				const res = applyProjectInstructionsSync(memories, cfg, process.cwd());
+				const res = applyProjectInstructionsSync(memories, cfg, process.cwd(), opts.ids);
 				process.stdout.write(
-					`${JSON.stringify({ mode: 'write', written: res.written, unchanged: res.unchanged }, null, 2)}\n`,
+					`${JSON.stringify(
+						{
+							mode: 'write',
+							written: res.written,
+							unchanged: res.unchanged,
+							sources: res.sources,
+						},
+						null,
+						2,
+					)}\n`,
 				);
 			} else {
-				const targets = buildProjectInstructions(memories, cfg, process.cwd()).map((t) => ({
-					id: t.id,
-					targetFile: t.targetFile,
-					status: t.status,
-				}));
+				const plan = buildProjectInstructionsPlan(memories, cfg, process.cwd());
+				const targets = plan.targets
+					.filter((t) => !opts.ids?.length || opts.ids.includes(t.id))
+					.map((t) => ({
+						id: t.id,
+						targetFile: t.targetFile,
+						status: t.status,
+						...(t.error ? { error: t.error } : {}),
+					}));
 				process.stdout.write(
-					`${JSON.stringify({ mode: 'dry-run', hint: 'Add --write to apply changes', targets }, null, 2)}\n`,
+					`${JSON.stringify(
+						{
+							mode: 'dry-run',
+							hint: 'Add --write to apply changes',
+							targets,
+							sources: plan.sources,
+						},
+						null,
+						2,
+					)}\n`,
 				);
 			}
 			return shutdown(0);

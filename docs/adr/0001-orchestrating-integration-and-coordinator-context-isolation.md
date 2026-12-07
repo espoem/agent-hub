@@ -153,11 +153,11 @@ flowchart LR
 
 ## Decision 4: Canonical `AGENTS.md` and `.agents/` instruction sync
 
-`src/core/sync.ts` currently generates `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` symmetrically from SQLite `memories`, overwriting existing files and ignoring `.agents/`. This behavior will be inverted:
+`src/core/sync.ts` previously generated `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` symmetrically from SQLite `memories`, overwriting existing files and ignoring `.agents/`. That behavior is inverted:
 
-1. **Primary canonical sources.** Treat repository `AGENTS.md` and `.agents/` (`.agents/README.md`, `.agents/skills/`, `.agents/rules/`, `.agents/orchestration.local.yaml`) as the authoritative source of truth.
-2. **Non-destructive managed sync.** When projecting pinned SQLite `memories` and role/ToS summaries into `AGENTS.md`, update only a fenced block (`<!-- agent-hub:managed:start --> ... <!-- agent-hub:managed:end -->`), preserving all human-authored prose and repository rules outside the block.
-3. **Secondary harness projections (no `CLAUDE.md` as primary).** Derive secondary targets (`.github/copilot-instructions.md`, `.opencode/instructions.md`, harness MCP configs in `HARNESS_TARGET_FILES`) from canonical `AGENTS.md`, `.agents/`, and pinned SQLite memories. Remove `CLAUDE.md` from default generated targets so `AGENTS.md` remains the single cross-harness standard.
+1. **Primary canonical sources.** Treat repository `AGENTS.md` (unmanaged prose, bounded at 64 KB) and `.agents/` (`.agents/README.md`, bounded `.agents/rules/**/*.md` up to depth 4 and 4 KB/file / 24 KB total, frontmatter-only `.agents/skills/*/SKILL.md` catalog, and repo-local validated `.agents/orchestration.local.{yaml,json}` summary excluding `~/.agents/` and `.agents/mcp_config.json`) as the authoritative inputs alongside pinned SQLite memories and Phase 1–4 `RoleProfile` metadata.
+2. **Code-fence-aware non-destructive managed blocks.** Apply a uniform CommonMark code-fence-aware managed-block engine (`<!-- agent-hub:managed:start -->` ... `<!-- agent-hub:managed:end -->`) across `agents-md`, `copilot-md`, and `opencode-md`. Replace only inside valid markers (preserving surrounding prose and EOL), append at EOF when unfenced, neutralize embedded markers inside projected bodies, apply `redactSecrets()` before write, enforce `realpathSync` confinement on both reads and target writes, and fail closed atomically on malformed/duplicate markers or symlink write targets.
+3. **Complete removal of `claude-md` primary generation.** Derive secondary **Harness Projections** (`.github/copilot-instructions.md`, `.opencode/instructions.md`) from canonical `AGENTS.md`, `.agents/`, and hub state. Remove `claude-md` (`CLAUDE.md`) from `InstructionTarget` generation targets so `AGENTS.md` remains the single cross-harness standard without touching pre-existing files on disk, while hardening `applyHarnessSync()` to fail closed on malformed existing JSON configs (such as `.agents/mcp_config.json`).
 
 ## Phased rollout and parity exit gate
 

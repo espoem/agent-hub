@@ -87,3 +87,15 @@ _Avoid_: Prompt-only warning, soft heuristic
 **Best-of-N Run**:
 A bounded multi-worktree execution (`2 <= N <= 5`, up to `20` with explicit `allowLarge`) gated by a sandboxed, deterministic `--eval` command that scores candidates and stages only the winning patch for human approval.
 _Avoid_: Unbounded parallel fan-out, unverified auto-apply
+
+**Canonical Instruction Source**:
+The repository-owned instructions and policies (`AGENTS.md` and `.agents/`) maintained by humans and agents as the single authoritative input for harness instructions.
+_Avoid_: Generated-only `AGENTS.md`, SQLite-only rules
+
+**Managed Block**:
+A delimited region inside an instruction document updated idempotently by Agent Hub while preserving all human-authored sections outside its boundaries byte-for-byte.
+_Avoid_: Full-file overwrite, un-fenced append
+
+**Harness Projection**:
+A non-destructive secondary instruction file derived from the **Canonical Instruction Source** and hub operational rules for tools that read harness-specific paths such as Copilot or OpenCode.
+_Avoid_: Primary `CLAUDE.md` peer generation, manually drifted copies

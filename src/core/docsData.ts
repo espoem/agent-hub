@@ -646,9 +646,9 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 					'Agent Hub registers the MCP App (`ui://agent-hub/diff-review`) via `@modelcontextprotocol/ext-apps`. Inside Google Antigravity, Claude Code, or compatible MCP clients, an interactive diff & approval widget renders directly in chat when an `implementer` task finishes.',
 			},
 			{
-				heading: '3. Shared project instructions (AGENTS.md / CLAUDE.md)',
+				heading: '3. Canonical project instructions (AGENTS.md / .agents/)',
 				detail:
-					'Project pinned hub memories into `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md` in one step so every tool follows identical repository rules.',
+					'Read canonical `AGENTS.md` and `.agents/` plus pinned hub memory to update managed blocks in `AGENTS.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` without overwriting human-authored rules.',
 				command: 'npm run hub -- --sync-instructions --write',
 			},
 		],

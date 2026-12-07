@@ -78,7 +78,7 @@ import {
 	applyHarnessSync,
 	applyProjectInstructionsSync,
 	buildHarnessSyncPlan,
-	buildProjectInstructions,
+	buildProjectInstructionsPlan,
 	PROMPT_TEMPLATES,
 	runActiveHealthProbes,
 } from './src/core/sync';
@@ -1015,7 +1015,12 @@ async function startServer() {
 	app.post('/api/sync/harnesses', requireAuth, (req, res) => {
 		const data = parseBody(SyncApplySchema, req.body ?? {}, 'Invalid CLI Sync request.');
 		const cliPath = resolveCliEntryPath(hubPaths.packageRoot);
-		const result = applyHarnessSync(publicUrl, cliPath, process.cwd(), data.ids);
+		let result: ReturnType<typeof applyHarnessSync>;
+		try {
+			result = applyHarnessSync(publicUrl, cliPath, process.cwd(), data.ids);
+		} catch (err) {
+			throw new HttpError(400, toErrorMessage(err));
+		}
 		store.appendEvent({
 			harness: 'ui',
 			eventType: 'sync.harnesses_applied',
@@ -1026,24 +1031,33 @@ async function startServer() {
 		res.json({ ok: true, ...result });
 	});
 
-	// --- Canonical Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions) ---
+	// --- Canonical Project Instructions Sync (AGENTS.md + .agents/ -> Copilot / OpenCode) ---
 	app.get('/api/sync/instructions', (_req, res) => {
 		const cfg = loadConfig();
 		const memories = store.queryMemories({ limit: 100 });
-		res.json({ targets: buildProjectInstructions(memories, cfg, process.cwd()) });
+		res.json(buildProjectInstructionsPlan(memories, cfg, process.cwd()));
 	});
 
 	app.post('/api/sync/instructions', requireAuth, (req, res) => {
 		const data = parseBody(SyncApplySchema, req.body ?? {}, 'Invalid instructions sync request.');
 		const cfg = loadConfig();
 		const memories = store.queryMemories({ limit: 100 });
-		const result = applyProjectInstructionsSync(memories, cfg, process.cwd(), data.ids);
+		let result: ReturnType<typeof applyProjectInstructionsSync>;
+		try {
+			result = applyProjectInstructionsSync(memories, cfg, process.cwd(), data.ids);
+		} catch (err) {
+			throw new HttpError(400, toErrorMessage(err));
+		}
 		store.appendEvent({
 			harness: 'ui',
 			eventType: 'sync.instructions_applied',
 			severity: 'success',
 			message: `Synchronized instruction files (${result.written.join(', ') || 'unchanged'}).`,
-			metadata: { written: result.written, unchanged: result.unchanged },
+			metadata: {
+				written: result.written,
+				unchanged: result.unchanged,
+				warnings: result.sources.warnings,
+			},
 		});
 		res.json({ ok: true, ...result });
 	});
