@@ -149,6 +149,7 @@ const KNOWN_EXPLICIT_TRIGGERS = new Set<HighRiskTriggerId>([
 const SECURITY_PATH_MATCHERS = [
 	'**/auth/**',
 	'**/security/**',
+	'**/security*',
 	'**/*secret*',
 	'**/*token*',
 	'**/sandbox*',

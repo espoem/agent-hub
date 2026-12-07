@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { z } from 'zod';
+import { runBestOfN } from './src/core/bestOfN';
+import { buildDagRootEnvelope } from './src/core/contextFirewall';
 import {
 	COUNCIL_5_AGENTS,
 	COUNCIL_5_UI_DECISIONS,
@@ -39,6 +41,11 @@ import {
 import { buildOtlpTraceExport, evaluatePredictiveQuota } from './src/core/finops';
 import { listHarnessConfigs } from './src/core/harnesses';
 import { defaultLeaseRegistry } from './src/core/nestingLease';
+import {
+	ContextModeSchema,
+	EffortLevelSchema,
+	ExecutionRouteSchema,
+} from './src/core/orchestrationConfig';
 import { detectWorktreeConflicts, parseUnifiedDiffHunks } from './src/core/patchReview';
 import { discoverPlugins } from './src/core/plugins';
 import {
@@ -98,6 +105,15 @@ const DispatchSchema = z.object({
 	contextId: z.string().trim().min(1).max(120).optional(),
 	sourceHarness: HarnessIdSchema.optional(),
 	cwd: z.string().max(512).optional(),
+	route: ExecutionRouteSchema.optional(),
+	contextMode: ContextModeSchema.optional(),
+	effort: EffortLevelSchema.optional(),
+	reviewTargetTaskId: z.string().trim().min(1).max(120).optional(),
+	highRiskTriggers: z.array(z.string().max(64)).max(20).optional(),
+	constraints: z.array(z.string().max(500)).max(20).optional(),
+	deliverable: z.string().max(500).optional(),
+	decisionIds: z.array(z.string().max(120)).max(30).optional(),
+	excludeAgents: z.array(z.string().max(64)).max(20).optional(),
 	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	runGate: z.boolean().optional(),
@@ -105,6 +121,20 @@ const DispatchSchema = z.object({
 	simulateLimitPrimary: z.boolean().optional(),
 	force: z.boolean().optional(),
 	bypassCache: z.boolean().optional(),
+});
+
+const BestOfNSchema = z.object({
+	prompt: z.string().trim().min(3).max(4000),
+	evalCmd: z.string().trim().min(1).max(1000),
+	n: z.number().int().min(1).max(100).optional(),
+	allowLarge: z.boolean().optional(),
+	cwd: z.string().max(512).optional(),
+	role: z.string().max(64).optional(),
+	contextId: z.string().trim().min(1).max(120).optional(),
+	metricRegex: z.string().max(240).optional(),
+	higherIsBetter: z.boolean().optional(),
+	evalTimeoutMs: z.number().int().min(100).max(600_000).optional(),
+	requireApproval: z.boolean().optional(),
 });
 
 const ReviewPatchSchema = z.object({
@@ -517,6 +547,15 @@ async function startServer() {
 			contextId: input.contextId,
 			sourceHarness: input.sourceHarness ?? 'ui',
 			cwd: safeCwd,
+			route: input.route,
+			contextMode: input.contextMode,
+			effort: input.effort,
+			reviewTargetTaskId: input.reviewTargetTaskId,
+			highRiskTriggers: input.highRiskTriggers,
+			constraints: input.constraints,
+			deliverable: input.deliverable,
+			decisionIds: input.decisionIds,
+			excludeAgents: input.excludeAgents,
 			isolate: input.isolate,
 			requireApproval: input.requireApproval,
 			runGate: input.runGate,
@@ -1197,10 +1236,46 @@ async function startServer() {
 				},
 				(nodeReq) => runTaskWithIsolation(cfg, nodeReq),
 			);
-			res.json({ ok: run.status === 'completed', run });
+			res.json({
+				ok: run.status === 'completed',
+				run,
+				envelope: buildDagRootEnvelope(run),
+			});
 		} catch (err) {
 			throw new HttpError(400, toErrorMessage(err));
 		}
+	});
+
+	app.post('/api/best-of-n', requireAuth, async (req, res) => {
+		const data = parseBody(BestOfNSchema, req.body, 'Invalid Best-of-N parameters.');
+		const cfg = loadConfig();
+		let safeCwd: string | undefined;
+		if (data.cwd) {
+			try {
+				safeCwd = confinePath(data.cwd, process.cwd());
+			} catch (err) {
+				throw new HttpError(400, toErrorMessage(err));
+			}
+		}
+		const outcome = await runBestOfN(store, cfg, {
+			prompt: data.prompt,
+			evalCmd: data.evalCmd,
+			n: data.n,
+			allowLarge: data.allowLarge,
+			cwd: safeCwd,
+			role: data.role,
+			contextId: data.contextId,
+			sourceHarness: 'ui',
+			metricRegex: data.metricRegex,
+			higherIsBetter: data.higherIsBetter,
+			evalTimeoutMs: data.evalTimeoutMs,
+			requireApproval: data.requireApproval,
+		});
+		res.json({
+			ok: outcome.ok,
+			result: outcome.result,
+			envelope: outcome.envelope,
+		});
 	});
 
 	// --- A2A Federation Peers ---

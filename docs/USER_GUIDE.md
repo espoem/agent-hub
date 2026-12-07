@@ -11,7 +11,7 @@ Ensure **Node.js >= 26** and **Git** are installed.
 
 ```bash
 cp .env.example .env
-npm install
+bun install
 ```
 
 In `.env`, you can optionally configure:
@@ -32,12 +32,12 @@ Open **`http://localhost:3000`** in your browser. The hub atomically acquires `d
 
 ### Step 3: Run Your First Task
 1. Stay on **Overview & Dispatch** in the left navigation.
-2. Select a role:
-   - **`scout`** — fast read-only repository exploration (with semantic cache and hedged race).
-   - **`architect`** — deeper analysis and change design with automatic fallback.
+2. Select one of the `15` **Role Profiles**:
+   - **`scout`** — fast read-only repository exploration (with semantic cache, **Working-Tree Invariance**, and hedged race).
+   - **`architect`** — deeper analysis and change design across a verified **Fallback Chain**.
    - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval.
-   - **`reviewer`** / **`independent_review`** — cross-family adversarial review and synthesis.
-3. Enter a prompt and click **Run Task**. (If no external CLI tools are installed yet, the hub safely uses the built-in `local-simulator` or local `Ollama`.)
+   - **`reviewer`** / **`juror`** (`independent_review` or `blind_eval`) — cross-family anonymized evaluation via the **PoLL Jury** without author provenance leakage.
+3. Enter a prompt and click **Run Task**. The **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload**, while full **Worker Run** transcripts and the **Provenance Ledger** stay isolated in SQLite v3 **Coordinator Context** (inspectable via `task_inspect` and the Web UI). (If no external CLI tools are installed and simulator fallback is enabled, the hub can run `local-simulator` or local `Ollama`.)
 
 ---
 
@@ -101,7 +101,7 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 1. Dispatch a task in the **`implementer`** role (or enable isolation + approval).
 2. The agent edits files exclusively inside its own temporary `git worktree` branch.
 3. The hub automatically runs the **Test & Lint Gate** and checks for overlapping file edits across other pending tasks.
-4. The task transitions to **`INPUT_REQUIRED`**:
+4. The task transitions to **`input-required`** with an **Escalation Payload** (`patch_approval` or `high_risk_gate`):
    - Inspect the diff split by hunks in the Web UI or directly inside chat via the **MCP App widget**.
    - Select specific hunks and click **Approve**, send feedback (**Request Revision**), or discard the change (**Reject**).
 
@@ -109,10 +109,12 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 
 ## 6. Hierarchical DAG Orchestrator and A2A Federation
 
-### Decomposing Large Tasks into Waves (DAG)
-1. In **Overview & Dispatch**, open the **DAG Orchestrator** panel.
-2. Enter an objective and click **Validate Waves** — the Kahn topological planner arranges nodes into sequential and parallel waves and rejects graphs containing cycles.
-3. Keep **`abortOnFailure`** enabled (wave failures automatically clean up temporary worktrees) and click **Execute DAG**.
+### Decomposing Large Tasks into Waves (DAG) and Best-of-N Runs
+1. In **Overview & Dispatch**, open the **DAG Orchestrator** panel or invoke `dag_execute` / `POST /api/dag/run`.
+2. Declare disjoint **`owns`** globs on concurrent write nodes — pre-spawn `lane-check` `plan` rejects overlapping globs or parallel fan-out on `bugfix` and `sequential_plan` scopes, and post-lane `audit` checks changed files against the immutable `baseCommit`.
+3. Changes touching **High-Risk Triggers** (`security_sensitive`, `public_contract`, `migration`, `architectural`, `broad_scope`, `ui_cli_behavior_change`, `> 300` diff lines, `> 5` files, or `unresolved_disagreement`) automatically enforce cross-family review and stage a `high_risk_gate` **Escalation Payload**.
+4. Keep **`abortOnFailure`** enabled (wave failures automatically clean up temporary worktrees) and click **Execute DAG**.
+5. For competitive candidates gated by a deterministic verification command, run a **Best-of-N Run** (`best_of_n` or `POST /api/best-of-n`, `2 <= N <= 5` or up to `20` with `allowLarge`), scoring worktrees under OS sandboxing and staging only the winning patch for human review.
 
 ### Delegating to a Remote Hub (A2A Federation)
 1. In **Agents & Fallbacks -> A2A Federation**, register a remote hub (HTTPS URL; plain HTTP is permitted only for `localhost`/`127.0.0.1`).
@@ -125,6 +127,7 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 
 - **Checkpoint & Replay**: In **Memory & Handoff**, create an immutable checkpoint of an active thread (anchoring the event cursor, memories, and git HEAD) and replay it into another harness in one click.
 - **Encrypted `.ahub` Bundle**: To move shared memory between work and home machines without cloud sync, enter a passphrase (min. 6 characters), export an `.ahub` bundle (AES-256-GCM + SHA-256 integrity), and import it on the target machine.
+- **Dual-Run Cutover & Vocabulary**: Before retiring external orchestrating skills, follow the **Parity Exit Gate** in [Orchestrating cutover runbook](ORCHESTRATING_CUTOVER.md) and canonical terms in [Domain glossary](../GLOSSARY.md).
 
 ---
 

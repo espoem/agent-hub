@@ -361,7 +361,7 @@ export function createAgentHubMcpServer(
 		'pending-patches-feed',
 		'patches://agent-hub/pending',
 		{
-			title: 'Pending Patches for Approval (INPUT_REQUIRED)',
+			title: 'Pending Patches for Approval',
 			description: 'List of isolated diffs awaiting hunk-level review (supports MCP subscribe).',
 			mimeType: 'application/json',
 		},
@@ -436,15 +436,18 @@ export function createAgentHubMcpServer(
 			}
 			const activeBlindReviewTaskIds = store.listActiveBlindReviewTaskIds();
 			const recentRunsCount = store.listWorkerRuns({ limit: 200 }).length;
+			const dagRunsCount = store.listDagRuns(100).length;
 			const snapshot = {
 				backends: Object.keys(cfgDoc.backends).map((id) => ({
 					id,
 					breaker: store.checkBreaker(id),
 				})),
+				roleProfilesCount: Object.keys(cfgDoc.roleProfiles).length,
 				pendingApprovals,
 				memoriesCount: store.queryMemories({ limit: 200 }).length,
 				checkpointsCount: store.listCheckpoints(100).length,
 				recentRunsCount,
+				dagRunsCount,
 				activeBlindReviewTaskIds,
 				events: store.queryEvents({ limit: 10 }),
 				hunksByTask,
@@ -461,9 +464,13 @@ export function createAgentHubMcpServer(
 		{
 			title: 'Delegate Task by Role',
 			description:
-				'Delegates a task by role (architect, implementer, scout, reviewer) with Coordinator Context isolation and returns a structured CompactResultEnvelope or EscalationPayload without raw diffs or logs.',
+				'Delegates a task by Role Profile (dispatcher, orchestrator, scout, researcher, planner, architect, implementer, verifier, reviewer, juror, challenger, integrator, advisor, designer, visual) with Coordinator Context isolation and returns a structured CompactResultEnvelope or EscalationPayload without raw diffs or logs.',
 			inputSchema: {
-				role: z.string().describe('Role name (architect, implementer, scout, reviewer)'),
+				role: z
+					.string()
+					.describe(
+						'Role profile ID (e.g., scout, architect, implementer, verifier, reviewer, juror, orchestrator)',
+					),
 				prompt: z.string().min(1).describe('Task prompt'),
 				cwd: z.string().optional().describe('Project working directory'),
 				session_id: z
@@ -494,7 +501,11 @@ export function createAgentHubMcpServer(
 				require_approval: z
 					.boolean()
 					.optional()
-					.describe('Pause in INPUT_REQUIRED and require review_patch'),
+					.describe('Pause for human approval and require review_patch'),
+				high_risk_triggers: z
+					.array(z.string())
+					.optional()
+					.describe('Explicit High-Risk Triggers requiring cross-family review and human approval'),
 				effort: z
 					.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 					.optional()
@@ -554,6 +565,7 @@ export function createAgentHubMcpServer(
 				targetFiles: args.target_files,
 				deliverable: args.deliverable,
 				decisionIds: args.decision_ids,
+				highRiskTriggers: args.high_risk_triggers,
 				isolate: args.isolate,
 				requireApproval: args.require_approval,
 				excludeAgents: args.exclude_agents,

@@ -172,14 +172,14 @@ Rollout proceeds through six dependency-linked implementation phases tracked as 
 
 ### Retirement gate for `~/.gemini/config/skills/orchestrating/`
 
-`~/.gemini/config/skills/orchestrating/` will not be retired until all six exit criteria pass in CI (`npm run lint`, `npm test`, `npm run build`):
+`~/.gemini/config/skills/orchestrating/` remains active until the **Parity Exit Gate** passes (`npm run lint`, `npm test`, `npm run build`) and human-supervised **Dual-Run Shadow Verification** succeeds per [`docs/ORCHESTRATING_CUTOVER.md`](../ORCHESTRATING_CUTOVER.md):
 
-1. The **Model Catalog**, `roleProfiles` (`14 role_types`), canonical **Runtime** IDs, two-layer **Context Verifier**, guaranteed **Fallback Chain**, 7-step `effort` resolution and floor clamping, `max_depth: 5`, and `6 high_risk_triggers` are covered by deterministic unit tests in `agent-hub`, with zero legacy aliases or stale model defaults remaining.
-2. Automated tests verify zero provenance leakage (`model`, `family`, `git log`, author identity) across `independent_review` and `blind_eval` prompts, plus post-fallback author-collision re-dispatch.
-3. Root MCP responses (`delegate_role`, `dag_execute`) return `CompactResultEnvelope` or `EscalationPayload` without raw worker transcripts, while SQLite stores full transcripts, provenance, and review rounds inspectable via `task_inspect` and the Web/MCP App UI.
-4. `dag_execute` enforces `lane-check` `plan` and `audit` plus anti-parallelism stop rules on `bugfix` and `sequential_plan` scopes.
-5. `sync_instructions` uses `AGENTS.md` and `.agents/` canonically without writing `CLAUDE.md` as a primary file.
-6. Dual-run shadow verification across at least two real tasks (one Pattern 1 Builder+Verifier, one Pattern 2/5 parallel high-risk change) demonstrates parity with `orchestrating` behavior.
+1. The refreshed **Model Catalog**, `roleProfiles` (`14` `role_types` across `15` profiles), canonical **Runtime** IDs, two-layer **Context Verifier**, fail-closed **Fallback Chain**, 7-step `effort` resolution and floor clamping, `max_depth: 5`, and `6` `high_risk_triggers` pass deterministic forward-only parity tests in `agent-hub`, with zero legacy models or aliases remaining.
+2. Automated tests verify zero provenance leakage (`model`, `family`, `git log`, author identity) across `independent_review` and `blind_eval` **Context Envelopes**, plus post-fallback author-collision re-dispatch and disjoint-family **PoLL Jury** evaluation.
+3. Root MCP, HTTP REST, A2A, and ACP responses (`delegate_role`, `dag_execute`, `best_of_n`, `POST /api/tasks/dispatch`, `POST /api/dag/run`, `POST /api/best-of-n`) enforce **Transport Parity** by returning **Compact Result Envelopes** or **Escalation Payloads** without raw worker transcripts, while SQLite stores full transcripts, **Provenance Ledger** rows, and **Review Rounds** inspectable via `task_inspect` and the Web/MCP App UI (`hub_app_state`).
+4. `dag_execute` and `POST /api/dag/run` enforce `lane-check` `plan` and `audit`, anti-parallelism stop rules on `bugfix` and `sequential_plan` scopes, and `high_risk_triggers` escalation.
+5. `sync_instructions` and `/api/sync/instructions` use **Canonical Instruction Sources** (`AGENTS.md` and `.agents/`) with fenced **Managed Blocks** without generating `CLAUDE.md`.
+6. Human-executed **Dual-Run Shadow Verification** across at least two live cross-harness tasks (Pattern 1 builder-plus-verifier and Pattern 2/5 parallel high-risk change) passes the checklist in [`docs/ORCHESTRATING_CUTOVER.md`](../ORCHESTRATING_CUTOVER.md).
 
 ## Consequences
 
