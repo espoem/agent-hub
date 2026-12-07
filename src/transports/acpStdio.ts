@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { toErrorMessage } from '../core/errors';
-import { runTaskWithIsolation } from '../core/runner';
-import { applyWorkspacePatch, cleanupWorkspace, confinePath } from '../core/sandbox';
+import { confinePath } from '../core/sandbox';
 import { loadConfig, store } from '../core/store';
+import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
 import type { HubConfig, TaskRecord } from '../core/types';
 
 interface AcpSession {
@@ -471,16 +471,21 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 
 						// --- Standalone Local Execution Path (only when explicitly launched with --standalone) ---
 						const cfgDoc = localCfg ?? loadConfig();
+						const safeCwd = confinePath(s.cwd, process.cwd());
 						let streamedAny = false;
-						const res = await runTaskWithIsolation(
+						const dispatched = await dispatchAndPersistTask(
+							store,
 							cfgDoc,
 							{
 								taskId: randomUUID(),
 								role,
 								prompt: promptText,
-								cwd: s.cwd,
+								cwd: safeCwd,
 								contextId: s.sessionId,
 								sourceHarness: 'acp',
+								requireApproval: Boolean(
+									cfgDoc.roleProfiles[role]?.requireApproval ?? cfgDoc.roleProfiles[role]?.isolate,
+								),
 							},
 							{
 								signal: ctrl.signal,
@@ -511,25 +516,25 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 							s.activeController = null;
 						}
 
-						if (res.canceled) {
-							if (res.workspace) cleanupWorkspace(res.workspace);
+						if (dispatched.result.canceled) {
 							sendLine({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'cancelled' } });
 							return;
 						}
 
-						if (!streamedAny && res.text) {
+						const task = dispatched.task;
+						if (!streamedAny && task.outputText) {
 							sendNotification('session/update', {
 								sessionId: s.sessionId,
 								update: {
 									sessionUpdate: 'agent_message_chunk',
-									content: { type: 'text', text: res.text },
+									content: { type: 'text', text: task.outputText },
 								},
 							});
 						}
 
-						if (res.ok && res.workspace && res.diff) {
-							const toolCallId = `patch_${randomUUID().slice(0, 8)}`;
-							const changed = res.changedFiles ?? [];
+						if (task.state === 'input-required' && task.diffText) {
+							const toolCallId = `patch_${task.id.slice(0, 8)}`;
+							const changed = task.pending?.changedFiles ?? [];
 							sendNotification('session/update', {
 								sessionId: s.sessionId,
 								update: {
@@ -538,7 +543,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 									title: `Apply isolated patch (${changed.length} files)`,
 									kind: 'edit',
 									status: 'pending',
-									content: [{ type: 'text', text: res.diff }],
+									content: [{ type: 'text', text: task.diffText }],
 								},
 							});
 
@@ -556,49 +561,46 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 									],
 								})) as { outcome?: { outcome?: string; optionId?: string } };
 
-								if (
-									decision?.outcome?.outcome === 'selected'
-									&& decision.outcome.optionId === 'apply'
-								) {
-									const applied = applyWorkspacePatch(
-										res.workspace.repoDir,
-										res.diff,
-										res.workspace.mode,
-									);
-									sendNotification('session/update', {
-										sessionId: s.sessionId,
-										update: {
-											sessionUpdate: 'tool_call_update',
-											toolCallId,
-											status: applied.ok ? 'completed' : 'failed',
-										},
-									});
+								const action =
+									decision?.outcome?.outcome === 'selected' && decision.outcome.optionId === 'apply'
+										? 'approve'
+										: 'reject';
+
+								const reviewed = await reviewPendingTaskPatch(store, cfgDoc, task.id, {
+									action,
+									actorHarness: 'acp',
+								});
+								sendNotification('session/update', {
+									sessionId: s.sessionId,
+									update: {
+										sessionUpdate: 'tool_call_update',
+										toolCallId,
+										status: action === 'approve' && reviewed.ok ? 'completed' : 'failed',
+									},
+								});
+								if (reviewed.message) {
 									sendNotification('session/update', {
 										sessionId: s.sessionId,
 										update: {
 											sessionUpdate: 'agent_message_chunk',
-											content: { type: 'text', text: `\n\n${applied.message}` },
+											content: { type: 'text', text: `\n\n${reviewed.message}` },
 										},
-									});
-								} else {
-									sendNotification('session/update', {
-										sessionId: s.sessionId,
-										update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed' },
 									});
 								}
 							} catch {
+								await reviewPendingTaskPatch(store, cfgDoc, task.id, {
+									action: 'reject',
+									actorHarness: 'acp',
+									feedback: 'Permission prompt aborted in ACP standalone session.',
+								});
 								sendNotification('session/update', {
 									sessionId: s.sessionId,
 									update: {
 										sessionUpdate: 'agent_message_chunk',
-										content: { type: 'text', text: `\n\n\`\`\`diff\n${res.diff}\n\`\`\`` },
+										content: { type: 'text', text: `\n\n\`\`\`diff\n${task.diffText}\n\`\`\`` },
 									},
 								});
-							} finally {
-								cleanupWorkspace(res.workspace);
 							}
-						} else if (res.workspace) {
-							cleanupWorkspace(res.workspace);
 						}
 
 						sendLine({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });

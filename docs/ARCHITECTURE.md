@@ -8,7 +8,7 @@ This document describes the complete system architecture of **Agent Hub Coordina
 
 1. **Zero-Implicit-State Discipline** — All operational state (tasks, breakers, quotas, policies, sandbox configuration, DAG runs, federated peers, shared memory) is persisted in `node:sqlite` (WAL mode) and validated via Zod v4 schemas.
 2. **ToS-Safe by Default** — `src/core/tosCompliance.ts` enforces each harness provider's Terms of Service. The default `cross-harness-official-cli` mode coordinates distinct unmodified official CLI binaries (including `agy -p` as a subagent per updated Clause 6, ACP, and MCP Apps) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth token extraction, and unattended `cron` / `git-hook` runs without an API key; `strict-api-only` mode is available for enterprise deployments.
-3. **Defense-in-Depth for Code Writes** — The `implementer` role and isolated tasks combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), an automated Test & Lint Gate, worktree conflict detection, and mandatory human-in-the-loop review (including selective hunk application).
+3. **Context Firewall, Defense-in-Depth & Transport Parity** — Worker transcripts, **Provenance Ledger** rows, and **Review Rounds** stay isolated inside SQLite v3 **Coordinator Context** behind a **Context Firewall**, while the **Root Session** receives only **Compact Result Envelopes** or **Escalation Payloads**. The two-layer **Context Verifier** validates **Model Catalog** metadata and live **Runtime** availability before dispatch across `15` **Role Profiles**. The `implementer` role and isolated writes combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), **Lane Ownership** verification (`lane-check`), an automated Test & Lint Gate, worktree conflict detection, **High-Risk Triggers**, and mandatory human-in-the-loop review (including selective hunk application) consistently across MCP, HTTP REST, A2A, ACP, and the MCP App.
 4. **Singleton Daemon and Thin Bridge Clients** — An Express 5 server on port `3000` (bound to `127.0.0.1` by default) atomically acquires `daemon.lock` (`O_CREAT | O_EXCL`, `0600` permissions) so at most one central instance runs per host, sharing a single FIFO queue, `WarmPool`, and `CronScheduler`. All MCP harnesses connect via `agent-hub-http`, and stdio clients (`--mcp`, `--acp`) run as thin bridge processes targeting the central HTTP daemon (auto-starting it when needed).
 
 ---
@@ -35,15 +35,16 @@ flowchart TB
   end
 
   subgraph Core["Orchestration Core (src/core)"]
-    TS["taskService + Routing Policy DSL"]
-    TOS["ToS Compliance Guard"]
+    TS["taskService + Routing Policy DSL + Context Firewall"]
+    MOD["Model Catalog + 15 Role Profiles + Context Verifier"]
+    TOS["ToS Compliance Guard + Nesting Lease"]
     RUN["Runner + EWMA + Circuit Breaker + Warm Pool"]
-    DAG["DAG Orchestrator (Kahn + Parallel Waves)"]
+    DAG["DAG Orchestrator + Lane Ownership + Best-of-N"]
     FED["A2A Federation (HTTPS + authEnvVar)"]
     MEM["Memory (FTS5 + Vector + TTL + Handoff + .ahub)"]
     FIN["FinOps Budgets + Scout Cache + OTLP"]
     SEC["DLP Guard + SHA-256 Hash-Chain + Patch Gate"]
-    SCH["Cron / Git Hook Scheduler + Plugin SDK"]
+    SCH["Cron / Git Hook Scheduler + Sync + Plugin SDK"]
   end
 
   subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
@@ -63,7 +64,7 @@ flowchart TB
   Clients -.->|"remote hubs"| A2A
 
   MCP & A2A & ACP & REST --> TS
-  TS --> TOS --> RUN
+  TS --> MOD --> TOS --> RUN
   TS --> DAG --> RUN
   TS --> FED
   RUN --> MEM & FIN & SEC
@@ -77,20 +78,27 @@ flowchart TB
 
 | Path | Responsibility |
 | :--- | :--- |
-| `server.ts` | Express 5 HTTP singleton daemon (`daemon.lock`), Zod validation, Bearer auth for `/mcp`, `/a2a`, and `/api/*`, Vite/dist UI mounting. |
+| `server.ts` | Express 5 HTTP singleton daemon (`daemon.lock`), Zod validation, Bearer auth for `/mcp`, `/a2a`, and `/api/*` (including `POST /api/tasks/dispatch`, `/api/dag/run`, `/api/best-of-n`), Vite/dist UI mounting. |
 | `src/core/daemon.ts` | Atomic singleton lockfile (`0600`), stale PID auto-recovery, `ensureDaemonRunning()`, `stopDaemon()`, portable `AGENT_HUB_HOME` / `~/.agent-hub` paths. |
-| `src/core/taskService.ts` | Central task orchestration: Routing Policy DSL, dispatch, Test & Lint Gate, selective hunk application. |
-| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), adaptive EWMA ordering, per-vendor FIFO queue, Warm Pool, Shadow A/B benchmark. |
+| `src/core/orchestrationConfig.ts` | Versioned `2026-12-04` **Model Catalog**, `15` **Role Profiles** across `14` `role_types`, **Executor Backends**, Layer 1 **Context Verifier**, and 7-step `effort` resolver with floor clamping. |
+| `src/core/runtimeCatalog.ts` | Layer 2 live CLI **Runtime** catalog probes (`opencode`, `pi`, etc.) and SQLite TTL caching (`runtime_catalog_cache`). |
+| `src/core/contextFirewall.ts` | **Context Firewall** allowlist envelopes (`minimal_handoff`, `decision_log`, `blind_eval`), provenance scrubbing, **Compact Result Envelopes**, and **Escalation Payloads**. |
+| `src/core/nestingLease.ts` | Revocable bounded **Nesting Leases** (`max_depth: 5`, durable `orchestrator` gate, SHA-256 lease token hashing) and cascading abort controllers. |
+| `src/core/taskService.ts` | Shared dispatch/review pipeline (`dispatchAndPersistTask`, `reviewPendingTaskPatch`), Routing Policy DSL, Test & Lint Gate, and selective hunk application across transports. |
+| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), **PoLL Jury** evaluation, **Working-Tree Invariance**, adaptive EWMA ordering, per-vendor FIFO queue, and Warm Pool. |
+| `src/core/laneCheck.ts` | Disjoint **Lane Ownership** planner (`plan`), post-lane immutable base-commit diff auditor (`audit`), and anti-parallelism stop-check enforcement (`bugfix`, `sequential_plan`). |
+| `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
 | `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
-| `src/core/dag.ts` | Kahn topological planner, parallel waves, shared memory propagation, and worktree rollback on failure. |
+| `src/core/dag.ts` | Kahn topological planner, parallel waves, pre-spawn `lane-check`, **High-Risk Triggers**, shared memory propagation, and worktree rollback on failure. |
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + cloud metadata blocking), Agent Card probing, and remote delegation with local fallback. |
-| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`), FTS5 + vector hybrid search, SHA-256 hash chain, breakers, quotas, checkpoints. |
+| `src/core/sync.ts` | Idempotent `agent-hub-http` MCP/ACP harness sync, canonical `AGENTS.md` and `.agents/` **Managed Block** sync, **Harness Projections**, and active health probes. |
+| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 3`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
 | `src/core/security.ts` | DLP secret redaction, SHA-256 hash-chain verification, AES-256-GCM encryption for `.ahub` memory bundles. |
 | `src/core/tosCompliance.ts` | Per-harness ToS policy, config auditing, and runtime guard against subscription policy violations. |
-| `src/transports/mcpServer.ts` | MCP Streamable HTTP server, MCP Prompts, Resource Subscriptions, and MCP App (`ui://agent-hub/diff-review`). |
-| `src/transports/stdioProxy.ts` | Thin MCP stdio-to-HTTP bridge forwarding JSON-RPC requests to the central HTTP daemon. |
-| `src/transports/a2aHttp.ts` | A2A HTTP + SSE server and `/.well-known/agent-card.json` discovery endpoint. |
-| `src/transports/acpStdio.ts` | Agent Client Protocol (ACP) over JSON-RPC stdio for Zed/JetBrains (bridged to the central HTTP daemon by default). |
+| `src/transports/mcpServer.ts` | MCP Streamable HTTP server (`delegate_role`, `dag_execute`, `best_of_n`, `task_inspect`, `review_patch`), MCP Prompts, Resource Subscriptions, and MCP App (`ui://agent-hub/diff-review`, `hub_app_state`). |
+| `src/transports/stdioProxy.ts` | Thin MCP stdio-to-HTTP bridge forwarding JSON-RPC requests and `X-Agent-Hub-Run-Token` lease headers to the central HTTP daemon. |
+| `src/transports/a2aHttp.ts` | A2A HTTP + SSE server (`message/send`, `tasks/get`, `tasks/cancel`), `/.well-known/agent-card.json`, and `dispatchAndPersistTask` parity with **Compact Result Envelopes**. |
+| `src/transports/acpStdio.ts` | Agent Client Protocol (ACP) over JSON-RPC stdio for Zed/JetBrains (bridged to central HTTP daemon by default, standalone via `dispatchAndPersistTask` + `reviewPendingTaskPatch`). |
 | `src/cli/hub.ts` | CLI entry point (`--start`, `--stop`, `--status`, `--mcp`, `--http`, `--acp`, `--sync-harnesses`, `--sync-instructions`, `--verify-chain`, `--health-probe`, `--stats`). |
 
 ---
@@ -120,14 +128,14 @@ sequenceDiagram
     RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
     SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
     opt Isolated write (role implementer / isolate=true)
-      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts
-      GATE-->>RUN: VerificationGateReport (pass/fail)
-      RUN->>DB: Persist task in INPUT_REQUIRED state (awaiting review)
-      API-->>U: Diff + Hunks (Web UI or MCP App widget)
-      U->>API: review(approve / revise / reject, selectedHunks)
+      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts + High-Risk Triggers
+      GATE-->>RUN: VerificationGateReport + EscalationPayload (patch_approval / high_risk_gate)
+      RUN->>DB: Persist input-required task + worker_runs + provenance_ledger in Coordinator Context
+      API-->>U: Compact Result Envelope + Escalation Payload (Web UI or MCP App widget)
+      U->>API: review_patch (approve / revise / reject, selectedHunks)
       API->>DB: Apply approved hunks + cleanup worktree + SHA-256 audit
     end
-    API-->>U: Completed result + OTLP traceId
+    API-->>U: Compact Result Envelope + task_inspect drill-down + OTLP traceId
   end
 ```
 
@@ -193,27 +201,27 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Topological Planner"]
-  KAHN -->|"Cycle / unknown dependency"| ERR["Reject 400 before execution"]
+  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Planner + Lane Ownership + Anti-Parallelism Stop Rules"]
+  KAHN -->|"Cycle / overlap / bugfix fan-out"| ERR["Reject 400 before execution"]
   KAHN -->|"Valid DAG"| W0["Wave 0: Planner (architect / scout)"]
   W0 --> W1
 
-  subgraph W1["Wave 1: Parallel Sub-Tasks (ToS-safe fan-out check)"]
-    N1["Node A (e.g. backend / scout)"]
-    N2["Node B (e.g. tests / review)"]
+  subgraph W1["Wave 1: Disjoint Write Lanes (ToS-safe + Lane Ownership)"]
+    N1["Node A (owns src/core/**)"]
+    N2["Node B (owns src/ui/**)"]
   end
 
   W1 -->|"Failure + abortOnFailure=true"| RB["Rollback: cleanup all wave worktrees + status=rolled-back"]
-  W1 -->|"All OK"| W2["Wave 2: Integrator (synthesize findings + shared memory)"]
+  W1 -->|"Post-lane audit + High-Risk Triggers"| W2["Wave 2: Verifier / PoLL Jury -> Compact Result Envelope or high_risk_gate"]
 
   N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrl() HTTPS + block cloud metadata"}
-  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a tasks/send)"]
+  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a message/send)"]
   REM -->|"Timeout / error"| LOC["Automatic local fallback (local runner)"]
 ```
 
 ---
 
-## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`)
+## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`, `user_version = 3`)
 
 ```mermaid
 erDiagram
@@ -226,6 +234,54 @@ erDiagram
     text diff_text
     text pending_json
     text created_at
+  }
+  WORKER_RUNS {
+    text id PK
+    text task_id
+    text dag_run_id
+    text parent_run_id
+    text context_id
+    text role
+    text agent_id
+    text route
+    text context_mode
+    integer depth
+    integer hop
+    text status
+    integer exit_code
+    integer duration_ms
+  }
+  PROVENANCE_LEDGER {
+    text id PK
+    text worker_run_id
+    text task_id
+    text dag_run_id
+    text artifact_ref
+    text model
+    text family
+    text tier
+    text effort
+    text runtime
+    text harness
+    integer hop
+  }
+  REVIEW_ROUNDS {
+    text id PK
+    text task_id
+    text dag_run_id
+    integer round_index
+    text pattern
+    text status
+    integer unresolved_disagreement
+    text created_at
+  }
+  RUNTIME_CATALOG_CACHE {
+    text runtime_id PK
+    text models_json
+    text entries_json
+    text fetched_at
+    integer ttl_ms
+    text source
   }
   EVENTS {
     integer seq PK
@@ -293,6 +349,10 @@ erDiagram
   }
 
   TASKS ||--o{ EVENTS : "emits events (trace_id)"
+  TASKS ||--o{ WORKER_RUNS : "records runs"
+  TASKS ||--o{ REVIEW_ROUNDS : "tracks blind reviews"
+  WORKER_RUNS ||--o{ PROVENANCE_LEDGER : "logs provenance hops"
+  DAG_RUNS ||--o{ WORKER_RUNS : "spawns lane runs"
   MEMORIES ||--o{ HANDOFFS : "compacts into capsule"
   EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
   DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"

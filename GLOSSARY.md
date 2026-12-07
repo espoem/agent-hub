@@ -99,3 +99,19 @@ _Avoid_: Full-file overwrite, un-fenced append
 **Harness Projection**:
 A non-destructive secondary instruction file derived from the **Canonical Instruction Source** and hub operational rules for tools that read harness-specific paths such as Copilot or OpenCode.
 _Avoid_: Primary `CLAUDE.md` peer generation, manually drifted copies
+
+**Context Firewall**:
+The boundary between the **Root Session** and **Coordinator Context** that admits only compact envelopes and **Escalation Payloads** upward and allowlisted **Context Envelopes** downward.
+_Avoid_: Shared flat log, unguarded prompt pass-through
+
+**Transport Parity**:
+Consistent enforcement of dispatch parameters, **Context Firewall** isolation, **Lane Ownership**, **High-Risk Triggers**, and **Compact Result Envelopes** across MCP, HTTP REST, A2A, ACP, and MCP App interfaces.
+_Avoid_: Transport-specific bypass, partial schema support
+
+**Dual-Run Shadow Verification**:
+Running representative cross-harness tasks through Agent Hub alongside existing workflows to confirm behavioral equivalence before retiring an external skill.
+_Avoid_: Single synthetic check, unverified cutover
+
+**Parity Exit Gate**:
+The combined set of automated invariants and **Dual-Run Shadow Verification** criteria required before retiring the standalone orchestrating skill.
+_Avoid_: Informal readiness claim, skipped gate check

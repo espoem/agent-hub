@@ -186,16 +186,16 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 ## 4. Upgrade Checklist
 
 1. Create an online backup of `data/agent-hub.sqlite`.
-2. Pull the updated source code and run `npm install`.
-3. Verify `npm run lint && npm test && npm run build`.
+2. Pull the updated source code and run `bun install`.
+3. Verify the automated **Parity Exit Gate** (`npm run format && npm run lint && npm test && npm run build`) per [ORCHESTRATING_CUTOVER.md](ORCHESTRATING_CUTOVER.md).
 4. Check `/api/tos/audit` and `/api/sandbox/probe` after restarting.
 5. Verify `npm run hub -- --verify-chain` returns `valid: true`.
 
 ---
 
-## 5. Upgrade and Rollback (Canonical v2 Migration)
+## 5. Upgrade and Rollback (Canonical v2 & SQLite v3 Coordinator Context Migration)
 
-Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`), `HubStore` automatically creates an atomic database snapshot using `VACUUM INTO` at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak`.
+Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`) or upgrading SQLite to **Coordinator Context** schema `user_version = 3` (`worker_runs`, `provenance_ledger`, `review_rounds`), `HubStore` automatically creates an atomic `VACUUM INTO` snapshot at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak` (canonical record migration) or `data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak` (v3 schema migration).
 
 ### Safe Rollback Procedure
 
@@ -207,10 +207,10 @@ Before migrating legacy database records (`coder`, `council`, `pi-agent`, `githu
    ```bash
    git revert <commit-sha>
    ```
-3. Restore the database from the pre-migration snapshot and remove any WAL files from the newer version:
+3. Restore the database from the pre-migration snapshot (`.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
    ```bash
    rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
-   cp data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak data/agent-hub.sqlite
+   cp data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak data/agent-hub.sqlite
    ```
 4. Restart the daemon and reconnect Web UI / MCP / ACP clients.
 

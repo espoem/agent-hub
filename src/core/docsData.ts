@@ -71,15 +71,16 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   end
 
   subgraph Core["Orchestration Core (src/core)"]
-    TS["taskService + Routing Policy DSL"]
-    TOS["ToS Compliance Guard"]
+    TS["taskService + Routing Policy DSL + Context Firewall"]
+    MOD["Model Catalog + 15 Role Profiles + Context Verifier"]
+    TOS["ToS Compliance Guard + Nesting Lease"]
     RUN["Runner + EWMA + Circuit Breaker + Warm Pool"]
-    DAG["DAG Orchestrator (Kahn + Parallel Waves)"]
+    DAG["DAG Orchestrator + Lane Ownership + Best-of-N"]
     FED["A2A Federation (HTTPS + authEnvVar)"]
     MEM["Memory (FTS5 + Vector + TTL + Handoff + .ahub)"]
     FIN["FinOps Budgets + Scout Cache + OTLP"]
     SEC["DLP Guard + SHA-256 Hash-Chain + Patch Gate"]
-    SCH["Cron / Git Hook Scheduler + Plugin SDK"]
+    SCH["Cron / Git Hook Scheduler + Sync + Plugin SDK"]
   end
 
   subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
@@ -99,7 +100,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   Clients -.->|"remote hubs"| A2A
 
   MCP & A2A & ACP & REST --> TS
-  TS --> TOS --> RUN
+  TS --> MOD --> TOS --> RUN
   TS --> DAG --> RUN
   TS --> FED
   RUN --> MEM & FIN & SEC
@@ -119,11 +120,11 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 		title: 'Task Execution, Fallback & Human Approval Sequence',
 		subtitle: 'From dispatch through selective hunk application and audit trail',
 		description:
-			'End-to-end flow of a single task from Routing Policy DSL and ToS checks through Scout cache, predictive 85% pre-handoff, git worktree + sandbox isolation, Test & Lint Gate, and INPUT_REQUIRED.',
+			'End-to-end flow of a single task from Routing Policy DSL, two-layer Context Verifier, and ToS checks through Scout cache, predictive 85% pre-handoff, git worktree + sandbox isolation, High-Risk Triggers, Test & Lint Gate, and Compact Result Envelopes.',
 		mermaid: `sequenceDiagram
   autonumber
   participant U as User / Harness
-  participant API as REST / MCP / A2A
+  participant API as REST / MCP / A2A / ACP
   participant POL as Routing Policy & ToS Guard
   participant RUN as Runner (EWMA + Breaker)
   participant SB as Git Worktree + Sandbox
@@ -136,25 +137,25 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     POL-->>API: Block + reason (tos_blocked)
     API-->>U: 400 / safe rejection without CLI spawn
   else Allowed
-    POL->>RUN: Effective role, isolation, network policy
+    POL->>RUN: Effective Role Profile, isolation, Context Envelope
     RUN->>DB: Check Scout Cache, FinOps budget & quotas (>= 85% pre-handoff)
     RUN->>DB: Load shared memory (FTS5 + hybrid) and handoff capsule
     RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
     SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
     opt Isolated write (role implementer / isolate=true)
-      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts
-      GATE-->>RUN: VerificationGateReport (pass/fail)
-      RUN->>DB: Persist task in INPUT_REQUIRED state (awaiting review)
-      API-->>U: Diff + Hunks (Web UI or MCP App widget)
-      U->>API: review(approve / revise / reject, selectedHunks)
+      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts + High-Risk Triggers
+      GATE-->>RUN: VerificationGateReport + EscalationPayload (patch_approval / high_risk_gate)
+      RUN->>DB: Persist input-required task + worker_runs + provenance_ledger in Coordinator Context
+      API-->>U: Compact Result Envelope + Escalation Payload (Web UI or MCP App widget)
+      U->>API: review_patch (approve / revise / reject, selectedHunks)
       API->>DB: Apply approved hunks + cleanup worktree + SHA-256 audit
     end
-    API-->>U: Completed result + OTLP traceId
+    API-->>U: Compact Result Envelope + task_inspect drill-down + OTLP traceId
   end`,
 		keyTakeaways: [
-			'At 85% of a rolling quota window, a compact handoff capsule is automatically created before a hard rate limit hits.',
-			'Primary agent failures (non-zero exit code / 429 / timeout) open the circuit breaker and seamlessly fall back to the next healthy agent in EWMA order.',
-			'All write edits in the implementer role pass through the Test & Lint Gate and await explicit approval of the full diff or selected hunks.',
+			'Worker transcripts and Provenance Ledger rows stay inside SQLite v3 Coordinator Context; Root Sessions receive only Compact Result Envelopes or Escalation Payloads.',
+			'Primary agent failures (non-zero exit code / 429 / timeout) open the circuit breaker and fall back across verified candidates in the Fallback Chain before failing closed.',
+			'All write edits in the implementer role pass through the Test & Lint Gate, High-Risk Triggers, and explicit human approval of the full diff or selected hunks.',
 		],
 	},
 	{
@@ -229,36 +230,37 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 		title: 'Hierarchical DAG Orchestrator & A2A Multi-Hub Federation',
 		subtitle: 'Parallel waves with rollback + secure delegation to remote workers',
 		description:
-			'Decomposes complex objectives into topologically sorted waves (Kahn algorithm) and optionally delegates selected roles to a remote hub over secured A2A with local fallback.',
+			'Decomposes complex objectives into topologically sorted waves (Kahn algorithm), validates disjoint Lane Ownership and anti-parallelism stop rules, and optionally delegates selected roles over A2A with local fallback.',
 		mermaid: `flowchart TB
-  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Topological Planner"]
-  KAHN -->|"Cycle / unknown dependency"| ERR["Reject 400 before execution"]
+  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Planner + Lane Ownership + Anti-Parallelism Stop Rules"]
+  KAHN -->|"Cycle / overlap / bugfix fan-out"| ERR["Reject 400 before execution"]
   KAHN -->|"Valid DAG"| W0["Wave 0: Planner (architect / scout)"]
   W0 --> W1
 
-  subgraph W1["Wave 1: Parallel Sub-Tasks (ToS-safe fan-out check)"]
-    N1["Node A (e.g. backend / scout)"]
-    N2["Node B (e.g. tests / review)"]
+  subgraph W1["Wave 1: Disjoint Write Lanes (ToS-safe + Lane Ownership)"]
+    N1["Node A (owns src/core/**)"]
+    N2["Node B (owns src/ui/**)"]
   end
 
   W1 -->|"Failure + abortOnFailure=true"| RB["Rollback: cleanup all wave worktrees + status=rolled-back"]
-  W1 -->|"All OK"| W2["Wave 2: Integrator (synthesize findings + shared memory)"]
+  W1 -->|"Post-lane audit + High-Risk Triggers"| W2["Wave 2: Verifier / PoLL Jury -> Compact Result Envelope or high_risk_gate"]
 
   N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrl() HTTPS + block cloud metadata"}
-  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a tasks/send)"]
+  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a message/send)"]
   REM -->|"Timeout / error"| LOC["Automatic local fallback (local runner)"]`,
 		keyTakeaways: [
-			'The default `cross-harness-official-cli` mode coordinates distinct official CLI harnesses in parallel (1 concurrent call per vendor via FIFO queue); unattended cron without an API key stays blocked and `strict-api-only` also blocks `dag_fanout_prohibited`.',
-			'A2A federation never stores tokens in SQLite or the UI — it stores only the server environment variable name (authEnvVar) and blocks unencrypted HTTP outside localhost.',
+			'Pre-spawn lane-check validates pairwise disjoint Lane Ownership globs, rejects overlapping writes, and enforces anti-parallelism stop rules on bugfix and sequential_plan scopes.',
+			'Post-lane diff audits compare against immutable base commits, trigger High-Risk Trigger Pattern 5 PoLL Jury review when needed, and A2A federation reads tokens only from server env vars.',
 		],
 	},
 	{
 		id: 'data-model',
 		number: '06',
-		title: 'SQLite WAL Data Model (data/agent-hub.sqlite)',
-		subtitle: 'Persistence for tasks, cryptographic event log, FTS5 memory, DAG, and federation',
+		title: 'SQLite WAL Data Model (data/agent-hub.sqlite, user_version = 3)',
+		subtitle:
+			'Persistence for Coordinator Context, cryptographic event log, FTS5 memory, DAG, and federation',
 		description:
-			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode for concurrent reads from Web UI, MCP, A2A, and CLI.',
+			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode (user_version = 3) for concurrent reads from Web UI, MCP, A2A, and CLI.',
 		mermaid: `erDiagram
   TASKS {
     text id PK
@@ -269,6 +271,54 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     text diff_text
     text pending_json
     text created_at
+  }
+  WORKER_RUNS {
+    text id PK
+    text task_id
+    text dag_run_id
+    text parent_run_id
+    text context_id
+    text role
+    text agent_id
+    text route
+    text context_mode
+    integer depth
+    integer hop
+    text status
+    integer exit_code
+    integer duration_ms
+  }
+  PROVENANCE_LEDGER {
+    text id PK
+    text worker_run_id
+    text task_id
+    text dag_run_id
+    text artifact_ref
+    text model
+    text family
+    text tier
+    text effort
+    text runtime
+    text harness
+    integer hop
+  }
+  REVIEW_ROUNDS {
+    text id PK
+    text task_id
+    text dag_run_id
+    integer round_index
+    text pattern
+    text status
+    integer unresolved_disagreement
+    text created_at
+  }
+  RUNTIME_CATALOG_CACHE {
+    text runtime_id PK
+    text models_json
+    text entries_json
+    text fetched_at
+    integer ttl_ms
+    text source
   }
   EVENTS {
     integer seq PK
@@ -336,6 +386,10 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   }
 
   TASKS ||--o{ EVENTS : "emits events (trace_id)"
+  TASKS ||--o{ WORKER_RUNS : "records runs"
+  TASKS ||--o{ REVIEW_ROUNDS : "tracks blind reviews"
+  WORKER_RUNS ||--o{ PROVENANCE_LEDGER : "logs provenance hops"
+  DAG_RUNS ||--o{ WORKER_RUNS : "spawns lane runs"
   MEMORIES ||--o{ HANDOFFS : "compacts into capsule"
   EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
   DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"
@@ -349,9 +403,9 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 
 export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> = [
 	{
-		title: 'Zero-Implicit-State Discipline',
+		title: 'Context Firewall & Zero-Implicit-State',
 		detail:
-			'State for tasks, breakers, quotas, policies, sandbox configuration, DAG runs, and federated peers lives in SQLite WAL and typed Zod schemas — no undocumented global caches.',
+			'Worker transcripts, Provenance Ledger rows, Review Rounds, tasks, breakers, quotas, policies, sandbox configuration, DAG runs, and federated peers live in SQLite v3 WAL behind a Context Firewall; Root Sessions receive only Compact Result Envelopes or Escalation Payloads.',
 	},
 	{
 		title: 'ToS-Safe by Default',
@@ -479,7 +533,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 			'Verify active mode (`cross-harness-official-cli` vs `strict-api-only`), unmodified `agy` binary, and absence of OAuth/proxy env vars.',
 		],
 		remediation: [
-			'For user-initiated multi-harness council/race/DAG runs, keep `cross-harness-official-cli` mode (max 1 concurrent run per vendor via FIFO queue); for Antigravity prefer the default agent with `AGENTS.md` / `SKILL.md` instead of `--agent` and consider `useAiCredits: false`.',
+			'For user-initiated multi-harness independent_review, blind_eval, race, or DAG runs, keep `cross-harness-official-cli` mode (max 1 concurrent run per vendor via FIFO queue); for Antigravity prefer the default agent with `AGENTS.md` / `SKILL.md` instead of `--agent` and consider `useAiCredits: false`.',
 			'On an Antigravity 403 lockout do not retry: per updated Clause 6, suspension is isolated to Antigravity/Gemini CLI (without affecting Gmail/Drive/Photos); inspect `myaccount.google.com/permissions` before appealing.',
 			'For unattended cron and git hooks, use API keys or local tiers (`local-llm`, `openrouter-free`) rather than personal subscriptions.',
 		],
@@ -607,8 +661,8 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			{
 				heading: '1. Prepare the environment',
 				detail:
-					'Ensure Node.js >= 26 and git are installed. Optionally copy `.env.example` to `.env` and set `AGENT_HUB_TOKEN` (to protect mutation routes) or `OPENROUTER_API_KEY`.',
-				command: 'cp .env.example .env && npm install',
+					'Ensure Node.js >= 26, Bun, and git are installed. Optionally copy `.env.example` to `.env` and set `AGENT_HUB_TOKEN` (to protect mutation routes) or `OPENROUTER_API_KEY`.',
+				command: 'cp .env.example .env && bun install',
 			},
 			{
 				heading: '2. Start Agent Hub',
@@ -617,9 +671,9 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 				command: 'npm run dev',
 			},
 			{
-				heading: '3. Run your first task and test fallback',
+				heading: '3. Run your first task and test Context Firewall',
 				detail:
-					'In Overview & Dispatch, pick a role (e.g., `scout` for fast read-only exploration or `implementer` for an isolated diff), enter a prompt, and click Run Task. To safely exercise fallback, check the primary-limit simulation toggle.',
+					'In Overview & Dispatch, pick one of the 15 Role Profiles (e.g., `scout` for read-only exploration, `implementer` for isolated edits, `reviewer`/`juror` for blind PoLL Jury evaluation). Root Sessions receive Compact Result Envelopes while SQLite v3 Coordinator Context keeps full transcripts and provenance for `task_inspect`.',
 			},
 		],
 		tips: [
@@ -716,9 +770,9 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			'Break large objectives into waves, delegate to remote machines, and transfer encrypted knowledge.',
 		steps: [
 			{
-				heading: '1. Hierarchical DAG Orchestrator',
+				heading: '1. Hierarchical DAG Orchestrator, Lane Ownership & Best-of-N',
 				detail:
-					'In Overview & Dispatch, open the DAG Orchestrator panel. Enter an objective, click Validate Waves to verify an acyclic plan, and launch execution. With `abortOnFailure` enabled, wave failures clean up temporary worktrees automatically.',
+					'In Overview & Dispatch, declare disjoint `owns` globs on parallel write nodes (`lane-check` rejects overlaps and blocks `bugfix`/`sequential_plan` parallelism). High-Risk Triggers automatically enforce cross-family review and `high_risk_gate`. Use `best_of_n` / `POST /api/best-of-n` to score competitive sandboxed `--eval` worktrees and stage only the winner.',
 			},
 			{
 				heading: '2. A2A Multi-Hub Federation',

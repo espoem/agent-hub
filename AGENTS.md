@@ -21,7 +21,7 @@ Five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `
 
 ### Domain docs
 
-Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`. Keep [README.md](README.md), [GLOSSARY.md](GLOSSARY.md), [docs/adr/](docs/adr/), `docs/` (`ARCHITECTURE.md`, `USER_GUIDE.md`, `RUNBOOK.md`, `ORCHESTRATING_CUTOVER.md`), and [src/core/docsData.ts](src/core/docsData.ts) aligned whenever behavior, schemas, transports, or domain terms change.
 
 ### Verify commands
 

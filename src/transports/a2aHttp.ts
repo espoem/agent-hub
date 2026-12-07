@@ -2,16 +2,30 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { LRUCache } from 'lru-cache';
 import { toErrorMessage } from '../core/errors';
-import { runTaskWithIsolation } from '../core/runner';
-import { cleanupWorkspace } from '../core/sandbox';
+import {
+	ContextModeSchema,
+	EffortLevelSchema,
+	ExecutionRouteSchema,
+} from '../core/orchestrationConfig';
+import { cleanupWorkspace, confinePath } from '../core/sandbox';
 import { loadConfig, store } from '../core/store';
-import { reviewPendingTaskPatch } from '../core/taskService';
-import type { HubConfig, PendingPatch, ProgressEvent, TaskRecord, TaskState } from '../core/types';
+import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
+import type {
+	ContextMode,
+	EffortLevel,
+	ExecutionRoute,
+	HubConfig,
+	PendingPatch,
+	ProgressEvent,
+	RootTaskEnvelope,
+	TaskRecord,
+	TaskState,
+} from '../core/types';
 
 const SSE_HEARTBEAT_MS = 15_000;
 const TERMINAL_STATES = new Set<TaskState>(['completed', 'failed', 'canceled']);
-const APPROVE_RE = /^(approve|apply|ok|ano|yes)\b/i;
-const REJECT_RE = /^(reject|discard|cancel|ne|no)\b/i;
+const APPROVE_RE = /^(approve|apply|ok|yes)\b/i;
+const REJECT_RE = /^(reject|discard|cancel|no)\b/i;
 
 const V1_STATE: Record<TaskState, string> = {
 	submitted: 'TASK_STATE_SUBMITTED',
@@ -35,6 +49,7 @@ interface ActiveTaskRecord extends TaskRecord {
 	artifactName: string;
 	statusMessageId: string;
 	streamedChunks: number;
+	envelope?: RootTaskEnvelope;
 	controller: AbortController;
 	subscribers: Set<SseSubscriber>;
 }
@@ -96,7 +111,7 @@ export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
 	const card: Record<string, unknown> = {
 		name: 'Local Agent Hub',
 		description:
-			'Multi-harness agent coordinator (fallback/race/council, isolated worktree + sandbox, SQLite WAL memory and unified log, INPUT_REQUIRED).',
+			'Multi-harness agent coordinator with Context Firewall isolation, disjoint Lane Ownership, High-Risk Trigger review, and human-in-the-loop patch approval.',
 		version: '2.0.0',
 		supportedInterfaces: [
 			{ url: `${baseUrl}/a2a`, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
@@ -154,8 +169,63 @@ function extractA2aPayload(params: Record<string, unknown>, cfgDoc: HubConfig) {
 	const requireApproval = (structured.requireApproval ?? meta.requireApproval) as
 		| boolean
 		| undefined;
-	const exclude_agents = (structured.exclude_agents || meta.exclude_agents) as string[] | undefined;
+	const excludeAgentsRaw =
+		structured.excludeAgents
+		?? structured.exclude_agents
+		?? meta.excludeAgents
+		?? meta.exclude_agents;
+	const excludeAgents = Array.isArray(excludeAgentsRaw)
+		? excludeAgentsRaw.map((x) => String(x)).filter(Boolean)
+		: undefined;
 	const force = Boolean(structured.force ?? meta.force ?? false);
+	const rawRoute = structured.route ?? meta.route;
+	const routeParse = typeof rawRoute === 'string' ? ExecutionRouteSchema.safeParse(rawRoute) : null;
+	const route: ExecutionRoute | undefined = routeParse?.success ? routeParse.data : undefined;
+	const rawContextMode =
+		structured.contextMode ?? structured.context_mode ?? meta.contextMode ?? meta.context_mode;
+	const ctxParse =
+		typeof rawContextMode === 'string' ? ContextModeSchema.safeParse(rawContextMode) : null;
+	const contextMode: ContextMode | undefined = ctxParse?.success ? ctxParse.data : undefined;
+	const rawEffort = structured.effort ?? meta.effort;
+	const effortParse = typeof rawEffort === 'string' ? EffortLevelSchema.safeParse(rawEffort) : null;
+	const effort: EffortLevel | undefined = effortParse?.success ? effortParse.data : undefined;
+	const rawReviewTarget =
+		structured.reviewTargetTaskId
+		?? structured.review_target_task_id
+		?? meta.reviewTargetTaskId
+		?? meta.review_target_task_id;
+	const reviewTargetTaskId =
+		typeof rawReviewTarget === 'string' && rawReviewTarget.trim()
+			? rawReviewTarget.trim()
+			: undefined;
+	const rawTriggers =
+		structured.highRiskTriggers
+		?? structured.high_risk_triggers
+		?? meta.highRiskTriggers
+		?? meta.high_risk_triggers;
+	const highRiskTriggers = Array.isArray(rawTriggers)
+		? rawTriggers.map((x) => String(x)).filter(Boolean)
+		: undefined;
+	const rawConstraints = structured.constraints ?? meta.constraints;
+	const constraints = Array.isArray(rawConstraints)
+		? rawConstraints.map((x) => String(x)).filter(Boolean)
+		: undefined;
+	const rawTargetFiles =
+		structured.targetFiles ?? structured.target_files ?? meta.targetFiles ?? meta.target_files;
+	const targetFiles = Array.isArray(rawTargetFiles)
+		? rawTargetFiles.map((x) => String(x)).filter(Boolean)
+		: undefined;
+	const rawDecisionIds =
+		structured.decisionIds ?? structured.decision_ids ?? meta.decisionIds ?? meta.decision_ids;
+	const decisionIds = Array.isArray(rawDecisionIds)
+		? rawDecisionIds.map((x) => String(x)).filter(Boolean)
+		: undefined;
+	const rawDeliverable = structured.deliverable ?? meta.deliverable;
+	const deliverable =
+		typeof rawDeliverable === 'string' && rawDeliverable.trim() ? rawDeliverable.trim() : undefined;
+	const runGate = (structured.runGate ?? structured.run_gate ?? meta.runGate ?? meta.run_gate) as
+		| boolean
+		| undefined;
 
 	if (!role && !agent && prompt) {
 		const m = prompt.match(/^[@/]([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/);
@@ -183,8 +253,18 @@ function extractA2aPayload(params: Record<string, unknown>, cfgDoc: HubConfig) {
 		cwd,
 		isolate,
 		requireApproval,
-		exclude_agents,
+		runGate,
+		excludeAgents,
 		force,
+		route,
+		contextMode,
+		effort,
+		reviewTargetTaskId,
+		highRiskTriggers,
+		constraints,
+		targetFiles,
+		decisionIds,
+		deliverable,
 	};
 }
 
@@ -250,6 +330,7 @@ function serializeTask(record: ActiveTaskRecord, isV1: boolean, historyLength?: 
 		metadata: {
 			...(record.role ? { role: record.role } : {}),
 			...(record.handledBy ? { handledBy: record.handledBy } : {}),
+			...(record.envelope ? { envelope: record.envelope } : {}),
 			...(record.pending
 				? { awaitingApproval: true, changedFiles: record.pending.changedFiles }
 				: {}),
@@ -447,6 +528,7 @@ function settleTask(
 		statusText?: string;
 		handledBy?: string | null;
 		pending?: PendingPatch | null;
+		envelope?: RootTaskEnvelope;
 	} = {},
 ) {
 	const nowIso = new Date().toISOString();
@@ -455,6 +537,9 @@ function settleTask(
 	record.updatedAt = nowIso;
 	record.statusMessageId = msgId;
 	record.pending = opts.pending ?? null;
+	if (opts.envelope) {
+		record.envelope = opts.envelope;
+	}
 	if (opts.handledBy) {
 		record.handledBy = opts.handledBy;
 		record.artifactName = `Output (${opts.handledBy})`;
@@ -462,6 +547,9 @@ function settleTask(
 
 	if (record.streamedChunks > 0) {
 		if (nextState === 'completed' || nextState === 'input-required') {
+			if (opts.outputText) {
+				record.outputText = opts.outputText;
+			}
 			record.history.push({ messageId: randomUUID(), role: 'agent', text: record.outputText });
 			broadcast(record, {
 				type: 'artifact-chunk',
@@ -612,6 +700,7 @@ function executeA2aTurn(
 							: outcome.task.statusText,
 					handledBy: outcome.task.handledBy,
 					pending: outcome.task.pending,
+					envelope: outcome.envelope,
 				});
 				return;
 			}
@@ -630,56 +719,69 @@ function executeA2aTurn(
 				return;
 			}
 
-			const roleCfg = payload.role ? cfgDoc.roleProfiles[payload.role] : null;
-			const requireApproval = Boolean(payload.requireApproval ?? roleCfg?.requireApproval ?? false);
-			const reqObj = {
-				taskId: record.id,
-				role: payload.role,
-				agent: payload.agent,
-				prompt: payload.prompt,
-				cwd: payload.cwd,
-				contextId: record.contextId,
-				sourceHarness: 'a2a' as const,
-				isolate: payload.isolate,
-				requireApproval,
-				force: payload.force,
-				exclude_agents: payload.exclude_agents,
-			};
-
-			const res = await runTaskWithIsolation(cfgDoc, reqObj, hooks);
-			if (res.canceled) {
-				if (res.workspace) cleanupWorkspace(res.workspace);
-				settleTask(record, 'canceled', { statusText: res.text });
-				return;
-			}
-			if (!res.ok) {
-				if (res.workspace) cleanupWorkspace(res.workspace);
-				settleTask(record, 'failed', { statusText: res.text });
-				return;
+			let safeCwd: string | undefined;
+			if (payload.cwd) {
+				try {
+					safeCwd = confinePath(payload.cwd, process.cwd());
+				} catch (err) {
+					settleTask(record, 'failed', { statusText: toErrorMessage(err) });
+					return;
+				}
 			}
 
-			if (res.workspace && res.diff && requireApproval) {
-				const pending: PendingPatch = {
-					...res.workspace,
-					diff: res.diff,
-					changedFiles: res.changedFiles ?? [],
-					req: reqObj,
-				};
-				settleTask(record, 'input-required', {
-					outputText: res.text,
-					diffText: res.diff,
-					handledBy: res.handledBy,
-					pending,
-					statusText: `Changed files (${pending.changedFiles.length}): review the diff. Reply 'approve', 'reject', or revision feedback.`,
+			const dispatched = await dispatchAndPersistTask(
+				store,
+				cfgDoc,
+				{
+					taskId: record.id,
+					role: payload.role,
+					agent: payload.agent,
+					prompt: payload.prompt,
+					cwd: safeCwd,
+					contextId: record.contextId,
+					sourceHarness: 'a2a',
+					route: payload.route,
+					contextMode: payload.contextMode,
+					effort: payload.effort,
+					reviewTargetTaskId: payload.reviewTargetTaskId,
+					highRiskTriggers: payload.highRiskTriggers,
+					constraints: payload.constraints,
+					deliverable: payload.deliverable,
+					decisionIds: payload.decisionIds,
+					targetFiles: payload.targetFiles,
+					isolate: payload.isolate,
+					requireApproval: payload.requireApproval,
+					runGate: payload.runGate,
+					force: payload.force,
+					excludeAgents: payload.excludeAgents,
+				},
+				hooks,
+			);
+
+			if (dispatched.result.canceled) {
+				settleTask(record, 'canceled', {
+					statusText: dispatched.task.statusText || dispatched.result.text,
+					envelope: dispatched.envelope,
+				});
+				return;
+			}
+			if (!dispatched.ok && dispatched.task.state !== 'input-required') {
+				settleTask(record, dispatched.task.state, {
+					outputText: dispatched.task.outputText,
+					statusText: dispatched.task.statusText || dispatched.result.text,
+					handledBy: dispatched.task.handledBy,
+					envelope: dispatched.envelope,
 				});
 				return;
 			}
 
-			if (res.workspace) cleanupWorkspace(res.workspace);
-			settleTask(record, 'completed', {
-				outputText: res.text,
-				diffText: res.diff,
-				handledBy: res.handledBy,
+			settleTask(record, dispatched.task.state, {
+				outputText: dispatched.task.outputText,
+				diffText: dispatched.task.diffText,
+				statusText: dispatched.task.statusText,
+				handledBy: dispatched.task.handledBy,
+				pending: dispatched.task.pending,
+				envelope: dispatched.envelope,
 			});
 		} catch (err) {
 			settleTask(record, record.controller.signal.aborted ? 'canceled' : 'failed', {
