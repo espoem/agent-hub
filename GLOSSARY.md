@@ -63,3 +63,15 @@ _Avoid_: Handled-by banner, fallback log string
 **Review Round**:
 One evaluation pass over artifacts or anonymized candidates inside the **Coordinator Context**, holding the candidate mapping, reviewer scores, evidence, and disagreement state.
 _Avoid_: Council turn, review chat
+
+**Nesting Lease**:
+A time-bounded, revocable capability granted exclusively to a durable `orchestrator` **Worker Run** below the leaf depth limit, authorizing scoped child delegation within a bounded subtree budget.
+_Avoid_: Self-reported depth header, ambient parent token
+
+**Working-Tree Invariance**:
+The post-execution guarantee that a read-only **Worker Run** leaves tracked and untracked repository files unchanged, failing closed with exact dirty paths if violated.
+_Avoid_: Silent auto-revert, best-effort read-only prompt
+
+**PoLL Jury**:
+A panel of three to four cheap or standard **Worker Runs** from disjoint model families evaluating anonymized candidates in a `blind_eval` **Review Round** using structured votes over at most two fresh rounds.
+_Avoid_: Legacy council, named multi-model summary

@@ -771,7 +771,7 @@ export function subscribeEventStream(
 			// ignore malformed event
 		}
 	});
-	es.onerror = () => onStatusChange?.(false);
+	es.addEventListener('error', () => onStatusChange?.(false));
 	return () => {
 		es.close();
 		onStatusChange?.(false);

@@ -6,8 +6,25 @@ import { stripProvenanceBanners } from './contextFirewall';
 import { RUNTIME_IDS, toErrorMessage } from './errors';
 import { evaluatePredictiveQuota } from './finops';
 import { DEFAULT_HARNESS_QUEUE_CONFIG, HarnessQueueManager } from './harnessQueue';
+import {
+	buildApiReasoningPayload,
+	buildBackendCliArgs,
+	DispatchInvariantError,
+	probeLiveCatalogsWithFallback,
+	resolveDirectBackendCandidate,
+	resolveDispatchPlan,
+	snapshotGitWorkingTree,
+	validateDispatchInvariants,
+	verifyWorkingTreeInvariance,
+} from './dispatchPlanner';
+import {
+	DEFAULT_MAX_NESTED_RUNS_PER_TASK,
+	defaultLeaseRegistry,
+	MAX_NESTING_DEPTH,
+} from './nestingLease';
 import { DEFAULT_ORCHESTRATION_CONFIG } from './orchestrationConfig';
 import { evaluateRoutingPolicy, rankAgentsAdaptive } from './policies';
+import { runBlindEvalPanel, runIndependentReview } from './reviewPanel';
 import {
 	cleanupWorkspace,
 	collectWorkspaceDiff,
@@ -26,7 +43,6 @@ import {
 } from './tosCompliance';
 import type {
 	AdaptiveAgentScore,
-	EffortLevel,
 	ExecutionHooks,
 	ExecutionOrigin,
 	ExecutionRequest,
@@ -36,15 +52,16 @@ import type {
 	HarnessQueueLaneSnapshot,
 	HubConfig,
 	HubDefaults,
-	ModelTier,
 	ProgressEvent,
 	QuotaCheck,
+	ResolvedDispatchCandidate,
 	RoleProfileConfig,
 	RuntimeId,
 	ShadowBenchmarkResult,
 	ShadowRunBranch,
 	VerificationGateReport,
 	WarmDaemonConfig,
+	WorkingTreeInvarianceResult,
 	WorkspaceHandle,
 } from './types';
 
@@ -498,20 +515,17 @@ async function runCliAgent(
 	}
 
 	const session = hubStore.getSession(req.contextId, agentId);
-	const rawArgs = (cfg.args ?? []).map((a) => (a === '{prompt}' ? req.prompt : a));
-	const extraArgs: string[] = [];
-	if (warmAttached && Array.isArray(cfg.warm?.attachArgs)) {
-		extraArgs.push(...cfg.warm.attachArgs);
-	}
 	const nativeSessionId = session.nativeSessionId;
-	if (nativeSessionId && Array.isArray(cfg.resumeArgs)) {
-		extraArgs.push(...cfg.resumeArgs.map((a) => (a === '{sessionId}' ? nativeSessionId : a)));
-	}
-
-	const finalArgs =
-		cfg.cmd === 'opencode' && rawArgs[0] === 'run'
-			? [rawArgs[0], ...extraArgs, ...rawArgs.slice(1)]
-			: [...extraArgs, ...rawArgs];
+	const finalArgs = buildBackendCliArgs({
+		backendId: agentId,
+		cfg,
+		prompt: req.prompt,
+		candidate: req.resolvedCandidate,
+		sessionId: nativeSessionId,
+		attachArgs: warmAttached ? cfg.warm?.attachArgs : undefined,
+		readOnly: req.readOnly,
+		canNest: req.canNest,
+	});
 
 	const sandboxConfig = hubStore.getSandboxConfig(defaults.sandboxConfig);
 	const sandboxed = req.isolate
@@ -545,11 +559,20 @@ async function runCliAgent(
 		maxCooldownMs: cfg.maxCooldownMs ?? defaults.maxCooldownMs,
 	};
 
+	const baseDepth = req.depth ?? getRuntimeContext().depth;
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		...cfg.env,
-		AGENT_HUB_DEPTH: String(getRuntimeContext().depth + 1),
+		AGENT_HUB_DEPTH: String(baseDepth + 1),
 	};
+	if (req.canNest && req.nestingToken) {
+		env.AGENT_HUB_RUN_TOKEN = req.nestingToken;
+		if (req.workerRunId) env.AGENT_HUB_PARENT_RUN_ID = req.workerRunId;
+	} else {
+		delete env.AGENT_HUB_TOKEN;
+		delete env.AGENT_HUB_RUN_TOKEN;
+		delete env.AGENT_HUB_PARENT_RUN_ID;
+	}
 	for (const k of cfg.unsetEnv ?? []) delete env[k];
 
 	return new Promise<ExecutionResult>((resolvePromise) => {
@@ -869,7 +892,8 @@ async function readOpenRouterSseStream(
 	};
 
 	try {
-		while (!doneSignal && !streamError) {
+		for (;;) {
+			if (doneSignal || streamError) break;
 			const { value, done } = await reader.read();
 			if (done) break;
 			buffer += decoder.decode(value, { stream: true });
@@ -913,7 +937,10 @@ async function runOpenRouterChain(
 		};
 	}
 
-	const models = Array.isArray(cfg.models) ? cfg.models : [];
+	const rawModels = Array.isArray(cfg.models) ? cfg.models : [];
+	const models = req.resolvedCandidate?.model
+		? [req.resolvedCandidate.model, ...rawModels.filter((m) => m !== req.resolvedCandidate?.model)]
+		: rawModels;
 	if (models.length === 0) return { ok: false, text: 'OpenRouter nemá nastavené modely.' };
 
 	const effectiveForce =
@@ -1017,6 +1044,12 @@ async function runOpenRouterChain(
 					messages,
 					stream: wantStream,
 					...(cfg.maxTokens ? { max_tokens: cfg.maxTokens } : {}),
+					...buildApiReasoningPayload(
+						DEFAULT_ORCHESTRATION_CONFIG,
+						model,
+						req.resolvedCandidate?.effort ?? req.effort ?? 'medium',
+						req.resolvedCandidate?.runtimeEffort ?? req.effort ?? 'medium',
+					),
 				}),
 				signal: AbortSignal.any(signals),
 			});
@@ -1151,6 +1184,7 @@ async function runOpenRouterChain(
 				ok: true,
 				handledBy: `${agentId} (${model})`,
 				handledHarness: cfg.harness,
+				model,
 				text: content,
 				ttftMs,
 				durationMs,
@@ -1234,7 +1268,7 @@ async function runLocalLlmAgent(
 	}
 
 	const session = hubStore.getSession(req.contextId, agentId);
-	const model = models[0];
+	const model = req.resolvedCandidate?.model || models[0];
 	const startedAt = Date.now();
 
 	onProgress?.({
@@ -1263,6 +1297,12 @@ async function runLocalLlmAgent(
 				messages,
 				stream: false,
 				...(cfg.maxTokens ? { max_tokens: cfg.maxTokens } : {}),
+				...buildApiReasoningPayload(
+					DEFAULT_ORCHESTRATION_CONFIG,
+					model,
+					req.resolvedCandidate?.effort ?? req.effort ?? 'medium',
+					req.resolvedCandidate?.runtimeEffort ?? req.effort ?? 'medium',
+				),
 			}),
 			signal: AbortSignal.any(signals),
 		});
@@ -1330,6 +1370,7 @@ async function runLocalLlmAgent(
 			ok: true,
 			handledBy: `${agentId} (${model})`,
 			handledHarness: cfg.harness,
+			model,
 			text: content,
 			ttftMs: durationMs,
 			durationMs,
@@ -1368,28 +1409,58 @@ function resolveNextFallbackHarness(
 			return nextCfg.harness;
 		}
 	}
-	return currentHarness === 'local-llm' ? 'hub-simulator' : 'local-llm';
+	return 'local-llm';
 }
 
 function resolveAttemptProvenance(
 	cfgDoc: HubConfig,
 	agentId: string,
-	cfg: ExecutorBackendConfig,
 	req: ExecutionRequest,
 	res: ExecutionResult,
-): { model: string; family: string; tier: ModelTier; effort: EffortLevel; runtime: RuntimeId } {
-	const roleProfile = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
-	const model = res.model ?? cfg.models?.[0] ?? agentId;
-	const catalogEntry = DEFAULT_ORCHESTRATION_CONFIG.catalog.models[model];
-	const runtime: RuntimeId = (RUNTIME_IDS as readonly string[]).includes(cfg.harness)
-		? (cfg.harness as RuntimeId)
-		: 'hub-simulator';
+): ResolvedDispatchCandidate {
+	if (req.resolvedCandidate && req.resolvedCandidate.backendId === agentId) {
+		return {
+			...req.resolvedCandidate,
+			model: res.model ?? req.resolvedCandidate.model,
+			family: res.modelFamily ?? req.resolvedCandidate.family,
+			tier: res.modelTier ?? req.resolvedCandidate.tier,
+			effort: res.effort ?? req.resolvedCandidate.effort,
+		};
+	}
+	const direct = resolveDirectBackendCandidate(
+		cfgDoc,
+		agentId,
+		req.role || cfgDoc.defaults.defaultRole,
+		req.effort,
+		DEFAULT_ORCHESTRATION_CONFIG,
+	);
+	if (direct) {
+		return {
+			...direct,
+			model: res.model ?? direct.model,
+			family: res.modelFamily ?? direct.family,
+			tier: res.modelTier ?? direct.tier,
+			effort: res.effort ?? direct.effort,
+		};
+	}
+	const cfg = cfgDoc.backends[agentId];
+	const fallbackRuntime: RuntimeId =
+		cfg && (RUNTIME_IDS as readonly string[]).includes(cfg.harness)
+			? (cfg.harness as RuntimeId)
+			: 'hub-simulator';
 	return {
-		model,
-		family: res.modelFamily ?? catalogEntry?.family ?? cfg.harness,
-		tier: res.modelTier ?? catalogEntry?.tier ?? roleProfile?.modelTier ?? 'standard',
-		effort: res.effort ?? roleProfile?.effort ?? 'medium',
-		runtime,
+		backendId: agentId,
+		runtime: fallbackRuntime,
+		harness: cfg?.harness ?? 'hub-simulator',
+		model: res.model ?? cfg?.models?.[0] ?? agentId,
+		family: res.modelFamily ?? cfg?.harness ?? agentId,
+		tier: res.modelTier ?? 'standard',
+		requestedEffort: res.effort ?? req.effort ?? 'medium',
+		effort: res.effort ?? req.effort ?? 'medium',
+		runtimeEffort: res.effort ?? req.effort ?? 'medium',
+		clamped: 'none',
+		capabilities: [],
+		stage: 'direct_backend',
 	};
 }
 
@@ -1659,50 +1730,152 @@ export async function executeAgent(
 		releaseQueueSlot = slot.release;
 	}
 
+	const effectiveTaskId = req.taskId || req.dagRunId || req.contextId || 'standalone';
+	const roleCfg = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
+	const readOnly = Boolean(req.readOnly ?? roleCfg?.readOnly ?? false);
+	const roleType = roleCfg?.roleType ?? req.role ?? null;
+	const effectiveRoute = req.route ?? 'ephemeral';
+	const currentDepth = req.depth ?? getRuntimeContext().depth;
+	const maxDepth = cfgDoc.defaults.maxDepth ?? MAX_NESTING_DEPTH;
+	const maxNested = cfgDoc.defaults.maxNestedRunsPerTask ?? DEFAULT_MAX_NESTED_RUNS_PER_TASK;
+
+	const activeRun = hubStore.startWorkerRun({
+		taskId: effectiveTaskId,
+		dagRunId: req.dagRunId ?? null,
+		parentRunId: req.parentRunId ?? null,
+		contextId: req.contextId,
+		role: req.role ?? null,
+		agentId,
+		route: effectiveRoute,
+		contextMode: req.contextMode ?? 'minimal_handoff',
+		depth: currentDepth,
+		hop: req.attemptHop ?? 0,
+		prompt: req.prompt,
+	});
+
+	const runAbortController = new AbortController();
+	const onExternalAbort = () => {
+		if (!runAbortController.signal.aborted) {
+			runAbortController.abort();
+		}
+	};
+	if (hooks.signal?.aborted) {
+		runAbortController.abort();
+	} else {
+		hooks.signal?.addEventListener('abort', onExternalAbort, { once: true });
+	}
+
+	const childDepth = currentDepth + 1;
+	const activeDescendants = hubStore.countNestedRunsForRootTask(effectiveTaskId);
+	const issuedLease =
+		childDepth < maxDepth
+			? defaultLeaseRegistry.issueLease({
+					rootTaskId: effectiveTaskId,
+					taskId: effectiveTaskId,
+					workerRunId: activeRun.id,
+					parentRunId: req.parentRunId ?? null,
+					depth: childDepth,
+					maxDepth,
+					roleType,
+					route: effectiveRoute,
+					readOnly,
+					activeDescendants,
+					maxNestedRunsPerTask: maxNested,
+					abortController: runAbortController,
+				})
+			: null;
+
+	if (!issuedLease) {
+		defaultLeaseRegistry.registerAbortHandle(
+			activeRun.id,
+			req.parentRunId ?? null,
+			runAbortController,
+		);
+	}
+
+	const invarianceCwd = req.cwd ? resolve(req.cwd) : process.cwd();
+	const baselineTree = readOnly ? snapshotGitWorkingTree(invarianceCwd) : null;
+
+	const runReq: ExecutionRequest = {
+		...req,
+		workerRunId: activeRun.id,
+		readOnly,
+		canNest: Boolean(issuedLease),
+		nestingToken: issuedLease?.rawToken,
+	};
+	const runHooks: ExecutionHooks = {
+		...hooks,
+		signal: runAbortController.signal,
+	};
+
 	const attemptStartedAt = Date.now();
 	let res: ExecutionResult | undefined;
 	try {
 		if (cfg.type === 'simulator') {
-			res = await runSimulatorAgent(agentId, cfg, req, hubStore, hooks);
+			res = await runSimulatorAgent(agentId, cfg, runReq, hubStore, runHooks);
 		} else if (cfg.type === 'openrouter') {
-			res = await runOpenRouterChain(agentId, cfg, req, cfgDoc.defaults, hubStore, hooks);
+			res = await runOpenRouterChain(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
 		} else if (cfg.type === 'local-llm') {
-			res = await runLocalLlmAgent(agentId, cfg, req, cfgDoc.defaults, hubStore, hooks);
+			res = await runLocalLlmAgent(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
 		} else {
-			res = await runCliAgent(agentId, cfg, req, cfgDoc.defaults, hubStore, hooks);
+			res = await runCliAgent(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
 		}
 	} finally {
+		hooks.signal?.removeEventListener('abort', onExternalAbort);
+		defaultLeaseRegistry.revokeLeaseByRunId(activeRun.id, true);
 		const skippedLocalPreCheck =
 			Boolean(res?.skipped) || /spawn error|Chybí proměnná prostředí/i.test(res?.text ?? '');
 		releaseQueueSlot?.(!skippedLocalPreCheck);
 	}
 
+	let invarianceResult: WorkingTreeInvarianceResult | undefined;
+	if (readOnly && baselineTree) {
+		invarianceResult = verifyWorkingTreeInvariance(invarianceCwd, baselineTree);
+		if (!invarianceResult.passed) {
+			const msg = `read_only_invariance_violation: read_only worker "${agentId}" modifikoval pracovní strom (${invarianceResult.dirtyPaths.join(', ')}).`;
+			hubStore.appendEvent({
+				traceId: req.traceId,
+				taskId: effectiveTaskId,
+				contextId: req.contextId,
+				harness: cfg.harness,
+				agentId,
+				eventType: 'read_only.violation',
+				severity: 'error',
+				message: msg,
+				metadata: { dirtyPaths: invarianceResult.dirtyPaths, role: req.role ?? null },
+			});
+			res = {
+				...res,
+				ok: false,
+				escalationReason: 'read_only_invariance_violation',
+				workingTreeInvariance: invarianceResult,
+				text: msg,
+			};
+		}
+	}
+
+	const durationMs = res.durationMs ?? Math.max(0, Date.now() - attemptStartedAt);
+	const finalizedStatus = res.skipped
+		? 'skipped'
+		: res.canceled
+			? 'canceled'
+			: res.ok
+				? 'completed'
+				: 'failed';
+	hubStore.completeWorkerRun(activeRun.id, {
+		status: finalizedStatus,
+		stdout: res.rawStdout ?? res.text,
+		stderr: res.rawStderr ?? '',
+		toolSummaries: res.toolSummaries,
+		exitCode: res.exitCode ?? (res.ok ? 0 : 1),
+		durationMs,
+		artifactPaths: res.artifactPaths,
+	});
+
 	if (!res.skipped) {
-		const effectiveTaskId = req.taskId || req.dagRunId || req.contextId || 'standalone';
-		const durationMs = res.durationMs ?? Math.max(0, Date.now() - attemptStartedAt);
-		const runRecord = hubStore.recordWorkerRun({
-			taskId: effectiveTaskId,
-			dagRunId: req.dagRunId ?? null,
-			parentRunId: req.parentRunId ?? null,
-			contextId: req.contextId,
-			role: req.role ?? null,
-			agentId,
-			route: req.route ?? 'ephemeral',
-			contextMode: req.contextMode ?? 'minimal_handoff',
-			depth: req.depth ?? getRuntimeContext().depth,
-			hop: req.attemptHop ?? 0,
-			status: res.canceled ? 'canceled' : res.ok ? 'completed' : 'failed',
-			prompt: req.prompt,
-			stdout: res.rawStdout ?? res.text,
-			stderr: res.rawStderr ?? '',
-			toolSummaries: res.toolSummaries,
-			exitCode: res.exitCode ?? (res.ok ? 0 : 1),
-			durationMs,
-			artifactPaths: res.artifactPaths,
-		});
-		const provMeta = resolveAttemptProvenance(cfgDoc, agentId, cfg, req, res);
+		const provMeta = resolveAttemptProvenance(cfgDoc, agentId, req, res);
 		hubStore.recordProvenance({
-			workerRunId: runRecord.id,
+			workerRunId: activeRun.id,
 			taskId: effectiveTaskId,
 			dagRunId: req.dagRunId ?? null,
 			model: provMeta.model,
@@ -1717,11 +1890,21 @@ export async function executeAgent(
 		});
 		res = {
 			...res,
-			workerRunId: runRecord.id,
+			workerRunId: activeRun.id,
+			runtime: provMeta.runtime,
 			model: provMeta.model,
 			modelFamily: provMeta.family,
 			modelTier: provMeta.tier,
 			effort: provMeta.effort,
+			runtimeEffort: provMeta.runtimeEffort,
+			effortClamped: provMeta.clamped,
+			...(invarianceResult ? { workingTreeInvariance: invarianceResult } : {}),
+		};
+	} else {
+		res = {
+			...res,
+			workerRunId: activeRun.id,
+			...(invarianceResult ? { workingTreeInvariance: invarianceResult } : {}),
 		};
 	}
 
@@ -1755,10 +1938,20 @@ async function runFallbackChain(
 	req: ExecutionRequest,
 	hooks: ExecutionHooks,
 	hubStore: HubStore,
+	resolvedPlan?: ResolvedDispatchCandidate[],
 ): Promise<ExecutionResult> {
 	const excluded = new Set(Array.isArray(req.exclude_agents) ? req.exclude_agents : []);
 	const { selfAgent } = getRuntimeContext();
 	if (selfAgent) excluded.add(selfAgent);
+
+	const candidateByBackend = new Map<string, ResolvedDispatchCandidate>();
+	if (resolvedPlan) {
+		for (const item of resolvedPlan) {
+			if (!candidateByBackend.has(item.backendId)) {
+				candidateByBackend.set(item.backendId, item);
+			}
+		}
+	}
 
 	// IDEA-12: Reorder candidates dynamically by EWMA success, median TTFT and remaining quota
 	let effectiveCandidates = [...candidates];
@@ -1810,10 +2003,17 @@ async function runFallbackChain(
 			handoffUsed = true;
 		}
 
+		const resolvedCand = candidateByBackend.get(agentId) ?? req.resolvedCandidate;
 		const res = await executeAgent(
 			cfgDoc,
 			agentId,
-			{ ...req, prompt: activePrompt, attemptHop: hops, attemptFallbackChain: [...trace] },
+			{
+				...req,
+				prompt: activePrompt,
+				resolvedCandidate: resolvedCand,
+				attemptHop: hops,
+				attemptFallbackChain: [...trace],
+			},
 			hooks,
 			hubStore,
 		);
@@ -1873,14 +2073,26 @@ async function runRaceStrategy(
 	req: ExecutionRequest,
 	hooks: ExecutionHooks,
 	hubStore: HubStore,
+	resolvedPlan?: ResolvedDispatchCandidate[],
 ): Promise<ExecutionResult> {
 	const excluded = new Set(Array.isArray(req.exclude_agents) ? req.exclude_agents : []);
 	const { selfAgent } = getRuntimeContext();
 	if (selfAgent) excluded.add(selfAgent);
-	const eligible = (roleCfg.backends ?? []).filter((id) => !excluded.has(id));
+	const candidateByBackend = new Map<string, ResolvedDispatchCandidate>();
+	const orderedIds: string[] = [];
+	if (resolvedPlan && resolvedPlan.length > 0) {
+		for (const item of resolvedPlan) {
+			if (!candidateByBackend.has(item.backendId) && !excluded.has(item.backendId)) {
+				candidateByBackend.set(item.backendId, item);
+				orderedIds.push(item.backendId);
+			}
+		}
+	}
+	const eligible =
+		orderedIds.length > 0 ? orderedIds : (roleCfg.backends ?? []).filter((id) => !excluded.has(id));
 
 	if (eligible.length <= 1) {
-		return runFallbackChain(cfgDoc, eligible, req, hooks, hubStore);
+		return runFallbackChain(cfgDoc, eligible, req, hooks, hubStore, resolvedPlan);
 	}
 
 	if (hooks.signal?.aborted) {
@@ -1991,7 +2203,11 @@ async function runRaceStrategy(
 		void executeAgent(
 			cfgDoc,
 			agentId,
-			{ ...req, executionOrigin: req.executionOrigin ?? 'race' },
+			{
+				...req,
+				resolvedCandidate: candidateByBackend.get(agentId) ?? req.resolvedCandidate,
+				executionOrigin: req.executionOrigin ?? 'race',
+			},
 			candidateHooks,
 			hubStore,
 		).then(
@@ -2035,132 +2251,6 @@ async function runRaceStrategy(
 	return donePromise;
 }
 
-async function runCouncilStrategy(
-	cfgDoc: HubConfig,
-	roleCfg: RoleProfileConfig,
-	req: ExecutionRequest,
-	hooks: ExecutionHooks,
-	hubStore: HubStore,
-): Promise<ExecutionResult> {
-	const members = roleCfg.members ?? [];
-	const synthChain = roleCfg.synthesizer ?? roleCfg.backends ?? [];
-
-	hooks.onProgress?.({
-		phase: 'role_start',
-		role: req.role,
-		strategy: 'council',
-		members,
-		message: `Spouštím council review paralelně přes [${members.join(', ')}]...`,
-	});
-
-	const results = await Promise.allSettled(
-		members.map((agentId) =>
-			executeAgent(
-				cfgDoc,
-				agentId,
-				{
-					...req,
-					strategy: 'council-member',
-					executionOrigin: req.executionOrigin ?? 'council-member',
-				},
-				{
-					signal: hooks.signal,
-					onProgress: hooks.onProgress,
-				},
-				hubStore,
-			),
-		),
-	);
-
-	if (hooks.signal?.aborted) {
-		return { ok: false, canceled: true, text: 'Úkol byl zrušen klientem.', hops: 0 };
-	}
-
-	const opinions: Array<{ by: string; text: string }> = [];
-	for (let i = 0; i < members.length; i++) {
-		const r = results[i];
-		if (r.status === 'fulfilled' && r.value.ok) {
-			opinions.push({ by: r.value.handledBy ?? members[i], text: r.value.text });
-		}
-	}
-
-	if (opinions.length === 0) {
-		const memberSet = new Set(members);
-		const resilientFallback = synthChain.find(
-			(id) => !memberSet.has(id) && cfgDoc.backends[id]?.type === 'simulator',
-		);
-		if (resilientFallback) {
-			const fbRes = await executeAgent(
-				cfgDoc,
-				resilientFallback,
-				{
-					...req,
-					strategy: 'council-member',
-					executionOrigin: req.executionOrigin ?? 'council-member',
-				},
-				{
-					signal: hooks.signal,
-					onProgress: hooks.onProgress,
-				},
-				hubStore,
-			);
-			if (fbRes.ok) {
-				opinions.push({ by: fbRes.handledBy ?? resilientFallback, text: fbRes.text });
-			}
-		}
-	}
-
-	if (opinions.length === 0) {
-		return {
-			ok: false,
-			canceled: false,
-			text: 'Žádný člen councilu nevrátil platnou odpověď.',
-			hops: members.length,
-		};
-	}
-
-	hooks.onProgress?.({
-		phase: 'council_synthesis',
-		role: req.role,
-		opinionsCount: opinions.length,
-		message: `Získáno ${opinions.length}/${members.length} pohledů. Spouštím finální syntézu...`,
-	});
-
-	const synthesisPrompt = [
-		'Jsi hlavní recenzent (synthesizer). Máš původní zadání a nezávislé odpovědi několika modelů.',
-		'Slouč je do jednoho přesného technického závěru, zdůrazni shody a vyřeš případné rozpory.',
-		'',
-		'### Původní zadání',
-		req.prompt,
-		'',
-		...opinions.flatMap((o, idx) => [`### Pohled #${idx + 1} (${o.by})`, o.text, '']),
-	].join('\n');
-
-	const synthRes = await runFallbackChain(
-		cfgDoc,
-		synthChain,
-		{
-			...req,
-			prompt: synthesisPrompt,
-			strategy: 'council-synth',
-			executionOrigin: req.executionOrigin ?? 'council-synth',
-		},
-		hooks,
-		hubStore,
-	);
-
-	if (!synthRes.ok) {
-		const raw = opinions.map((o) => `## ${o.by}\n${o.text}`).join('\n\n---\n\n');
-		return {
-			ok: true,
-			handledBy: `council-raw (${opinions.map((o) => o.by).join(', ')})`,
-			text: raw,
-			hops: synthRes.hops,
-		};
-	}
-	return synthRes;
-}
-
 export async function runRole(
 	cfgDoc: HubConfig,
 	req: ExecutionRequest,
@@ -2176,13 +2266,103 @@ export async function runRole(
 			text: `Neznámá role "${roleName}". Dostupné: ${Object.keys(cfgDoc.roleProfiles).join(', ')}`,
 		};
 	}
-	const strategy = roleCfg.strategy ?? 'fallback';
-	const enrichedReq: ExecutionRequest = { ...req, role: roleName, strategy };
 
-	if (strategy === 'race') return runRaceStrategy(cfgDoc, roleCfg, enrichedReq, hooks, hubStore);
-	if (strategy === 'council')
-		return runCouncilStrategy(cfgDoc, roleCfg, enrichedReq, hooks, hubStore);
-	return runFallbackChain(cfgDoc, roleCfg.backends ?? [], enrichedReq, hooks, hubStore);
+	let readOnly = false;
+	try {
+		readOnly = validateDispatchInvariants({ roleName, roleCfg, req }).readOnly;
+	} catch (err) {
+		if (err instanceof DispatchInvariantError) {
+			return {
+				ok: false,
+				canceled: false,
+				escalationReason:
+					err.code === 'no_valid_model_available'
+						? 'no_valid_model_available'
+						: err.code === 'read_only_write_conflict'
+							? 'read_only_invariance_violation'
+							: undefined,
+				text: err.message,
+			};
+		}
+		throw err;
+	}
+
+	const strategy = roleCfg.strategy ?? 'fallback';
+	const effectiveContextMode = req.contextMode ?? roleCfg.routing?.context_mode;
+	const enrichedReq: ExecutionRequest = { ...req, role: roleName, strategy, readOnly };
+
+	if (effectiveContextMode === 'blind_eval') {
+		return runBlindEvalPanel({
+			cfgDoc,
+			roleCfg,
+			req: enrichedReq,
+			hooks,
+			hubStore,
+			executeCandidate: executeAgent,
+		});
+	}
+	if (strategy === 'council') {
+		return runIndependentReview({
+			cfgDoc,
+			roleCfg,
+			req: enrichedReq,
+			hooks,
+			hubStore,
+			executeCandidate: executeAgent,
+		});
+	}
+
+	const candidateIds = roleCfg.backends ?? roleCfg.members ?? [];
+	const liveRuntimes = candidateIds
+		.map((id) => cfgDoc.backends[id]?.harness)
+		.filter((h): h is RuntimeId => Boolean(h));
+
+	const liveCatalogs =
+		!req.simulateLimitAgents?.length && (cfgDoc.defaults.runtimeProbeTimeoutMs ?? 3000) > 0
+			? await probeLiveCatalogsWithFallback({
+					cfgDoc,
+					runtimes: liveRuntimes,
+					store: hubStore,
+				})
+			: undefined;
+
+	const plan = resolveDispatchPlan({
+		cfgDoc,
+		roleProfileId: roleName,
+		req: enrichedReq,
+		liveCatalogs,
+	});
+	if (!plan.ok) {
+		hubStore.appendEvent({
+			traceId: req.traceId,
+			taskId: req.taskId ?? null,
+			contextId: req.contextId,
+			harness: req.sourceHarness ?? 'mcp',
+			eventType: 'agent.no_valid_model',
+			severity: 'error',
+			message: plan.escalation.message,
+			metadata: { role: roleName },
+		});
+		return {
+			ok: false,
+			canceled: false,
+			escalationReason: 'no_valid_model_available',
+			text: plan.escalation.message,
+			hops: 0,
+		};
+	}
+
+	const uniqueBackends: string[] = [];
+	for (const item of plan.candidates) {
+		if (!uniqueBackends.includes(item.backendId)) {
+			uniqueBackends.push(item.backendId);
+		}
+	}
+
+	if (strategy === 'race') {
+		return runRaceStrategy(cfgDoc, roleCfg, enrichedReq, hooks, hubStore, plan.candidates);
+	}
+	return runFallbackChain(cfgDoc, uniqueBackends, enrichedReq, hooks, hubStore, plan.candidates);
 }
 
 // --- IDEA-21: Git Tree Hash & Semantic Cache Key Helpers for Read-Only Scout Queries ---
@@ -2236,6 +2416,38 @@ export async function runTaskWithIsolation(
 	const roleCfg = effectiveRole ? cfgDoc.roleProfiles[effectiveRole] : null;
 	const wantIsolate = Boolean(req.isolate ?? policyDecision.isolate ?? roleCfg?.isolate ?? false);
 	const isolationMode = req.isolationMode ?? roleCfg?.isolationMode ?? 'worktree';
+
+	try {
+		validateDispatchInvariants({
+			roleName: effectiveRole,
+			roleCfg,
+			req: {
+				effort: req.effort,
+				route: req.route,
+				isolate: wantIsolate,
+				isolationMode: req.isolationMode,
+				requireApproval:
+					req.requireApproval ?? policyDecision.requireApproval ?? roleCfg?.requireApproval,
+				readOnly: req.readOnly ?? roleCfg?.readOnly,
+			},
+		});
+	} catch (err) {
+		if (err instanceof DispatchInvariantError) {
+			return {
+				ok: false,
+				canceled: false,
+				escalationReason:
+					err.code === 'no_valid_model_available'
+						? 'no_valid_model_available'
+						: err.code === 'read_only_write_conflict'
+							? 'read_only_invariance_violation'
+							: undefined,
+				text: err.message,
+				policyDecision,
+			};
+		}
+		throw err;
+	}
 
 	// IDEA-21: Semantic Cache lookup for read-only scout queries (< 10 ms HIT)
 	const isCacheableScout =
@@ -2518,6 +2730,16 @@ export async function runTaskWithIsolation(
 
 // --- IDEA-25: Shadow A/B Benchmark Runner Across Two Agents / Harnesses ---
 
+function scoreShadowBranch(b: ShadowRunBranch): number {
+	if (!b.ok) return -1000;
+	let s = 100;
+	if (b.gatePassed === true) s += 35;
+	if (b.gatePassed === false) s -= 25;
+	s -= Math.min(40, b.durationMs / 250);
+	s -= Math.min(25, b.estimatedCostUsd * 150);
+	return s;
+}
+
 export async function runShadowBenchmark(
 	cfgDoc: HubConfig,
 	hubStore: HubStore,
@@ -2570,18 +2792,8 @@ export async function runShadowBenchmark(
 
 	const [branchA, branchB] = await Promise.all([runBranch(opts.agentA), runBranch(opts.agentB)]);
 
-	const scoreBranch = (b: ShadowRunBranch): number => {
-		if (!b.ok) return -1000;
-		let s = 100;
-		if (b.gatePassed === true) s += 35;
-		if (b.gatePassed === false) s -= 25;
-		s -= Math.min(40, b.durationMs / 250);
-		s -= Math.min(25, b.estimatedCostUsd * 150);
-		return s;
-	};
-
-	const scoreA = scoreBranch(branchA);
-	const scoreB = scoreBranch(branchB);
+	const scoreA = scoreShadowBranch(branchA);
+	const scoreB = scoreShadowBranch(branchB);
 	let winner: 'A' | 'B' | 'tie' = 'tie';
 	let verdict = 'Vyrovnaný výsledek obou větví.';
 

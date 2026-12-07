@@ -45,7 +45,7 @@ test('Think Tank Round 2 contains 30 unique production ideas with valid scoring 
 	}
 
 	assert.equal(categories.size, 6);
-	assert.deepEqual([...efforts].sort(), ['L', 'M', 'S']);
+	assert.deepEqual([...efforts].toSorted(), ['L', 'M', 'S']);
 });
 
 test('Architecture documentation exposes 6 syntactically valid Mermaid diagrams', () => {

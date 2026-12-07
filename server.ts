@@ -38,6 +38,7 @@ import {
 } from './src/core/federation';
 import { buildOtlpTraceExport, evaluatePredictiveQuota } from './src/core/finops';
 import { listHarnessConfigs } from './src/core/harnesses';
+import { defaultLeaseRegistry } from './src/core/nestingLease';
 import { detectWorktreeConflicts, parseUnifiedDiffHunks } from './src/core/patchReview';
 import { discoverPlugins } from './src/core/plugins';
 import {
@@ -261,6 +262,19 @@ function parseLimit(raw: unknown, fallback: number, min = 1, max = 300): number 
 	return Math.min(Math.max(Math.trunc(n), min), max);
 }
 
+function parseQueryFlag(val: unknown): boolean {
+	return val === '1' || val === 'true';
+}
+
+const requireAuth: express.RequestHandler = (req, res, next) => {
+	if (!verifyBearerToken(req)) {
+		res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
+		res.status(401).json({ error: 'Neautorizovaný přístup.' });
+		return;
+	}
+	next();
+};
+
 async function startServer() {
 	// Node.js >= 21.7 / 26 native .env loader before lazy SQLite store initialization
 	if (existsSync('.env') && typeof process.loadEnvFile === 'function') {
@@ -317,15 +331,6 @@ async function startServer() {
 
 	// Auth middleware protecting all /api/* routes (except liveness /api/health), /mcp, and /a2a
 	// whenever AGENT_HUB_TOKEN is configured.
-	const requireAuth: express.RequestHandler = (req, res, next) => {
-		if (!verifyBearerToken(req)) {
-			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
-			res.status(401).json({ error: 'Neautorizovaný přístup.' });
-			return;
-		}
-		next();
-	};
-
 	// --- Health & Runtime Status (lightweight liveness probe for singleton daemon discovery) ---
 	app.get('/api/health', (_req, res) => {
 		const authConfigured = Boolean((process.env.AGENT_HUB_TOKEN || '').trim());
@@ -531,11 +536,10 @@ async function startServer() {
 
 	// --- Coordinator Context On-Demand Inspector (Operator / Web UI — full visibility) ---
 	app.get('/api/tasks/:id/inspect', requireAuth, (req, res) => {
-		const flag = (val: unknown): boolean => val === '1' || val === 'true';
 		const inspected = store.inspectTask({
 			taskId: String(req.params.id),
-			includeRuns: flag(req.query.include_runs),
-			includeTranscript: flag(req.query.include_transcript),
+			includeRuns: parseQueryFlag(req.query.include_runs),
+			includeTranscript: parseQueryFlag(req.query.include_transcript),
 			transcriptOffset:
 				typeof req.query.transcript_offset === 'string'
 					? Number(req.query.transcript_offset) || 0
@@ -544,10 +548,10 @@ async function startServer() {
 				typeof req.query.transcript_limit === 'string'
 					? Number(req.query.transcript_limit) || 8192
 					: undefined,
-			includeDiff: flag(req.query.include_diff),
+			includeDiff: parseQueryFlag(req.query.include_diff),
 			filePath: typeof req.query.file_path === 'string' ? req.query.file_path : undefined,
-			includeProvenance: flag(req.query.include_provenance),
-			includeReviews: flag(req.query.include_reviews),
+			includeProvenance: parseQueryFlag(req.query.include_provenance),
+			includeReviews: parseQueryFlag(req.query.include_reviews),
 			enforceBlindLock: false,
 		});
 		if (!inspected) {
@@ -1293,7 +1297,30 @@ async function startServer() {
 	});
 
 	// --- Latest MCP Streamable HTTP Endpoint (/mcp) ---
-	app.post('/mcp', requireAuth, async (req, res) => {
+	app.post('/mcp', async (req, res) => {
+		const runToken = req.header('x-agent-hub-run-token')?.trim();
+		if (runToken) {
+			const activeLease = defaultLeaseRegistry.validateToken(runToken);
+			if (!activeLease) {
+				const rpcId =
+					typeof req.body === 'object' && req.body !== null && 'id' in req.body
+						? ((req.body as { id?: unknown }).id ?? null)
+						: null;
+				res.status(401).json({
+					jsonrpc: '2.0',
+					id: rpcId,
+					error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
+				});
+				return;
+			}
+			await handleMcpHttpRequest(req, res, publicUrl, { activeLease });
+			return;
+		}
+		if (!verifyBearerToken(req)) {
+			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
+			res.status(401).json({ error: 'Neautorizovaný přístup.' });
+			return;
+		}
 		await handleMcpHttpRequest(req, res, publicUrl);
 	});
 

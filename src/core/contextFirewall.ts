@@ -670,6 +670,8 @@ export const EscalationReasonSchema = z.enum([
 	'unresolved_disagreement',
 	'budget_tos_hard_stop',
 	'no_valid_model_available',
+	'read_only_invariance_violation',
+	'nesting_denied',
 ]);
 
 export const EnvelopeVerificationSummarySchema = z.object({
@@ -886,7 +888,13 @@ export function buildEscalationPayload(params: {
 			params.recommendation
 			?? (params.reason === 'patch_approval'
 				? `Zkontroluj diff přes task_inspect(task_id="${params.task.id}", include_diff=true) a potvrď review_patch.`
-				: 'Zkontroluj detail přes task_inspect a zvol další krok.'),
+				: params.reason === 'no_valid_model_available'
+					? 'Zkontroluj dostupné modely, kvóty nebo fallback konfiguraci v config/agents.json.'
+					: params.reason === 'read_only_invariance_violation'
+						? 'Zkontroluj dirty soubory přes git status; read_only role nesmí měnit pracovní strom.'
+						: params.reason === 'unresolved_disagreement'
+							? 'PoLL porota se neshodla ani ve 2 kolech; zkontroluj review_rounds přes task_inspect.'
+							: 'Zkontroluj detail přes task_inspect a zvol další krok.'),
 		rollbackNote:
 			params.rollbackNote
 			?? 'Izolovaný worktree je stále držen odděleně; volba reject jej bezpečně uklidí bez zásahu do pracovního stromu.',
@@ -913,6 +921,12 @@ export function buildRootTaskEnvelope(params: {
 	}
 	const rawText = params.result?.text ?? params.task.outputText;
 	if (!params.task.state || params.task.state === 'failed') {
+		if (params.result?.escalationReason) {
+			return buildEscalationPayload({
+				...params,
+				reason: params.result.escalationReason,
+			});
+		}
 		if (/ToS|kvót|budget|strop/i.test(rawText) && /zablokov|vyčerpán|dosažen/i.test(rawText)) {
 			return buildEscalationPayload({
 				...params,
@@ -923,6 +937,18 @@ export function buildRootTaskEnvelope(params: {
 			return buildEscalationPayload({
 				...params,
 				reason: 'no_valid_model_available',
+			});
+		}
+		if (/read_only_invariance_violation/i.test(rawText)) {
+			return buildEscalationPayload({
+				...params,
+				reason: 'read_only_invariance_violation',
+			});
+		}
+		if (/unresolved_disagreement/i.test(rawText)) {
+			return buildEscalationPayload({
+				...params,
+				reason: 'unresolved_disagreement',
 			});
 		}
 	}

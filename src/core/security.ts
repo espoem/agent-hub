@@ -310,7 +310,9 @@ export function decryptMemoryBundle(
 		if (err instanceof BundleValidationError) {
 			throw err;
 		}
-		throw new Error('Dešifrování .ahub balíčku selhalo (nesprávné heslo nebo poškozená data).');
+		throw new Error('Dešifrování .ahub balíčku selhalo (nesprávné heslo nebo poškozená data).', {
+			cause: err,
+		});
 	}
 }
 

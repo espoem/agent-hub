@@ -79,6 +79,7 @@ import type {
 	UnifiedEvent,
 	UpdateReviewRoundInput,
 	WorkerRunRecord,
+	WorkerRunStatus,
 } from './types';
 
 export function getDefaultConfigPath(): string {
@@ -600,6 +601,7 @@ export class HubStore {
 		this.#migrateLegacyNames(db);
 		this.#migrateToCoordinatorContextV3(db);
 		this.#db = db;
+		this.recoverStaleRunningWorkerRuns();
 		this.pruneWorkerRuns();
 		this.seedDefaultBudgetsIfEmpty();
 		this.seedDefaultPoliciesIfEmpty();
@@ -1367,7 +1369,7 @@ export class HubStore {
 		}
 
 		return results
-			.sort((a, b) => {
+			.toSorted((a, b) => {
 				if (b.hybridScore !== a.hybridScore) return b.hybridScore - a.hybridScore;
 				return Number(b.entry.pinned) - Number(a.entry.pinned);
 			})
@@ -3509,6 +3511,123 @@ export class HubStore {
 		}
 
 		return record;
+	}
+
+	/** Starts a worker run in `'running'` state before spawning its external process or API call. */
+	startWorkerRun(input: Omit<RecordWorkerRunInput, 'status'>): WorkerRunRecord {
+		return this.recordWorkerRun({ ...input, status: 'running' });
+	}
+
+	/** Finalizes an in-flight `'running'` worker run with outputs, exit status, and DLP redactions. */
+	completeWorkerRun(
+		id: string,
+		update: {
+			status: Exclude<WorkerRunStatus, 'running'>;
+			stdout?: string;
+			stderr?: string;
+			toolSummaries?: string[];
+			exitCode?: number | null;
+			durationMs?: number;
+			artifactPaths?: string[];
+		},
+	): WorkerRunRecord | null {
+		const existing = this.db
+			.prepare('SELECT task_id, context_id, agent_id, dlp_redactions FROM worker_runs WHERE id = ?')
+			.get(id) as
+			| { task_id: string; context_id: string; agent_id: string; dlp_redactions: number }
+			| undefined;
+		if (!existing) return null;
+
+		const stdoutRed = redactSecrets(update.stdout ?? '');
+		const stderrRed = redactSecrets(update.stderr ?? '');
+		const newRedactions = stdoutRed.totalRedacted + stderrRed.totalRedacted;
+		const totalRedactions = Number(existing.dlp_redactions ?? 0) + newRedactions;
+
+		const stdoutCap = capTranscriptBytes(stdoutRed.redacted);
+		const stderrCap = capTranscriptBytes(stderrRed.redacted);
+		const toolSummaries = (update.toolSummaries ?? []).map((t) => redactSecrets(t).redacted);
+
+		this.db
+			.prepare(`
+        UPDATE worker_runs
+        SET status = ?,
+            stdout = ?,
+            stderr = ?,
+            stdout_truncated = ?,
+            stderr_truncated = ?,
+            dlp_redactions = ?,
+            tool_summaries_json = ?,
+            exit_code = ?,
+            duration_ms = ?,
+            artifact_paths_json = ?
+        WHERE id = ?
+      `)
+			.run(
+				update.status,
+				stdoutCap.text,
+				stderrCap.text,
+				stdoutCap.truncated ? 1 : 0,
+				stderrCap.truncated ? 1 : 0,
+				totalRedactions,
+				JSON.stringify(toolSummaries),
+				update.exitCode ?? null,
+				Math.max(0, Math.trunc(update.durationMs ?? 0)),
+				JSON.stringify(update.artifactPaths ?? []),
+				id,
+			);
+
+		if (newRedactions > 0) {
+			this.appendEvent({
+				taskId: existing.task_id,
+				contextId: existing.context_id,
+				harness: 'mcp',
+				agentId: existing.agent_id,
+				eventType: 'dlp.worker_run_redacted',
+				severity: 'warn',
+				message: `DLP guard redigoval ${newRedactions} tajemství ve výstupu worker_run ${id.slice(0, 12)}.`,
+				extraDlpRedactions: newRedactions,
+			});
+		}
+
+		return this.getWorkerRun(id);
+	}
+
+	getWorkerRun(id: string): WorkerRunRecord | null {
+		const row = this.db.prepare('SELECT * FROM worker_runs WHERE id = ?').get(id) as
+			| Record<string, unknown>
+			| undefined;
+		return row ? this.#hydrateWorkerRun(row) : null;
+	}
+
+	/** Counts all worker runs belonging to a root task tree via recursive CTE over `parent_run_id`. */
+	countNestedRunsForRootTask(rootTaskId: string): number {
+		const row = this.db
+			.prepare(`
+        WITH RECURSIVE tree(id) AS (
+          SELECT id FROM worker_runs WHERE task_id = ?
+          UNION ALL
+          SELECT w.id FROM worker_runs w JOIN tree t ON w.parent_run_id = t.id
+        )
+        SELECT COUNT(DISTINCT id) AS cnt FROM tree
+      `)
+			.get(rootTaskId) as { cnt?: number } | undefined;
+		return Number(row?.cnt ?? 0);
+	}
+
+	/** Marks orphaned `'running'` worker runs from an interrupted daemon process as `'failed'`. */
+	recoverStaleRunningWorkerRuns(): number {
+		const info = this.db
+			.prepare(`
+        UPDATE worker_runs
+        SET status = 'failed',
+            stderr = CASE
+              WHEN stderr = '' THEN 'Interrupted by daemon restart'
+              ELSE stderr || char(10) || 'Interrupted by daemon restart'
+            END
+        WHERE status = 'running'
+      `)
+			.run();
+		return Number(info.changes ?? 0);
 	}
 
 	#hydrateWorkerRun(row: Record<string, unknown>): WorkerRunRecord {

@@ -280,6 +280,11 @@ export interface ExecutorBackendConfig {
 	cmd?: string;
 	args?: string[];
 	resumeArgs?: string[];
+	modelArgs?: string[];
+	effortArgs?: string[];
+	modelPrefix?: string;
+	readOnlyArgs?: string[];
+	disableMcpArgs?: string[];
 	stdinPrompt?: boolean;
 	unsetEnv?: string[];
 	env?: Record<string, string>;
@@ -351,6 +356,10 @@ export interface HubDefaults {
 	baseCooldownMs: number;
 	maxCooldownMs: number;
 	maxDepth: number;
+	maxNestedRunsPerTask?: number;
+	runtimeProbeTimeoutMs?: number;
+	runtimeProbeTtlMs?: number;
+	allowSimulator?: boolean;
 	defaultRole: string;
 	maxHistoryMessages: number;
 	sandbox: SandboxMode;
@@ -714,16 +723,39 @@ export type ExecutionOrigin =
 	| 'dag-node'
 	| 'dag-integrator';
 
+export interface ResolvedDispatchCandidate {
+	backendId: string;
+	runtime: RuntimeId;
+	harness: HarnessId;
+	model: string;
+	family: string;
+	tier: ModelTier;
+	requestedEffort: EffortLevel;
+	effort: EffortLevel;
+	runtimeEffort: string;
+	clamped: 'none' | 'down' | 'up-to-min';
+	capabilities: string[];
+	stage: 'role_profile' | 'runtime_fallback' | 'cross_runtime' | 'direct_backend';
+}
+
 export interface ExecutionRequest {
 	taskId?: string;
 	dagRunId?: string;
 	parentRunId?: string;
+	workerRunId?: string;
 	traceId?: string;
 	role?: string;
 	agent?: string;
 	strategy?: string;
 	route?: ExecutionRoute;
 	contextMode?: ContextMode;
+	effort?: EffortLevel;
+	reviewTargetTaskId?: string;
+	allowSimulator?: boolean;
+	resolvedCandidate?: ResolvedDispatchCandidate;
+	readOnly?: boolean;
+	canNest?: boolean;
+	nestingToken?: string;
 	depth?: number;
 	attemptHop?: number;
 	attemptFallbackChain?: string[];
@@ -773,6 +805,47 @@ export interface ExecutionHooks {
 	onChunk?: (text: string, meta?: { agent?: string; model?: string }) => void;
 }
 
+export type WorkerRunStatus = 'running' | 'completed' | 'failed' | 'canceled' | 'skipped';
+
+export type NestingDecisionReason =
+	| 'allowed'
+	| 'denied_role_type'
+	| 'denied_route'
+	| 'denied_depth_limit'
+	| 'denied_read_only'
+	| 'denied_fanout_limit';
+
+export interface NestingDecisionInfo {
+	allowed: boolean;
+	reason: NestingDecisionReason;
+	depth: number;
+	maxDepth: number;
+	roleType: string | null;
+	route: ExecutionRoute;
+	readOnly: boolean;
+	activeDescendants?: number;
+	maxNestedRunsPerTask?: number;
+}
+
+export interface WorkingTreeInvarianceResult {
+	checked: boolean;
+	passed: boolean;
+	dirtyPaths: string[];
+	errorCode?: 'read_only_invariance_violation';
+}
+
+export interface JurorVoteResult {
+	jurorId: string;
+	runtime: RuntimeId;
+	model: string;
+	family: string;
+	tier: ModelTier;
+	candidateLabel: string;
+	score: number;
+	passed: boolean;
+	notes: string;
+}
+
 export interface ExecutionResult {
 	ok: boolean;
 	canceled?: boolean;
@@ -782,10 +855,18 @@ export interface ExecutionResult {
 	workerRunId?: string;
 	handledBy?: string;
 	handledHarness?: HarnessId;
+	runtime?: RuntimeId;
 	model?: string;
 	modelFamily?: string;
 	modelTier?: ModelTier;
 	effort?: EffortLevel;
+	runtimeEffort?: string;
+	effortClamped?: 'none' | 'down' | 'up-to-min';
+	escalationReason?: EscalationReason;
+	nestingDecision?: NestingDecisionInfo;
+	workingTreeInvariance?: WorkingTreeInvarianceResult;
+	reviewRoundId?: string;
+	jurorVotes?: JurorVoteResult[];
 	exitCode?: number | null;
 	rawStdout?: string;
 	rawStderr?: string;
@@ -816,7 +897,7 @@ export interface WorkerRunRecord {
 	contextMode: ContextMode;
 	depth: number;
 	hop: number;
-	status: 'completed' | 'failed' | 'canceled' | 'skipped';
+	status: WorkerRunStatus;
 	prompt: string;
 	stdout: string;
 	stderr: string;
@@ -842,7 +923,7 @@ export interface RecordWorkerRunInput {
 	contextMode?: ContextMode;
 	depth?: number;
 	hop?: number;
-	status: 'completed' | 'failed' | 'canceled' | 'skipped';
+	status: WorkerRunStatus;
 	prompt: string;
 	stdout?: string;
 	stderr?: string;
@@ -938,7 +1019,9 @@ export type EscalationReason =
 	| 'high_risk_gate'
 	| 'unresolved_disagreement'
 	| 'budget_tos_hard_stop'
-	| 'no_valid_model_available';
+	| 'no_valid_model_available'
+	| 'read_only_invariance_violation'
+	| 'nesting_denied';
 
 export interface EnvelopeVerificationSummary {
 	status: 'passed' | 'failed' | 'skipped';

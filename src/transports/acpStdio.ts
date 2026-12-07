@@ -102,6 +102,20 @@ function formatDaemonStatusSummary(overview: DaemonOverviewSubset, daemonUrl: st
 	return lines.join('\n');
 }
 
+function buildModesFromMap(
+	roles: Record<string, { strategy?: string; description?: string }>,
+	currentModeId: string,
+) {
+	return {
+		currentModeId,
+		availableModes: Object.entries(roles).map(([id, r]) => ({
+			id,
+			name: `${id} (${r.strategy ?? 'fallback'})`,
+			description: r.description ?? '',
+		})),
+	};
+}
+
 export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 	const input = options.input ?? process.stdin;
 	const output = options.output ?? process.stdout;
@@ -128,20 +142,6 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 		pendingClientRequests.set(id, { resolve, reject });
 		sendLine({ jsonrpc: '2.0', id, method, params });
 		return promise;
-	}
-
-	function buildModesFromMap(
-		roles: Record<string, { strategy?: string; description?: string }>,
-		currentModeId: string,
-	) {
-		return {
-			currentModeId,
-			availableModes: Object.entries(roles).map(([id, r]) => ({
-				id,
-				name: `${id} (${r.strategy ?? 'fallback'})`,
-				description: r.description ?? '',
-			})),
-		};
 	}
 
 	async function loadRolesAndDefault(): Promise<{

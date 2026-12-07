@@ -151,7 +151,7 @@ export function evaluateRoutingPolicy(
 		...extractFileHintsFromPrompt(input.prompt),
 	];
 
-	const ordered = [...rules].filter((r) => r.enabled).sort((a, b) => a.priority - b.priority);
+	const ordered = rules.filter((r) => r.enabled).toSorted((a, b) => a.priority - b.priority);
 
 	let matched: RoutingPolicyRule | null = null;
 	for (const rule of ordered) {
@@ -289,7 +289,7 @@ export function rankAgentsAdaptive(
 	});
 
 	const idxMap = new Map(agentIds.map((id, i) => [id, i]));
-	const sortedScores = [...scores].sort((a, b) => {
+	const sortedScores = scores.toSorted((a, b) => {
 		if (a.pinnedLast && !b.pinnedLast) return 1;
 		if (!a.pinnedLast && b.pinnedLast) return -1;
 		if (Math.abs(b.score - a.score) > 0.005) return b.score - a.score;

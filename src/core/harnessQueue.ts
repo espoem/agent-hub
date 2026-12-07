@@ -369,7 +369,7 @@ export class HarnessQueueManager {
 				queuedEntries,
 			});
 		}
-		return out.sort((a, b) => a.harness.localeCompare(b.harness));
+		return out.toSorted((a, b) => a.harness.localeCompare(b.harness));
 	}
 
 	reset(): void {

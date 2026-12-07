@@ -41,6 +41,18 @@ const SEVERITY_TONES: Record<string, string> = {
 	error: 'text-red-700',
 };
 
+function formatEventTime(iso: string): string {
+	try {
+		return new Date(iso).toLocaleTimeString('cs-CZ', {
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+		});
+	} catch {
+		return iso;
+	}
+}
+
 export function EventLogView(props: EventLogViewProps) {
 	const [severity, setSeverity] = createSignal<string>('all');
 	const [harness, setHarness] = createSignal<string>('all');
@@ -108,17 +120,7 @@ export function EventLogView(props: EventLogViewProps) {
 		URL.revokeObjectURL(url);
 	};
 
-	const formatTime = (iso: string) => {
-		try {
-			return new Date(iso).toLocaleTimeString('cs-CZ', {
-				hour: '2-digit',
-				minute: '2-digit',
-				second: '2-digit',
-			});
-		} catch {
-			return iso;
-		}
-	};
+	const formatTime = formatEventTime;
 
 	return (
 		<div class="space-y-6">

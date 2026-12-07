@@ -864,6 +864,10 @@ export function classifyProviderError(
 	};
 }
 
+function clampRetryMs(ms: number): number {
+	return Math.min(Math.max(Math.round(ms), 5_000), 3_600_000);
+}
+
 /**
  * Parses Retry-After (seconds or HTTP-date) or X-RateLimit-Reset headers into milliseconds,
  * clamped to [5s, 60m] for safe circuit-breaker backoff.
@@ -880,18 +884,16 @@ export function parseRetryAfterMs(
 		return null;
 	};
 
-	const clamp = (ms: number): number => Math.min(Math.max(Math.round(ms), 5_000), 3_600_000);
-
 	const retryAfter = get('retry-after')?.trim();
 	if (retryAfter) {
 		const seconds = Number(retryAfter);
 		if (Number.isFinite(seconds) && seconds > 0) {
-			return clamp(seconds * 1000);
+			return clampRetryMs(seconds * 1000);
 		}
 		const parsedDate = Date.parse(retryAfter);
 		if (Number.isFinite(parsedDate)) {
 			const diff = parsedDate - Date.now();
-			if (diff > 0) return clamp(diff);
+			if (diff > 0) return clampRetryMs(diff);
 		}
 	}
 
@@ -902,7 +904,7 @@ export function parseRetryAfterMs(
 			// Handle both epoch milliseconds (>= 1e12) and epoch seconds
 			const resetMs = resetNum >= 1_000_000_000_000 ? resetNum : resetNum * 1000;
 			const diff = resetMs - Date.now();
-			if (diff > 0) return clamp(diff);
+			if (diff > 0) return clampRetryMs(diff);
 		}
 	}
 
