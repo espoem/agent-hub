@@ -7,7 +7,12 @@ import type {
 import type { HubDocumentationBundle } from '../core/docsData';
 import type { FinOpsBudgetStatus, OtlpExportPayload, PreHandoffAssessment } from '../core/finops';
 import type { ChainVerificationReport, EncryptedMemoryBundle } from '../core/security';
-import type { HarnessSyncPlanItem, HealthProbeItem, InstructionTarget } from '../core/sync';
+import type {
+	HarnessSyncPlanItem,
+	HealthProbeItem,
+	InstructionSourceSummary,
+	InstructionTarget,
+} from '../core/sync';
 import type { ProdCouncilIdea } from '../core/thinkTankRound2Data';
 import type { HarnessTosPolicy, HubTosAuditReport } from '../core/tosCompliance';
 import type {
@@ -558,7 +563,10 @@ export function applyHarnessSyncFiles(ids?: string[]) {
 }
 
 export function fetchInstructionsSyncPlan(signal?: AbortSignal) {
-	return requestJson<{ targets: InstructionTarget[] }>('/api/sync/instructions', { signal });
+	return requestJson<{ targets: InstructionTarget[]; sources?: InstructionSourceSummary }>(
+		'/api/sync/instructions',
+		{ signal },
+	);
 }
 
 export function applyInstructionsSyncFiles(ids?: string[]) {
@@ -567,6 +575,7 @@ export function applyInstructionsSyncFiles(ids?: string[]) {
 		written: string[];
 		unchanged: string[];
 		targets: InstructionTarget[];
+		sources?: InstructionSourceSummary;
 	}>('/api/sync/instructions', {
 		method: 'POST',
 		body: JSON.stringify({ ids }),

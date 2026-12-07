@@ -49,7 +49,7 @@ Open **`http://localhost:3000`** in your browser. The hub atomically acquires `d
 | **Agents & Fallbacks** | Live agent status, quotas, circuit breakers, adaptive EWMA scores, **Sandbox Configurator (`srt` / `microsandbox` / containers)**, **A2A Federation**, FinOps budgets, Routing Policy DSL, and Shadow A/B benchmark. |
 | **Unified Event Log** | Live SSE stream of all cross-harness events, DLP secret-redaction stats, SHA-256 hash-chain verification, and OTLP export. |
 | **Memory & Handoff** | Hybrid FTS5 + vector search, lifecycle tracking (TTL / stale-fact detection), handoff capsules, **Checkpoint & Replay**, and encrypted `.ahub` export/import. |
-| **Harnesses & MCP App** | One-click **CLI Sync** for 6+ harnesses, `AGENTS.md` / `CLAUDE.md` instruction sync, interactive **MCP App** widget preview (for Google Antigravity, Claude Code, etc.), ToS Compliance audit, and Plugin SDK. |
+| **Harnesses & MCP App** | One-click **CLI Sync** for 6+ harnesses, canonical `AGENTS.md` / `.agents/` instruction sync, interactive **MCP App** widget preview (for Google Antigravity, Claude Code, etc.), ToS Compliance audit, and Plugin SDK. |
 | **Roadmap (30 Ideas)** | Complete overview of the v1 roadmap (30/30 done), **Think Tank — Round 2 (30 production proposals)**, and records from the 5-Agent UX Design Review and 7-Agent Architecture Review. |
 | **Documentation & Runbook** | Interactive architecture with live Mermaid diagrams, operational SRE runbook, and this user guide right inside the app. |
 
@@ -69,8 +69,8 @@ This generates or safely updates configurations using exclusively the unified HT
 - **Google Antigravity** (`.agents/mcp_config.json` -> `agent-hub-http` + interactive **MCP App** widget `ui://agent-hub/diff-review`)
 - **OpenCode**, **Pi Agent**, **GitHub Copilot (`.vscode/mcp.json`)** (all exclusively `agent-hub-http`), and **Zed (ACP stdio bridge -> central HTTP daemon)**
 
-### Shared Project Instructions
-Project pinned architectural rules from hub memory into repository instruction files in one step:
+### Canonical Project Instructions
+Read canonical `AGENTS.md` and `.agents/` plus pinned hub memory and update managed blocks in `AGENTS.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` without overwriting unmanaged prose:
 
 ```bash
 npm run hub -- --sync-instructions --write
@@ -138,7 +138,7 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 | `agent-hub --acp` | Thin ACP JSON-RPC bridge for Zed/JetBrains connected to the central HTTP daemon. |
 | `npm run hub -- --stats` | Print a summary of telemetry, circuit breakers, and quotas. |
 | `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |
-| `npm run hub -- --sync-instructions --write` | Synchronize `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md`. |
+| `npm run hub -- --sync-instructions --write` | Update managed blocks in `AGENTS.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` from canonical `AGENTS.md` + `.agents/` + hub memory. |
 | `npm run hub -- --verify-chain` | Verify the cryptographic SHA-256 hash chain of the unified event log. |
 | `npm run hub -- --health-probe` | Run an active health probe across all agents and warm daemons. |
 | `npm run hub -- --detect-stale` | Evaluate TTL and staleness of memory entries against git. |

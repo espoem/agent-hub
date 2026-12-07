@@ -51,7 +51,7 @@ export const COUNCIL_5_AGENTS: Council5Agent[] = [
 		name: 'DX & Harness Integrator',
 		role: 'Multi-harness workflows (agy, claude, opencode, pi, copilot)',
 		stance:
-			'One-step sync for harness configs and AGENTS.md/CLAUDE.md, plus a shared MCP Prompts library without manual copy-paste.',
+			'One-step sync for harness configs and canonical AGENTS.md/.agents/ instructions, plus a shared MCP Prompts library without manual copy-paste.',
 	},
 	{
 		id: 'finops',
@@ -98,7 +98,7 @@ export const COUNCIL_5_UI_DECISIONS: Council5Decision[] = [
 		topic: 'Unified harness and project-instruction sync with safe preview',
 		surface: 'Harnesses & MCP App',
 		consensus:
-			'Before writing files (.mcp.json, opencode.json, .vscode/mcp.json, AGENTS.md, CLAUDE.md, .github/copilot-instructions.md), the UI always shows exact status (create / update / unchanged) and supports dry-run preview or targeted writes inside the repository.',
+			'Before writing files (.mcp.json, opencode.json, .vscode/mcp.json, AGENTS.md, .github/copilot-instructions.md, .opencode/instructions.md), the UI always shows exact status (create / update / unchanged / error) and supports dry-run preview or targeted writes inside the repository.',
 		dissentResolved:
 			'Security Engineer required strict path confinement to the repository root and default dry-run mode in both UI and CLI (`--sync-harnesses --write`).',
 		ideasCovered: ['IDEA-08', 'IDEA-16', 'IDEA-24'],
@@ -153,11 +153,11 @@ export const COUNCIL_5_USER_STORIES: UserStoryItem[] = [
 		persona: 'Developer using 4+ AI tools in a single repository',
 		ideaIds: ['IDEA-08', 'IDEA-16', 'IDEA-24'],
 		story:
-			'As a developer, I want to synchronize MCP configs for all harnesses in one step, project pinned memory into AGENTS.md / CLAUDE.md / copilot-instructions.md, and launch shared prompt templates from both UI and MCP.',
+			'As a developer, I want to synchronize MCP configs for all harnesses in one step, project canonical AGENTS.md and .agents/ rules plus pinned memory into Copilot and OpenCode instructions, and launch shared prompt templates from both UI and MCP.',
 		uiSurface: 'Harnesses & MCP App + Overview & Dispatch',
 		acceptanceCriteria: [
 			'The CLI Sync preview shows config file status across all 6 harnesses and supports safe writing.',
-			'The instructions generator builds AGENTS.md, CLAUDE.md, and .github/copilot-instructions.md directly from shared SQLite memory.',
+			'The instructions generator updates managed blocks in AGENTS.md, .github/copilot-instructions.md, and .opencode/instructions.md from canonical AGENTS.md, .agents/, and shared SQLite memory without overwriting unmanaged prose.',
 			'The library of 5+ MCP Prompt templates is exposed via MCP prompts/list and runnable in one click from the UI.',
 		],
 		councilApproval: 'Approved 5/5 (Arch · UX · Sec · DX · Fin)',

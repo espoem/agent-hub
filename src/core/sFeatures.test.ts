@@ -394,8 +394,13 @@ test('Harness CLI Sync & Canonical Project Instructions Sync are idempotent in t
 			});
 			const memories = s.queryMemories({ limit: 50 });
 			const targets = buildProjectInstructions(memories, cfg, dir);
+			assert.deepEqual(
+				targets.map((t) => t.id),
+				['agents-md', 'copilot-md', 'opencode-md'],
+			);
 			const writtenInstr = applyProjectInstructionsSync(memories, cfg, dir);
 			assert.equal(writtenInstr.written.length, targets.length);
+			assert.equal(existsSync(join(dir, 'CLAUDE.md')), false);
 			const agentsMd = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
 			assert.ok(agentsMd.includes('Do not use React'));
 		} finally {
