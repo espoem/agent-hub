@@ -447,11 +447,11 @@ export function resolveDispatchPlan(input: ResolveDispatchPlanInput): DispatchPl
 			roleProfileId: input.roleProfileId,
 			preferredRuntime: input.preferredRuntime ?? null,
 			requiredCapabilities: input.requiredCapabilities ?? [],
-			message: `no_valid_model_available: žadný validní model ani backend pro roli "${input.roleProfileId}".`,
+			message: `no_valid_model_available: no valid model or backend available for role "${input.roleProfileId}".`,
 			options: ['enable_healthy_runtime', 'inspect_config', 'retry_with_override'],
 			recommendation:
-				'Zkontroluj dostupné modely, kvóty nebo fallback konfiguraci v config/agents.json.',
-			rollbackNote: 'Před spuštěním nebyl vytvořen žádný proces ani změna pracovního stromu.',
+				'Check available models, quotas, or fallback configuration in config/agents.json.',
+			rollbackNote: 'No process was spawned and no working-tree changes were made before dispatch.',
 		};
 		return {
 			ok: false,

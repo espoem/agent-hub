@@ -25,7 +25,7 @@ export const DagNodeSpecSchema = z.object({
 	id: z
 		.string()
 		.trim()
-		.regex(NODE_ID_RE, 'ID uzlu smí obsahovat jen písmena, číslice, pomlčku a podtržítko.'),
+		.regex(NODE_ID_RE, 'Node ID may only contain letters, digits, hyphens, and underscores.'),
 	title: z.string().trim().min(2).max(120),
 	role: z.string().trim().min(1).max(64),
 	prompt: z.string().trim().min(3).max(4000),
@@ -56,34 +56,34 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 	return [
 		{
 			id: 'plan',
-			title: 'Plánovač architektury',
+			title: 'Architecture planner',
 			role: 'architect',
-			prompt: `Rozlož cíl na konkrétní nezávislé podúkoly, urči rizika a definuj akceptační kritéria pro: ${cleanObjective}`,
+			prompt: `Decompose the objective into concrete independent subtasks, identify risks, and define acceptance criteria for: ${cleanObjective}`,
 			dependsOn: [],
 			isolate: false,
 		},
 		{
 			id: 'scout-audit',
-			title: 'Průzkum kódu & závislostí',
+			title: 'Code & dependency audit',
 			role: 'scout',
-			prompt: `Zmapuj relevantní soubory, rozhraní a možné okrajové případy pro: ${cleanObjective}`,
+			prompt: `Map relevant files, interfaces, and potential edge cases for: ${cleanObjective}`,
 			dependsOn: ['plan'],
 			isolate: false,
 		},
 		{
 			id: 'impl-worker',
-			title: 'Implementační sub-úkol',
+			title: 'Implementation subtask',
 			role: 'implementer',
-			prompt: `Navrhni a připrav bezpečnou změnu (včetně testů a bez implicitních stavů) pro: ${cleanObjective}`,
+			prompt: `Design and prepare a safe change (including tests and without implicit state) for: ${cleanObjective}`,
 			dependsOn: ['plan'],
 			isolate: true,
 			requireApproval: false,
 		},
 		{
 			id: 'integrator',
-			title: 'Integrátor & finální syntéza',
+			title: 'Integrator & final synthesis',
 			role: 'architect',
-			prompt: `Slouč výstupy z předchozích vln (plán, průzkum, implementace), ověř konzistenci a napiš finální integrační verdikt pro: ${cleanObjective}`,
+			prompt: `Merge outputs from previous waves (plan, audit, implementation), verify consistency, and write the final integration verdict for: ${cleanObjective}`,
 			dependsOn: ['scout-audit', 'impl-worker'],
 			isolate: false,
 			isIntegrator: true,
@@ -100,16 +100,16 @@ export function validateAndPlanDag(
 	opts?: { taskType?: LaneTaskType; cfg?: Pick<HubConfig, 'defaults' | 'roleProfiles'> },
 ): DagPlan {
 	if (nodes.length === 0) {
-		throw new Error('DAG musí obsahovat alespoň jeden uzel.');
+		throw new Error('DAG must contain at least one node.');
 	}
 	if (nodes.length > 16) {
-		throw new Error('DAG smí obsahovat maximálně 16 uzlů.');
+		throw new Error('DAG may contain at most 16 nodes.');
 	}
 
 	const byId = new Map<string, DagNodeSpec>();
 	for (const node of nodes) {
 		if (byId.has(node.id)) {
-			throw new Error(`Duplicitní ID uzlu v DAG: "${node.id}".`);
+			throw new Error(`Duplicate node ID in DAG: "${node.id}".`);
 		}
 		byId.set(node.id, node);
 	}
@@ -125,10 +125,10 @@ export function validateAndPlanDag(
 		const uniqueDeps = [...new Set(node.dependsOn)];
 		for (const depId of uniqueDeps) {
 			if (depId === node.id) {
-				throw new Error(`Uzel "${node.id}" nesmí záviset sám na sobě.`);
+				throw new Error(`Node "${node.id}" cannot depend on itself.`);
 			}
 			if (!byId.has(depId)) {
-				throw new Error(`Uzel "${node.id}" odkazuje na neexistující závislost "${depId}".`);
+				throw new Error(`Node "${node.id}" references unknown dependency "${depId}".`);
 			}
 			dependents.get(depId)?.push(node.id);
 			inDegree.set(node.id, (inDegree.get(node.id) ?? 0) + 1);
@@ -157,7 +157,7 @@ export function validateAndPlanDag(
 	}
 
 	if (processedCount !== nodes.length) {
-		throw new Error('DAG obsahuje cyklus závislostí — topologické řazení není možné.');
+		throw new Error('DAG contains a dependency cycle — topological sorting is impossible.');
 	}
 
 	const explicitIntegrator = nodes.find((n) => n.isIntegrator)?.id ?? null;
@@ -190,7 +190,7 @@ export function validateAndPlanDag(
 export type DagNodeRunner = (req: ExecutionRequest) => Promise<ExecutionResult>;
 
 /**
- * IDEA-17: Executes a validated DAG in parallel waves with shared contextId,
+ * Executes a validated DAG in parallel waves with shared contextId,
  * unified memory handoff between waves, ToS-aware execution origins, and
  * explicit rollback cleanup of created worktrees on failure when abortOnFailure is true.
  */
@@ -222,7 +222,7 @@ export async function executeDagPlan(
 		harness: 'ui',
 		eventType: 'dag.started',
 		severity: 'info',
-		message: `Spuštěn hierarchický DAG "${opts.objective.slice(0, 80)}" (${plan.nodes.length} uzlů v ${plan.waves.length} vlnách).`,
+		message: `Started hierarchical DAG "${opts.objective.slice(0, 80)}" (${plan.nodes.length} nodes across ${plan.waves.length} waves).`,
 		metadata: { runId, taskType, waves: plan.waves, abortOnFailure },
 	});
 
@@ -250,7 +250,7 @@ export async function executeDagPlan(
 					handledBy: null,
 					handledHarness: null,
 					durationMs: 0,
-					outputPreview: 'Přeskočeno kvůli selhání předchozí vlny a aktivnímu rollbacku.',
+					outputPreview: 'Skipped due to previous wave failure and active rollback.',
 					changedFiles: [],
 				});
 			}
@@ -262,21 +262,21 @@ export async function executeDagPlan(
 			waveIds.map(async (nodeId) => {
 				const spec = nodeMap.get(nodeId);
 				if (!spec) {
-					throw new Error(`Chybějící definice uzlu "${nodeId}".`);
+					throw new Error(`Missing definition for node "${nodeId}".`);
 				}
 
 				const depSummaries = spec.dependsOn
 					.map((depId) => {
 						const out = completedOutputs.get(depId);
 						return out
-							? `[Výstup uzlu ${depId}]:\n${stripProvenanceBanners(out).slice(0, 600)}`
+							? `[Output of node ${depId}]:\n${stripProvenanceBanners(out).slice(0, 600)}`
 							: null;
 					})
 					.filter(Boolean)
 					.join('\n\n');
 
 				const enrichedPrompt = depSummaries
-					? `${spec.prompt}\n\n--- Kontext z předchozích DAG uzlů ---\n${depSummaries}`
+					? `${spec.prompt}\n\n--- Context from previous DAG nodes ---\n${depSummaries}`
 					: spec.prompt;
 
 				const validRole = cfg.roleProfiles[spec.role] ? spec.role : cfg.defaults.defaultRole;
@@ -473,7 +473,7 @@ export async function executeDagPlan(
 				harness: 'ui',
 				eventType: 'dag.rollback',
 				severity: 'warn',
-				message: `DAG ${runId} přerušen po selhání vlny #${waveIndex + 1}; vyčištěno ${createdWorkspaces.length} izolovaných worktree.`,
+				message: `DAG ${runId} aborted after wave #${waveIndex + 1} failed; cleaned up ${createdWorkspaces.length} isolated worktrees.`,
 				metadata: { runId, waveIndex, cleanedWorkspaces: createdWorkspaces.length },
 			});
 		}
@@ -496,7 +496,7 @@ export async function executeDagPlan(
 			.filter((r) => r.status === 'completed')
 			.map((r) => `## ${r.title} (${r.nodeId})\n${r.outputPreview}`)
 			.join('\n\n')
-		|| 'DAG nebyl dokončen bez chyb.';
+		|| 'DAG did not complete without errors.';
 
 	let highRiskEvaluation: HighRiskEvaluation | undefined;
 	if (!aborted && !hadFailure) {
@@ -548,7 +548,7 @@ export async function executeDagPlan(
 		harness: 'ui',
 		eventType: 'dag.completed',
 		severity: status === 'completed' ? 'success' : 'warn',
-		message: `DAG ${runId} dokončen se stavem "${status}" (${record.totalDurationMs} ms).`,
+		message: `DAG ${runId} finished with status "${status}" (${record.totalDurationMs} ms).`,
 		durationMs: record.totalDurationMs,
 		metadata: { runId, status, nodes: nodeResults.length },
 	});

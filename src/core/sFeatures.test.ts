@@ -29,7 +29,7 @@ import {
 	runActiveHealthProbes,
 } from './sync';
 
-test('IDEA-05: DLP guard redacts API keys, JWTs, PEM blocks, and env secrets before SQLite persistence', () => {
+test('DLP guard redacts API keys, JWTs, PEM blocks, and env secrets before SQLite persistence', () => {
 	const sample = [
 		'OpenAI key sk-proj-1234567890abcdef123456',
 		'JWT eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456ghi789',
@@ -53,7 +53,7 @@ test('IDEA-05: DLP guard redacts API keys, JWTs, PEM blocks, and env secrets bef
 			kind: 'fact',
 			sourceHarness: 'claude-code',
 			title: 'Token check sk-ant-abcdef12345678901234',
-			content: 'Použij klíč sk-proj-abcdef12345678901234 pro test.',
+			content: 'Use key sk-proj-abcdef12345678901234 for test.',
 			tags: ['dlp'],
 		});
 		assert.ok((saved.dlpRedactedCount ?? 0) >= 2);
@@ -66,20 +66,20 @@ test('IDEA-05: DLP guard redacts API keys, JWTs, PEM blocks, and env secrets bef
 	}
 });
 
-test('IDEA-20: SHA-256 hash-chain verifies cleanly and detects tampered event rows', () => {
+test('SHA-256 hash-chain verifies cleanly and detects tampered event rows', () => {
 	const s = new HubStore(':memory:');
 	try {
 		s.appendEvent({
 			harness: 'claude-code',
 			eventType: 'task.start',
 			severity: 'info',
-			message: 'První událost v řetězci',
+			message: 'First event in chain',
 		});
 		s.appendEvent({
 			harness: 'opencode',
 			eventType: 'task.done',
 			severity: 'success',
-			message: 'Druhá událost v řetězci',
+			message: 'Second event in chain',
 		});
 
 		const validReport = s.verifyEventChain();
@@ -88,7 +88,7 @@ test('IDEA-20: SHA-256 hash-chain verifies cleanly and detects tampered event ro
 		assert.equal(validReport.brokenIds.length, 0);
 
 		// Tamper directly with row #1 message in SQLite
-		s.db.prepare('UPDATE events SET message = ? WHERE id = 1').run('Podvržená zpráva');
+		s.db.prepare('UPDATE events SET message = ? WHERE id = 1').run('Tampered message');
 		const brokenReport = s.verifyEventChain();
 		assert.equal(brokenReport.valid, false);
 		assert.ok(brokenReport.brokenIds.includes(1));
@@ -97,7 +97,7 @@ test('IDEA-20: SHA-256 hash-chain verifies cleanly and detects tampered event ro
 	}
 });
 
-test('IDEA-06: Semantic Compaction reduces handoff envelope size and reports token savings', () => {
+test('Semantic Compaction reduces handoff envelope size and reports token savings', () => {
 	const s = new HubStore(':memory:');
 	try {
 		for (let i = 0; i < 6; i++) {
@@ -106,17 +106,17 @@ test('IDEA-06: Semantic Compaction reduces handoff envelope size and reports tok
 				kind: i < 2 ? 'decision' : 'fact',
 				contextId: 'ctx-compact',
 				sourceHarness: 'claude-code',
-				title: `Architektonický poznatek #${i + 1}`,
+				title: `Architectural finding #${i + 1}`,
 				content:
-					'Velmi detailní technický popis kontextu migrace se spoustou doplňujících vět, '
-					+ 'které při předání do jiného harnessu zbytečně zabírají kontextové okno a navyšují náklady na tokeny.',
+					'Very detailed technical description of the migration context with many supplementary sentences '
+					+ 'that needlessly consume context window budget and inflate token cost during cross-harness handoff.',
 				pinned: i === 0,
 			});
 		}
 		for (let i = 0; i < 6; i++) {
 			s.appendUnifiedTurn('ctx-compact', {
 				role: i % 2 === 0 ? 'user' : 'assistant',
-				content: `Konverzační krok #${i + 1}: podrobná analýza přepnutí mezi harnessy a zachování paměti bez ztráty kontextu.`,
+				content: `Conversation step #${i + 1}: detailed analysis of cross-harness switching and memory preservation without context loss.`,
 				harness: 'claude-code',
 			});
 		}
@@ -125,14 +125,14 @@ test('IDEA-06: Semantic Compaction reduces handoff envelope size and reports tok
 			contextId: 'ctx-compact',
 			fromHarness: 'claude-code',
 			toHarness: 'opencode',
-			reason: 'Kontrola plné obálky',
+			reason: 'Full envelope check',
 			compact: false,
 		});
 		const compacted = s.createHandoffCapsule({
 			contextId: 'ctx-compact',
 			fromHarness: 'claude-code',
 			toHarness: 'opencode',
-			reason: 'Dosaženo 85 % kvóty',
+			reason: 'Reached 85% quota',
 			compact: true,
 		});
 
@@ -151,12 +151,12 @@ test('IDEA-06: Semantic Compaction reduces handoff envelope size and reports tok
 			turns: [
 				{
 					role: 'user',
-					content: 'Konverzační krok #1: podrobná analýza přepnutí mezi harnessy.',
+					content: 'Conversation step #1: detailed analysis of cross-harness switching.',
 					harness: 'claude-code',
 				},
 				{
 					role: 'assistant',
-					content: 'Handoff kapsle byla sestavena se sdílenou pamětí.',
+					content: 'Handoff capsule assembled with shared memory.',
 					harness: 'claude-code',
 				},
 			],
@@ -168,7 +168,7 @@ test('IDEA-06: Semantic Compaction reduces handoff envelope size and reports tok
 	}
 });
 
-test('IDEA-27: Encrypted .ahub memory bundle round-trips with AES-256-GCM + scrypt and rejects tampering or malformed schemas', () => {
+test('Encrypted .ahub memory bundle round-trips with AES-256-GCM + scrypt and rejects tampering or malformed schemas', () => {
 	const s = new HubStore(':memory:');
 	try {
 		const m1 = s.addMemory({
@@ -176,28 +176,31 @@ test('IDEA-27: Encrypted .ahub memory bundle round-trips with AES-256-GCM + scry
 			kind: 'constraint',
 			sourceHarness: 'antigravity',
 			title: 'Zero React rule',
-			content: 'Používat výhradně SolidJS 2.x pro UI.',
+			content: 'Use SolidJS 2.x exclusively for the UI.',
 			pinned: true,
 		});
-		const bundle = encryptMemoryBundle([m1], 'SilneHeslo2026!');
+		const bundle = encryptMemoryBundle([m1], 'StrongPassphrase2026!');
 
 		// Valid decrypt
-		const decrypted = decryptMemoryBundle(bundle, 'SilneHeslo2026!');
+		const decrypted = decryptMemoryBundle(bundle, 'StrongPassphrase2026!');
 		assert.equal(decrypted.verifiedSha256, true);
 		assert.equal(decrypted.entries.length, 1);
 		assert.equal(decrypted.entries[0]?.title, 'Zero React rule');
 
 		// Wrong passphrase fails
-		assert.throws(() => decryptMemoryBundle(bundle, 'SpatneHeslo999'), /Dešifrování/);
+		assert.throws(() => decryptMemoryBundle(bundle, 'WrongPassphrase999'), /decryption failed/i);
 
 		// Tampered SHA-256 fails
 		const tampered = { ...bundle, plaintextSha256: 'f'.repeat(64) };
-		assert.throws(() => decryptMemoryBundle(tampered, 'SilneHeslo2026!'), /integrity SHA-256/);
+		assert.throws(
+			() => decryptMemoryBundle(tampered, 'StrongPassphrase2026!'),
+			/SHA-256 integrity/i,
+		);
 
 		// Schema validation rejects malformed bundle
 		assert.throws(
-			() => decryptMemoryBundle({ format: 'invalid' } as never, 'SilneHeslo2026!'),
-			/formát/,
+			() => decryptMemoryBundle({ format: 'invalid' } as never, 'StrongPassphrase2026!'),
+			/invalid format/i,
 		);
 
 		// Import deduplicates existing entries and imports into fresh store
@@ -217,15 +220,15 @@ test('IDEA-27: Encrypted .ahub memory bundle round-trips with AES-256-GCM + scry
 	}
 });
 
-test('IDEA-14: Local LLM loopback validator enforces SSRF protection', () => {
+test('Local LLM loopback validator enforces SSRF protection', () => {
 	assert.equal(assertSafeLocalLlmUrl('http://127.0.0.1:11434/v1').hostname, '127.0.0.1');
 	assert.equal(assertSafeLocalLlmUrl('http://localhost:1234/v1').hostname, 'localhost');
 	assert.throws(() => assertSafeLocalLlmUrl('http://169.254.169.254/latest/meta-data'), /loopback/);
 	assert.throws(() => assertSafeLocalLlmUrl('https://api.example.com/v1'), /loopback/);
-	assert.throws(() => assertSafeLocalLlmUrl('file:///etc/passwd'), /protokol/);
+	assert.throws(() => assertSafeLocalLlmUrl('file:///etc/passwd'), /protocol/i);
 });
 
-test('IDEA-01 & IDEA-10: Predictive 85% pre-handoff and FinOps budget caps evaluate accurately', () => {
+test('Predictive 85% pre-handoff and FinOps budget caps evaluate accurately', () => {
 	const nominal = evaluatePredictiveQuota(
 		'claude-sub',
 		{ allowed: true, used: 10, max: 40, windowMinutes: 300 },
@@ -262,7 +265,7 @@ test('IDEA-01 & IDEA-10: Predictive 85% pre-handoff and FinOps budget caps evalu
 	assert.equal(evaluateBudgetStatus(budget, 2.1, 2.1, 18, 20).alarmState, 'hard-cap');
 });
 
-test('IDEA-11: OpenTelemetry JsonTraceSerializer produces valid OTLP/JSON spans and maps error status', () => {
+test('OpenTelemetry JsonTraceSerializer produces valid OTLP/JSON spans and maps error status', () => {
 	const s = new HubStore(':memory:');
 	try {
 		s.appendEvent({
@@ -270,7 +273,7 @@ test('IDEA-11: OpenTelemetry JsonTraceSerializer produces valid OTLP/JSON spans 
 			agentId: 'local-simulator',
 			eventType: 'task.done',
 			severity: 'success',
-			message: 'Dokončeno',
+			message: 'Completed',
 			durationMs: 42,
 		});
 		s.appendEvent({
@@ -296,7 +299,7 @@ test('IDEA-11: OpenTelemetry JsonTraceSerializer produces valid OTLP/JSON spans 
 	}
 });
 
-test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honors bypassCache', async () => {
+test('Scout Semantic Cache returns fast HIT on repeated query and honors bypassCache', async () => {
 	const baseCfg = loadConfig();
 	const cfg = {
 		...baseCfg,
@@ -309,13 +312,15 @@ test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honor
 		},
 	};
 	const s = new HubStore(':memory:');
+	const cacheCwd = mkdtempSync(join(tmpdir(), 'ahub-scout-cache-'));
 	try {
-		const prompt = 'Zmapuj strukturu fallback vrstev pro roli scout';
+		const prompt = 'Map fallback layer structure for role scout';
 		const first = await runTaskWithIsolation(
 			cfg,
 			{
 				role: 'scout',
 				prompt,
+				cwd: cacheCwd,
 				contextId: 'ctx-cache-test',
 				sourceHarness: 'ui',
 			},
@@ -330,6 +335,7 @@ test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honor
 			{
 				role: 'scout',
 				prompt,
+				cwd: cacheCwd,
 				contextId: 'ctx-cache-test',
 				sourceHarness: 'ui',
 			},
@@ -345,6 +351,7 @@ test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honor
 			{
 				role: 'scout',
 				prompt,
+				cwd: cacheCwd,
 				contextId: 'ctx-cache-test',
 				sourceHarness: 'ui',
 				bypassCache: true,
@@ -356,10 +363,11 @@ test('IDEA-21: Scout Semantic Cache returns fast HIT on repeated query and honor
 		assert.notEqual(bypassed.cacheHit, true);
 	} finally {
 		s.close();
+		rmSync(cacheCwd, { recursive: true, force: true });
 	}
 });
 
-test('IDEA-08 & IDEA-16: Harness CLI Sync & Canonical Project Instructions Sync are idempotent in temp repo', () => {
+test('Harness CLI Sync & Canonical Project Instructions Sync are idempotent in temp repo', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'agent-hub-sync-'));
 	try {
 		const planBefore = buildHarnessSyncPlan('http://127.0.0.1:3000', '/app/hub.ts', dir);
@@ -380,8 +388,8 @@ test('IDEA-08 & IDEA-16: Harness CLI Sync & Canonical Project Instructions Sync 
 				scope: 'project',
 				kind: 'constraint',
 				sourceHarness: 'claude-code',
-				title: 'Nepoužívat React',
-				content: 'Používat výhradně SolidJS 2.x.',
+				title: 'Do not use React',
+				content: 'Use SolidJS 2.x exclusively.',
 				pinned: true,
 			});
 			const memories = s.queryMemories({ limit: 50 });
@@ -389,7 +397,7 @@ test('IDEA-08 & IDEA-16: Harness CLI Sync & Canonical Project Instructions Sync 
 			const writtenInstr = applyProjectInstructionsSync(memories, cfg, dir);
 			assert.equal(writtenInstr.written.length, targets.length);
 			const agentsMd = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
-			assert.ok(agentsMd.includes('Nepoužívat React'));
+			assert.ok(agentsMd.includes('Do not use React'));
 		} finally {
 			s.close();
 		}
@@ -398,7 +406,7 @@ test('IDEA-08 & IDEA-16: Harness CLI Sync & Canonical Project Instructions Sync 
 	}
 });
 
-test('IDEA-23 & IDEA-24: Active Health Probe resolves binaries via which and prompt templates render dynamic args', async () => {
+test('Active Health Probe resolves binaries via which and prompt templates render dynamic args', async () => {
 	const cfg = loadConfig();
 	const probe = await runActiveHealthProbes(cfg, () => 'closed');
 	const sim = probe.results.find((r) => r.agentId === 'local-simulator');
@@ -412,13 +420,13 @@ test('IDEA-23 & IDEA-24: Active Health Probe resolves binaries via which and pro
 	}
 });
 
-test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers & blocks __proto__, pre-handoff targets next harness', async () => {
+test('Security & sync hardening: DLP covers tasks & turns, defu sync preserves MCP servers & blocks __proto__, pre-handoff targets next harness', async () => {
 	const s = new HubStore(':memory:');
 	try {
 		// 1. DLP on unified session turns & tasks
 		s.appendUnifiedTurn('ctx-dlp-turn', {
 			role: 'user',
-			content: 'Použij sk-proj-aaaa1111bbbb2222cccc3333 pro debug.',
+			content: 'Use sk-proj-aaaa1111bbbb2222cccc3333 for debugging.',
 			harness: 'claude-code',
 		});
 		const turns = s.getUnifiedContextHistory('ctx-dlp-turn');
@@ -432,9 +440,9 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
 			role: 'architect',
 			sourceHarness: 'claude-code',
 			handledBy: 'local-simulator',
-			outputText: 'Výstup s klíčem sk-ant-zzzz9999yyyy8888xxxx7777',
+			outputText: 'Output with key sk-ant-zzzz9999yyyy8888xxxx7777',
 			diffText: '',
-			statusText: 'Hotovo',
+			statusText: 'Done',
 			pending: null,
 			history: [{ messageId: 'm1', role: 'user', text: 'Token ghp_1234567890abcdefghij123456' }],
 			updatedAt: new Date().toISOString(),
@@ -504,7 +512,7 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
 			'opencode-go',
 			{
 				role: 'implementer',
-				prompt: 'Krátký test pre-handoff a budget warningu',
+				prompt: 'Short test for pre-handoff and budget warning',
 				contextId: 'ctx-c4-dyn',
 				sourceHarness: 'opencode',
 				simulateLimitAgents: ['opencode-go'],
@@ -528,7 +536,7 @@ test('Council-4 Fixes: DLP covers tasks & turns, defu sync preserves MCP servers
 			cfg,
 			{
 				role: 'architect',
-				prompt: 'Ověř komprimovaný automatický fallback',
+				prompt: 'Verify compacted automatic fallback',
 				contextId: 'ctx-c4-fb',
 				sourceHarness: 'claude-code',
 				simulateLimitAgents: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot'],
@@ -589,7 +597,7 @@ test('Implicit state audit: env vars are read dynamically (no import-time freeze
 			simCfg,
 			{
 				role: 'architect',
-				prompt: 'Ověř přeskočení SELF agenta',
+				prompt: 'Verify skipping SELF agent',
 				contextId: 'ctx-self-skip',
 				simulateLimitAgents: ['antigravity', 'pi', 'opencode-go', 'copilot'],
 			},
@@ -626,12 +634,17 @@ test('Justified process-local states: HubStore EventEmitter isolates throwing li
 			received.push(evt.eventType);
 		});
 
-		s.appendEvent({ harness: 'ui', eventType: 'state.first', severity: 'info', message: 'První' });
+		s.appendEvent({ harness: 'ui', eventType: 'state.first', severity: 'info', message: 'First' });
 		assert.deepEqual(received, ['state.first']);
 
 		unsubGood();
 		unsubBad();
-		s.appendEvent({ harness: 'ui', eventType: 'state.second', severity: 'info', message: 'Druhá' });
+		s.appendEvent({
+			harness: 'ui',
+			eventType: 'state.second',
+			severity: 'info',
+			message: 'Second',
+		});
 		assert.deepEqual(received, ['state.first']);
 	} finally {
 		s.close();

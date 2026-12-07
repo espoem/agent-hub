@@ -14,22 +14,22 @@ import {
 
 const CATEGORIES = [
 	'all',
+	'Handoff & Memory',
 	'Routing & Fallback',
-	'Handoff & Paměť',
-	'Bezpečnost & Sandbox',
-	'MCP & Harnessy',
-	'Observabilita & FinOps',
-	'Kolaborace & Workflow',
+	'Security & Sandbox',
+	'MCP & Harnesses',
+	'Observability & FinOps',
+	'Collaboration & Workflow',
 ] as const;
 
 const PROD_CATEGORIES = [
 	'all',
-	'Produkční spolehlivost & HA',
-	'Bezpečnost, RBAC & Compliance',
-	'Sandbox & Izolace v2',
-	'Observabilita, SLO & FinOps',
-	'Orchestrace & Distribuce',
-	'DX, Enterprise Integrace & Governance',
+	'Production Reliability & HA',
+	'Security, RBAC & Compliance',
+	'Sandbox & Isolation v2',
+	'Observability, SLO & FinOps',
+	'Orchestration & Distribution',
+	'DX, Enterprise Integration & Governance',
 ] as const;
 
 const EFFORTS = ['all', 'S', 'M', 'L'] as const;
@@ -45,7 +45,7 @@ export function RoadmapView() {
 	const [effortFilter, setEffortFilter] = createSignal<string>('all');
 	const [sortBy, setSortBy] = createSignal<'composite' | 'importance' | 'feasibility'>('composite');
 	const [search, setSearch] = createSignal('');
-	const [expandedId, setExpandedId] = createSignal<string | null>('IDEA-01');
+	const [expandedId, setExpandedId] = createSignal<string | null>(null);
 
 	const [prodCategory, setProdCategory] = createSignal<string>('all');
 	const [prodEffort, setProdEffort] = createSignal<string>('all');
@@ -53,7 +53,7 @@ export function RoadmapView() {
 		'composite',
 	);
 	const [prodSearch, setProdSearch] = createSignal('');
-	const [expandedProdId, setExpandedProdId] = createSignal<string | null>('PROD-01');
+	const [expandedProdId, setExpandedProdId] = createSignal<string | null>(null);
 	const [loadError, setLoadError] = createSignal<string | null>(null);
 
 	createEffect(
@@ -70,6 +70,8 @@ export function RoadmapView() {
 					setRoadmap(rm);
 					setThinkTank2(tt2);
 					setCouncil5(c5);
+					setExpandedId((prev) => prev ?? rm.ideas[0]?.id ?? null);
+					setExpandedProdId((prev) => prev ?? tt2.ideas[0]?.id ?? null);
 				})
 				.catch((err) => {
 					if (isAbortError(err)) return;
@@ -94,7 +96,7 @@ export function RoadmapView() {
 			if (eff !== 'all' && idea.effort !== eff) return false;
 			if (q) {
 				const hay =
-					`${idea.id} ${idea.title} ${idea.description} ${idea.verdict} ${idea.category}`.toLowerCase();
+					`${idea.title} ${idea.description} ${idea.verdict} ${idea.category}`.toLowerCase();
 				if (!hay.includes(q)) return false;
 			}
 			return true;
@@ -121,7 +123,7 @@ export function RoadmapView() {
 			if (eff !== 'all' && idea.effort !== eff) return false;
 			if (q) {
 				const hay =
-					`${idea.id} ${idea.title} ${idea.description} ${idea.productionImpact} ${idea.verdict} ${idea.category} ${idea.targetLayer}`.toLowerCase();
+					`${idea.title} ${idea.description} ${idea.productionImpact} ${idea.verdict} ${idea.category} ${idea.targetLayer}`.toLowerCase();
 				if (!hay.includes(q)) return false;
 			}
 			return true;
@@ -144,7 +146,7 @@ export function RoadmapView() {
 					role="alert"
 					class="p-3.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md"
 				>
-					Chyba načtení roadmapy: {loadError()}
+					Failed to load roadmap: {loadError()}
 				</div>
 			</Show>
 
@@ -152,7 +154,7 @@ export function RoadmapView() {
 			<div class="flex flex-wrap items-center justify-between gap-4">
 				<div
 					role="tablist"
-					aria-label="Přepínač roadmapy, Think Tank kola 2 a rad agentů"
+					aria-label="Roadmap, Think Tank Round 2, and agent review views"
 					class="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-md w-fit"
 				>
 					<button
@@ -166,7 +168,7 @@ export function RoadmapView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Roadmapa v1 ({implementedCount()}/30 hotovo)
+						Roadmap v1 ({implementedCount()}/30 done)
 					</button>
 					<button
 						type="button"
@@ -179,7 +181,7 @@ export function RoadmapView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Think Tank — Kolo 2 (30 produkčních)
+						Think Tank — Round 2 (30 Production)
 					</button>
 					<button
 						type="button"
@@ -192,7 +194,7 @@ export function RoadmapView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Rada 7 agentů (Skupina L)
+						7-Agent Architecture Review
 					</button>
 					<button
 						type="button"
@@ -205,12 +207,12 @@ export function RoadmapView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Rada 5 agentů (UX &amp; Stories)
+						5-Agent Design Review (UX &amp; Stories)
 					</button>
 				</div>
 
 				<span class="text-xs font-mono text-emerald-700 font-medium">
-					v1: {implementedCount()}/30 hotovo · Kolo 2: 30 produkčních návrhů
+					v1: {implementedCount()}/30 done · Round 2: 30 production proposals
 				</span>
 			</div>
 
@@ -220,16 +222,15 @@ export function RoadmapView() {
 					<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">
-								30 funkčních nápadů na rozšíření — hodnocení Rady agentů
+								30 Feature Proposals — Multi-Agent Review Scoring
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Synchronizováno se souborem{' '}
-								<span class="font-mono text-slate-700">ROADMAP_30_IDEAS.md</span> · vážené skóre =
-								0.6 × Důležitost + 0.4 × Proveditelnost
+								Synced with <span class="font-mono text-slate-700">ROADMAP_30_IDEAS.md</span> ·
+								composite score = 0.6 × Importance + 0.4 × Feasibility
 							</p>
 						</div>
 						<div class="text-xs font-mono text-slate-600 whitespace-nowrap shrink-0 tabular-nums">
-							Zobrazeno {filteredIdeas().length} / 30 · Hotovo {implementedCount()} (S + M + L)
+							Showing {filteredIdeas().length} / 30 · Done {implementedCount()} (S + M + L)
 						</div>
 					</div>
 
@@ -239,7 +240,7 @@ export function RoadmapView() {
 								<For each={rm().council}>
 									{(member, idx) => (
 										<div class="border border-slate-200 rounded-md p-3.5 bg-slate-50/50">
-											<div class="text-xs font-mono text-slate-500">Agent {idx() + 1}</div>
+											<div class="text-xs font-mono text-slate-500">Reviewer {idx() + 1}</div>
 											<div class="text-sm font-semibold text-slate-900 mt-0.5">{member.name}</div>
 											<p class="text-xs text-slate-600 mt-1 leading-relaxed">{member.focus}</p>
 										</div>
@@ -263,7 +264,7 @@ export function RoadmapView() {
 												: 'bg-slate-100 text-slate-700 hover:bg-slate-200'
 										}`}
 									>
-										{cat === 'all' ? 'Všechny kategorie' : cat}
+										{cat === 'all' ? 'All categories' : cat}
 									</button>
 								)}
 							</For>
@@ -271,7 +272,7 @@ export function RoadmapView() {
 
 						<div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
 							<fieldset class="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border-0 m-0">
-								<legend class="sr-only">Filtr rozsahu</legend>
+								<legend class="sr-only">Effort filter</legend>
 								<For each={EFFORTS}>
 									{(eff) => (
 										<button
@@ -283,7 +284,7 @@ export function RoadmapView() {
 													: 'text-slate-600 hover:text-slate-900'
 											}`}
 										>
-											{eff === 'all' ? 'Vše' : `${eff} (Hotovo)`}
+											{eff === 'all' ? 'All' : `${eff} (Done)`}
 										</button>
 									)}
 								</For>
@@ -291,7 +292,7 @@ export function RoadmapView() {
 
 							<div class="flex flex-col sm:flex-row gap-2.5">
 								<label for="roadmap-sort" class="sr-only">
-									Řadit nápady podle
+									Sort proposals by
 								</label>
 								<select
 									id="roadmap-sort"
@@ -301,20 +302,20 @@ export function RoadmapView() {
 									}
 									class="h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
 								>
-									<option value="composite">Řadit: Prioritní skóre (Rada)</option>
-									<option value="importance">Řadit: Důležitost</option>
-									<option value="feasibility">Řadit: Proveditelnost</option>
+									<option value="composite">Sort: Priority Score</option>
+									<option value="importance">Sort: Importance</option>
+									<option value="feasibility">Sort: Feasibility</option>
 								</select>
 
 								<label for="roadmap-search" class="sr-only">
-									Hledat v 30 nápadech
+									Search 30 proposals
 								</label>
 								<input
 									id="roadmap-search"
 									type="search"
 									value={search()}
 									onInput={(e) => setSearch(e.currentTarget.value)}
-									placeholder="Hledat nápad..."
+									placeholder="Search proposals..."
 									class="h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 								/>
 							</div>
@@ -329,14 +330,14 @@ export function RoadmapView() {
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
 									<th class="py-2.5 px-4 w-12">#</th>
-									<th class="py-2.5 px-4">Funkční nápad</th>
-									<th class="py-2.5 px-4">Kategorie</th>
-									<th class="py-2.5 px-4 text-right">Důležitost</th>
-									<th class="py-2.5 px-4 text-right">Proveditelnost</th>
-									<th class="py-2.5 px-4 text-right">Skóre</th>
-									<th class="py-2.5 px-4 text-center">Rozsah</th>
-									<th class="py-2.5 px-4">Stav</th>
-									<th class="py-2.5 px-4 text-right">Hlasy</th>
+									<th class="py-2.5 px-4">Feature Proposal</th>
+									<th class="py-2.5 px-4">Category</th>
+									<th class="py-2.5 px-4 text-right">Importance</th>
+									<th class="py-2.5 px-4 text-right">Feasibility</th>
+									<th class="py-2.5 px-4 text-right">Score</th>
+									<th class="py-2.5 px-4 text-center">Effort</th>
+									<th class="py-2.5 px-4">Status</th>
+									<th class="py-2.5 px-4 text-right">Votes</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-sm">
@@ -372,7 +373,7 @@ export function RoadmapView() {
 															idea().implemented ? 'font-medium text-emerald-700' : 'text-slate-400'
 														}
 													>
-														{idea().implemented ? 'Hotovo' : 'Plán'}
+														{idea().implemented ? 'Done' : 'Planned'}
 													</span>
 												</td>
 												<td class="py-3 px-4 text-right whitespace-nowrap">
@@ -383,7 +384,7 @@ export function RoadmapView() {
 														}
 														class="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
 													>
-														{expandedId() === idea().id ? 'Skrýt' : 'Detail'}
+														{expandedId() === idea().id ? 'Hide' : 'Details'}
 													</button>
 												</td>
 											</tr>
@@ -395,30 +396,30 @@ export function RoadmapView() {
 														</p>
 														<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">Architekt</div>
+																<div class="text-slate-500">Architect</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.architect.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.architect.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.architect.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">Bezpečnost</div>
+																<div class="text-slate-500">Security</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.security.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.security.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.security.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">DX & Harness</div>
+																<div class="text-slate-500">DX &amp; Harness</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.dx.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.dx.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.dx.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">FinOps & Výkon</div>
+																<div class="text-slate-500">FinOps &amp; Perf</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.finops.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.finops.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.finops.feasibility.toFixed(1)}
 																</div>
 															</div>
@@ -435,22 +436,21 @@ export function RoadmapView() {
 				</section>
 			</Show>
 
-			{/* Sub-view 1b: Think Tank Round 2 — 30 Production Ideas */}
+			{/* Sub-view 1b: Think Tank Round 2 — 30 Production Proposals */}
 			<Show when={subView() === 'thinktank2'}>
 				<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 					<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">
-								Think Tank — Kolo 2: 30 produkčních nápadů na vylepšení a rozšíření (v2.1 – v3.0)
+								Think Tank — Round 2: 30 Production Hardening &amp; Scale Proposals (v2.1 – v3.0)
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Synchronizováno se souborem{' '}
-								<span class="font-mono text-slate-700">docs/THINK_TANK_ROUND_2.md</span> · zaměřeno
-								na HA, zero-trust bezpečnost, SLO, sandbox v2 a enterprise integrace
+								Synced with <span class="font-mono text-slate-700">docs/THINK_TANK_ROUND_2.md</span>{' '}
+								· focused on HA, zero-trust security, SLOs, sandbox v2, and enterprise integrations
 							</p>
 						</div>
 						<div class="text-xs font-mono text-slate-600 whitespace-nowrap shrink-0 tabular-nums">
-							Zobrazeno {filteredProdIdeas().length} / 30 · Nový backlog (PROD-01 až PROD-30)
+							Showing {filteredProdIdeas().length} / 30 · Production backlog
 						</div>
 					</div>
 
@@ -461,7 +461,7 @@ export function RoadmapView() {
 									{(member, idx) => (
 										<div class="border border-slate-200 rounded-md p-3.5 bg-slate-50/50">
 											<div class="text-xs font-mono text-slate-500">
-												Produkční agent {idx() + 1}
+												Production Reviewer {idx() + 1}
 											</div>
 											<div class="text-sm font-semibold text-slate-900 mt-0.5">{member().name}</div>
 											<p class="text-xs text-slate-600 mt-1 leading-relaxed">{member().focus}</p>
@@ -485,7 +485,7 @@ export function RoadmapView() {
 												: 'bg-slate-100 text-slate-700 hover:bg-slate-200'
 										}`}
 									>
-										{cat === 'all' ? 'Všechny produkční pilíře' : cat}
+										{cat === 'all' ? 'All production pillars' : cat}
 									</button>
 								)}
 							</For>
@@ -493,7 +493,7 @@ export function RoadmapView() {
 
 						<div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
 							<fieldset class="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border-0 m-0">
-								<legend class="sr-only">Filtr rozsahu produkčních nápadů</legend>
+								<legend class="sr-only">Production proposal effort filter</legend>
 								<For each={EFFORTS}>
 									{(eff) => (
 										<button
@@ -505,7 +505,7 @@ export function RoadmapView() {
 													: 'text-slate-600 hover:text-slate-900'
 											}`}
 										>
-											{eff === 'all' ? 'Vše' : `Rozsah ${eff}`}
+											{eff === 'all' ? 'All' : `Effort ${eff}`}
 										</button>
 									)}
 								</For>
@@ -513,7 +513,7 @@ export function RoadmapView() {
 
 							<div class="flex flex-col sm:flex-row gap-2.5">
 								<label for="prod-sort" class="sr-only">
-									Řadit produkční nápady podle
+									Sort production proposals by
 								</label>
 								<select
 									id="prod-sort"
@@ -525,20 +525,20 @@ export function RoadmapView() {
 									}
 									class="h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
 								>
-									<option value="composite">Řadit: Prioritní skóre (Rada)</option>
-									<option value="importance">Řadit: Důležitost</option>
-									<option value="feasibility">Řadit: Proveditelnost</option>
+									<option value="composite">Sort: Priority Score</option>
+									<option value="importance">Sort: Importance</option>
+									<option value="feasibility">Sort: Feasibility</option>
 								</select>
 
 								<label for="prod-search" class="sr-only">
-									Hledat ve 30 produkčních nápadech
+									Search 30 production proposals
 								</label>
 								<input
 									id="prod-search"
 									type="search"
 									value={prodSearch()}
 									onInput={(e) => setProdSearch(e.currentTarget.value)}
-									placeholder="Hledat (např. mTLS, PITR, Vault, SLO)..."
+									placeholder="Search (e.g. mTLS, PITR, Vault, SLO)..."
 									class="h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 								/>
 							</div>
@@ -552,14 +552,13 @@ export function RoadmapView() {
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
 									<th class="py-2.5 px-4 w-12">#</th>
-									<th class="py-2.5 px-4">ID</th>
-									<th class="py-2.5 px-4">Produkční nápad</th>
-									<th class="py-2.5 px-4">Pilíř</th>
-									<th class="py-2.5 px-4 text-right">Důležitost</th>
-									<th class="py-2.5 px-4 text-right">Proveditelnost</th>
-									<th class="py-2.5 px-4 text-right">Skóre</th>
-									<th class="py-2.5 px-4 text-center">Rozsah</th>
-									<th class="py-2.5 px-4 text-right">Detail</th>
+									<th class="py-2.5 px-4">Production Proposal</th>
+									<th class="py-2.5 px-4">Pillar</th>
+									<th class="py-2.5 px-4 text-right">Importance</th>
+									<th class="py-2.5 px-4 text-right">Feasibility</th>
+									<th class="py-2.5 px-4 text-right">Score</th>
+									<th class="py-2.5 px-4 text-center">Effort</th>
+									<th class="py-2.5 px-4 text-right">Details</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-sm">
@@ -569,9 +568,6 @@ export function RoadmapView() {
 											<tr class="hover:bg-slate-50">
 												<td class="py-3 px-4 font-mono text-xs text-slate-500 tabular-nums">
 													{idea().rank}.
-												</td>
-												<td class="py-3 px-4 font-mono text-xs font-semibold text-blue-700 whitespace-nowrap">
-													{idea().id}
 												</td>
 												<td class="py-3 px-4">
 													<div class="font-medium text-slate-900">{idea().title}</div>
@@ -600,53 +596,53 @@ export function RoadmapView() {
 														}
 														class="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
 													>
-														{expandedProdId() === idea().id ? 'Skrýt' : 'Detail'}
+														{expandedProdId() === idea().id ? 'Hide' : 'Details'}
 													</button>
 												</td>
 											</tr>
 											<Show when={expandedProdId() === idea().id}>
 												<tr class="bg-slate-50">
-													<td colspan={9} class="px-6 py-4 space-y-3">
+													<td colspan={8} class="px-6 py-4 space-y-3">
 														<p class="text-xs text-slate-700 leading-relaxed">
 															{idea().description}
 														</p>
 														<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
 															<span>
 																<strong class="font-semibold text-slate-800">
-																	Produkční dopad:{' '}
+																	Production Impact:{' '}
 																</strong>
 																{idea().productionImpact}
 															</span>
 															<span class="font-mono text-slate-500">
-																Cílová vrstva: {idea().targetLayer}
+																Target Layer: {idea().targetLayer}
 															</span>
 														</div>
 														<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">Architekt HA</div>
+																<div class="text-slate-500">HA Architect</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.reliability.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.reliability.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.reliability.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">Bezpečnost &amp; RBAC</div>
+																<div class="text-slate-500">Security &amp; RBAC</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.security.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.security.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.security.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
 																<div class="text-slate-500">SRE &amp; Platform</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.sre.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.sre.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.sre.feasibility.toFixed(1)}
 																</div>
 															</div>
 															<div class="bg-white border border-slate-200 rounded p-2.5">
-																<div class="text-slate-500">Produkt &amp; FinOps</div>
+																<div class="text-slate-500">Product &amp; FinOps</div>
 																<div class="text-slate-900 mt-0.5">
-																	D {idea().councilVotes.productFinops.importance.toFixed(1)} · P{' '}
+																	I {idea().councilVotes.productFinops.importance.toFixed(1)} · F{' '}
 																	{idea().councilVotes.productFinops.feasibility.toFixed(1)}
 																</div>
 															</div>
@@ -663,24 +659,24 @@ export function RoadmapView() {
 				</section>
 			</Show>
 
-			{/* Sub-view 2: 5-Agent Council Deliberation (UX & User Stories) */}
+			{/* Sub-view 2: 5-Agent Design Review (UX & User Stories) */}
 			<Show when={subView() === 'council5' && council5()}>
 				{(c5) => (
 					<div class="space-y-6">
-						{/* 5 Council Members */}
+						{/* 5 Review Agents */}
 						<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 							<div class="pb-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
 								<div>
 									<h2 class="text-base font-semibold text-slate-900">
-										Jednání Rady 5 agentů — návrhy rozhraní a User Stories pro kategorii S
+										5-Agent Design Review — Interface Decisions &amp; User Stories
 									</h2>
 									<p class="text-xs text-slate-500 mt-0.5">
-										Dokumentováno v <span class="font-mono text-slate-700">{c5().file}</span> ·
-										pokrývá všech 13 implementovaných funkcí (IDEA-01 až IDEA-27)
+										Documented in <span class="font-mono text-slate-700">{c5().file}</span> · covers
+										all 13 small-effort implemented features
 									</p>
 								</div>
 								<span class="text-xs font-mono text-emerald-700 font-medium">
-									Konsenzus 5/5 dosažen
+									5/5 Consensus Reached
 								</span>
 							</div>
 
@@ -698,15 +694,15 @@ export function RoadmapView() {
 							</div>
 						</section>
 
-						{/* UX Decisions UX-01 .. UX-04 */}
+						{/* UX Architecture Decisions */}
 						<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 							<div class="px-6 py-4 border-b border-slate-200">
 								<h2 class="text-base font-semibold text-slate-900">
-									Architektonická rozhodnutí rozhraní (UX-01 až UX-04)
+									Interface Architecture Decisions
 								</h2>
 								<p class="text-xs text-slate-500 mt-0.5">
-									Jak rada 5 agentů vyřešila rozložení 13 funkcí bez narušení 6-sekční informační
-									architektury
+									How the 5-Agent Design Review integrated 13 capabilities without breaking the
+									6-section information architecture
 								</p>
 							</div>
 
@@ -715,21 +711,13 @@ export function RoadmapView() {
 									{(dec) => (
 										<article class="px-6 py-4 space-y-2">
 											<div class="flex flex-wrap items-center justify-between gap-2">
-												<div class="flex flex-wrap items-center gap-x-2">
-													<span class="font-mono text-xs font-semibold text-blue-700">
-														{dec().id}
-													</span>
-													<h3 class="text-sm font-semibold text-slate-900">{dec().topic}</h3>
-												</div>
+												<h3 class="text-sm font-semibold text-slate-900">{dec().topic}</h3>
 												<span class="text-xs font-mono text-slate-500">{dec().surface}</span>
 											</div>
 											<p class="text-xs text-slate-700 leading-relaxed">{dec().consensus}</p>
 											<div class="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-md p-2.5">
-												<span class="font-medium text-slate-800">Vyřešený nesoulad v radě: </span>
+												<span class="font-medium text-slate-800">Resolved Disagreement: </span>
 												{dec().dissentResolved}
-											</div>
-											<div class="text-xs font-mono text-slate-400">
-												Pokryté nápady: {dec().ideasCovered.join(' · ')}
 											</div>
 										</article>
 									)}
@@ -737,11 +725,11 @@ export function RoadmapView() {
 							</div>
 						</section>
 
-						{/* User Stories US-01 .. US-05 */}
+						{/* Approved User Stories */}
 						<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 							<div class="px-6 py-4 border-b border-slate-200">
 								<h2 class="text-base font-semibold text-slate-900">
-									Schválené User Stories a akceptační kritéria (US-01 až US-05)
+									Approved User Stories &amp; Acceptance Criteria
 								</h2>
 							</div>
 
@@ -750,12 +738,7 @@ export function RoadmapView() {
 									{(us) => (
 										<article class="px-6 py-4 space-y-2.5">
 											<div class="flex flex-wrap items-center justify-between gap-2">
-												<div class="flex flex-wrap items-center gap-x-2 text-xs">
-													<span class="font-mono font-semibold text-blue-700">{us().id}</span>
-													<span class="font-semibold text-slate-900">{us().persona}</span>
-													<span class="text-slate-300">·</span>
-													<span class="font-mono text-slate-500">{us().ideaIds.join(', ')}</span>
-												</div>
+												<div class="text-xs font-semibold text-slate-900">{us().persona}</div>
 												<span class="text-xs font-medium text-emerald-700">
 													{us().councilApproval}
 												</span>
@@ -764,7 +747,7 @@ export function RoadmapView() {
 											<p class="text-sm text-slate-800 leading-relaxed">{us().story}</p>
 
 											<div class="text-xs text-slate-500">
-												Rozhraní: <span class="font-medium text-slate-700">{us().uiSurface}</span>
+												Surface: <span class="font-medium text-slate-700">{us().uiSurface}</span>
 											</div>
 
 											<ul class="space-y-1 text-xs text-slate-700 list-disc pl-5">
@@ -779,7 +762,7 @@ export function RoadmapView() {
 				)}
 			</Show>
 
-			{/* Sub-view 3: Council of 7 Deliberation for Group L */}
+			{/* Sub-view 3: 7-Agent Architecture Review */}
 			<Show when={subView() === 'council7' && council5()}>
 				{(c5) => (
 					<div class="space-y-6">
@@ -787,16 +770,15 @@ export function RoadmapView() {
 							<div class="pb-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
 								<div>
 									<h2 class="text-base font-semibold text-slate-900">
-										Jednání Rady 7 agentů — dokončení skupiny L (srt, Microsandbox, DAG, A2A
-										Federace)
+										7-Agent Architecture Review — Isolation, DAG &amp; A2A Federation
 									</h2>
 									<p class="text-xs text-slate-500 mt-0.5">
-										Pokrývá IDEA-17 (DAG orchestrátor), IDEA-28 (A2A Federace) a IDEA-29
-										(Konfigurovatelný sandbox srt + Microsandbox + Docker/Podman)
+										Covers the Hierarchical DAG Orchestrator, A2A Multi-Hub Federation, and
+										Configurable Sandbox Backends (srt, Microsandbox, Docker/Podman)
 									</p>
 								</div>
 								<span class="text-xs font-mono text-emerald-700 font-medium">
-									Konsenzus 7/7 dosažen
+									7/7 Consensus Reached
 								</span>
 							</div>
 
@@ -817,7 +799,7 @@ export function RoadmapView() {
 						<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 							<div class="px-6 py-4 border-b border-slate-200">
 								<h2 class="text-base font-semibold text-slate-900">
-									Architektonická rozhodnutí Rady 7 pro skupinu L (L-01 až L-03)
+									Architectural Decisions (7-Agent Review)
 								</h2>
 							</div>
 							<div class="divide-y divide-slate-100">
@@ -825,21 +807,13 @@ export function RoadmapView() {
 									{(dec) => (
 										<article class="px-6 py-4 space-y-2">
 											<div class="flex flex-wrap items-center justify-between gap-2">
-												<div class="flex flex-wrap items-center gap-x-2">
-													<span class="font-mono text-xs font-semibold text-blue-700">
-														{dec().id}
-													</span>
-													<h3 class="text-sm font-semibold text-slate-900">{dec().topic}</h3>
-												</div>
+												<h3 class="text-sm font-semibold text-slate-900">{dec().topic}</h3>
 												<span class="text-xs font-mono text-slate-500">{dec().surface}</span>
 											</div>
 											<p class="text-xs text-slate-700 leading-relaxed">{dec().consensus}</p>
 											<div class="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-md p-2.5">
-												<span class="font-medium text-slate-800">Vyřešený nesoulad v radě: </span>
+												<span class="font-medium text-slate-800">Resolved Disagreement: </span>
 												{dec().dissentResolved}
-											</div>
-											<div class="text-xs font-mono text-slate-400">
-												Pokryté nápady: {dec().ideasCovered.join(' · ')}
 											</div>
 										</article>
 									)}
@@ -850,7 +824,7 @@ export function RoadmapView() {
 						<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 							<div class="px-6 py-4 border-b border-slate-200">
 								<h2 class="text-base font-semibold text-slate-900">
-									Schválené User Stories skupiny L (US-L1 až US-L3)
+									Approved Large-Scope User Stories
 								</h2>
 							</div>
 							<div class="divide-y divide-slate-100">
@@ -858,19 +832,14 @@ export function RoadmapView() {
 									{(us) => (
 										<article class="px-6 py-4 space-y-2.5">
 											<div class="flex flex-wrap items-center justify-between gap-2">
-												<div class="flex flex-wrap items-center gap-x-2 text-xs">
-													<span class="font-mono font-semibold text-blue-700">{us().id}</span>
-													<span class="font-semibold text-slate-900">{us().persona}</span>
-													<span class="text-slate-300">·</span>
-													<span class="font-mono text-slate-500">{us().ideaIds.join(', ')}</span>
-												</div>
+												<div class="text-xs font-semibold text-slate-900">{us().persona}</div>
 												<span class="text-xs font-medium text-emerald-700">
 													{us().councilApproval}
 												</span>
 											</div>
 											<p class="text-sm text-slate-800 leading-relaxed">{us().story}</p>
 											<div class="text-xs text-slate-500">
-												Rozhraní: <span class="font-medium text-slate-700">{us().uiSurface}</span>
+												Surface: <span class="font-medium text-slate-700">{us().uiSurface}</span>
 											</div>
 											<ul class="space-y-1 text-xs text-slate-700 list-disc pl-5">
 												<For each={us().acceptanceCriteria}>{(crit) => <li>{crit}</li>}</For>

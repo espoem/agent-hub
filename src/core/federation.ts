@@ -27,26 +27,24 @@ export function assertSafeFederationUrl(rawUrl: string): URL {
 	try {
 		parsed = new URL(rawUrl.trim());
 	} catch {
-		throw new Error('Neplatná URL adresa vzdáleného A2A hubu.');
+		throw new Error('Invalid remote A2A hub URL.');
 	}
 
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new Error(
-			'Federovaný A2A hub musí používat protokol https:// (nebo http:// pro localhost).',
-		);
+		throw new Error('Federated A2A hub must use https:// (or http:// for localhost).');
 	}
 
 	if (parsed.username || parsed.password) {
-		throw new Error('URL nesmí obsahovat vložené přihlašovací údaje — použij authEnvVar.');
+		throw new Error('URL must not contain embedded credentials — use authEnvVar.');
 	}
 
 	const host = parsed.hostname.toLowerCase();
 	if (BLOCKED_METADATA_HOSTS.has(host) || host.startsWith('169.254.')) {
-		throw new Error('Cílová adresa spadá do zakázaného cloud metadata rozsahu.');
+		throw new Error('Target address falls within a forbidden cloud metadata range.');
 	}
 
 	if (parsed.protocol === 'http:' && !isLoopbackHost(host)) {
-		throw new Error('Vzdálený federovaný A2A hub mimo localhost musí používat šifrované HTTPS.');
+		throw new Error('Remote federated A2A hub outside localhost must use encrypted HTTPS.');
 	}
 
 	return parsed;
@@ -59,7 +57,7 @@ export const FederationPeerInputSchema = z
 			.trim()
 			.regex(
 				/^[a-z0-9][a-z0-9_-]{1,47}$/i,
-				'ID peeru smí obsahovat jen písmena, čísla, pomlčku a podtržítko.',
+				'Peer ID may only contain letters, digits, hyphens, and underscores.',
 			)
 			.optional(),
 		name: z.string().trim().min(2).max(100),
@@ -75,7 +73,7 @@ export const FederationPeerInputSchema = z
 				} catch {
 					return false;
 				}
-			}, 'URL musí být bezpečné HTTPS (nebo localhost HTTP) bez metadata adres a hesel.'),
+			}, 'URL must be safe HTTPS (or localhost HTTP) without metadata addresses or credentials.'),
 		roles: z
 			.array(z.string().trim().min(1).max(48))
 			.min(1)
@@ -90,13 +88,13 @@ export const FederationPeerInputSchema = z
 			.transform((v) => (v && v.length > 0 ? v : null))
 			.refine(
 				(v) => v === null || ENV_VAR_NAME_RE.test(v),
-				'authEnvVar musí být název env proměnné (např. REMOTE_HUB_TOKEN), nikoli samotný token.',
+				'authEnvVar must be an environment variable name (e.g. REMOTE_HUB_TOKEN), not the token itself.',
 			),
 		enabled: z.boolean().default(true),
 		timeoutMs: z.number().int().min(1500).max(60000).default(12000),
 	})
 	.refine((data) => data.authMode !== 'bearer' || Boolean(data.authEnvVar), {
-		message: 'Pro režim autentizace "bearer" zadej název proměnné prostředí (authEnvVar).',
+		message: 'For "bearer" authentication mode, provide an environment variable name (authEnvVar).',
 		path: ['authEnvVar'],
 	});
 
@@ -144,7 +142,7 @@ export async function probeFederationPeer(
 				latencyMs,
 				agentCardName: null,
 				skillsCount: 0,
-				error: `HTTP ${res.status} při čtení Agent Card.`,
+				error: `HTTP ${res.status} while reading Agent Card.`,
 				checkedAt,
 			};
 		}
@@ -218,7 +216,7 @@ function extractA2AText(payload: unknown): { taskId: string | null; text: string
 }
 
 /**
- * IDEA-28: Delegates an A2A JSON-RPC `tasks/send` call to a remote federated Agent Hub peer.
+ * Delegates an A2A JSON-RPC `tasks/send` call to a remote federated Agent Hub peer.
  * On transport/auth/HTTP failure, calls the provided local fallback executor so work never stalls.
  */
 export async function dispatchToFederationPeer(
@@ -245,7 +243,7 @@ export async function dispatchToFederationPeer(
 
 		if (peer.authMode === 'bearer' && peer.authEnvVar && !headers.Authorization) {
 			throw new Error(
-				`Proměnná prostředí "${peer.authEnvVar}" není nastavena — nelze ověřit Bearer požadavek vůči "${peer.name}".`,
+				`Environment variable "${peer.authEnvVar}" is not set — cannot authenticate Bearer request to "${peer.name}".`,
 			);
 		}
 
@@ -276,7 +274,7 @@ export async function dispatchToFederationPeer(
 
 		const latencyMs = Date.now() - started;
 		if (!res.ok) {
-			throw new Error(`Vzdálený peer vrátil HTTP ${res.status}.`);
+			throw new Error(`Remote peer returned HTTP ${res.status}.`);
 		}
 
 		const json = (await res.json()) as Record<string, unknown>;

@@ -15,7 +15,7 @@ import type {
 } from './types';
 
 /**
- * IDEA-30: Typed Plugin SDK interfaces for custom harness adapters and community orchestration strategies.
+ * Typed Plugin SDK interfaces for custom harness adapters and community orchestration strategies.
  */
 export interface HarnessPlugin {
 	id: string;
@@ -44,13 +44,13 @@ export const PluginManifestSchema = z.object({
 		.max(64)
 		.regex(
 			/^[a-z0-9][a-z0-9-_]*$/,
-			'ID pluginu smí obsahovat jen malá písmena, číslice, pomlčky a podtržítka.',
+			'Plugin ID may only contain lowercase letters, digits, hyphens, and underscores.',
 		),
 	name: z.string().trim().min(2).max(120),
 	version: z
 		.string()
 		.trim()
-		.regex(/^\d+\.\d+\.\d+/, 'Verze musí být ve formátu SemVer (např. 1.0.0).'),
+		.regex(/^\d+\.\d+\.\d+/, 'Version must follow SemVer format (e.g. 1.0.0).'),
 	kind: z.enum(['harness', 'strategy']),
 	description: z.string().trim().min(4).max(320),
 	harness: HarnessIdSchema.optional(),
@@ -108,6 +108,6 @@ export function discoverPlugins(
 		}
 	}
 
-	plugins.sort((a, b) => a.id.localeCompare(b.id));
-	return { pluginsDir: safePluginsDir, loadedAt, plugins, errors };
+	const sortedPlugins = plugins.toSorted((a, b) => a.id.localeCompare(b.id));
+	return { pluginsDir: safePluginsDir, loadedAt, plugins: sortedPlugins, errors };
 }

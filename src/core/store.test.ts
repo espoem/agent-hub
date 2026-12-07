@@ -73,8 +73,8 @@ test('HubStore unified memory, unified event log, and cross-harness handoff caps
 			kind: 'decision',
 			contextId: 'ctx-1',
 			sourceHarness: 'claude-code',
-			title: 'Použít SolidJS 2.x',
-			content: 'Žádný React, jemnozrnná reaktivita.',
+			title: 'Use SolidJS 2.x',
+			content: 'No React, fine-grained reactivity.',
 			tags: ['ui', 'solidjs'],
 			pinned: true,
 		});
@@ -92,14 +92,14 @@ test('HubStore unified memory, unified event log, and cross-harness handoff caps
 			contextId: 'ctx-1',
 			fromHarness: 'claude-code',
 			toHarness: 'opencode',
-			reason: 'Dosažen 5h limit Claude Code',
+			reason: 'Claude Code 5h limit reached',
 		});
 
 		assert.equal(capsule.fromHarness, 'claude-code');
 		assert.equal(capsule.toHarness, 'opencode');
 		assert.equal(capsule.memoryCount, 1);
 		assert.equal(capsule.recentTurns, 1);
-		assert.ok(capsule.promptEnvelope.includes('Použít SolidJS 2.x'));
+		assert.ok(capsule.promptEnvelope.includes('Use SolidJS 2.x'));
 		assert.ok(received.includes('harness.handoff'));
 
 		const events = s.queryEvents({ contextId: 'ctx-1' });
@@ -123,7 +123,7 @@ test('loadConfig throws on legacy roles/agents keys and missing roleProfiles/bac
 			}),
 			'utf8',
 		);
-		assert.throws(() => loadConfig(legacyPath), /legacy klíče|roles|agents/i);
+		assert.throws(() => loadConfig(legacyPath), /legacy keys|roles|agents/i);
 
 		const missingProfilesPath = join(dir, 'missing-profiles.json');
 		writeFileSync(missingProfilesPath, JSON.stringify({ backends: {} }), 'utf8');

@@ -13,10 +13,10 @@ interface RawIdea {
 const RAW_IDEAS: RawIdea[] = [
 	{
 		id: 'IDEA-01',
-		title: 'Automatická detekce vyčerpání kvót a prediktivní pre-handoff',
+		title: 'Automatic Quota Exhaustion Detection and Predictive Pre-Handoff',
 		category: 'Routing & Fallback',
 		description:
-			'Při dosažení 85 % klouzavého okna (např. Claude Code 5h limit) hub předpřipraví handoff kapsli v jednotné paměti a plynule přesměruje další krok na Antigravity, OpenCode nebo Pi Agent bez přerušení vlákna.',
+			'At 85% of a rolling window (e.g., Claude Code 5h limit), the hub pre-builds a handoff capsule in unified memory and smoothly redirects the next step to Antigravity, OpenCode, or Pi Agent without interrupting the thread.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 9.6, feasibility: 9.4 },
@@ -24,14 +24,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.8, feasibility: 9.2 },
 			finops: { importance: 9.7, feasibility: 9.5 },
 		},
-		verdict: 'Nejvyšší návratnost — okamžitě eliminuje tvrdé výpadky při práci napříč harnessy.',
+		verdict: 'Highest ROI — immediately eliminates hard outages when working across harnesses.',
 	},
 	{
 		id: 'IDEA-02',
-		title: 'Jednotný Checkpoint & Replay z logu událostí',
-		category: 'Handoff & Paměť',
+		title: 'Unified Checkpoint & Replay from the Event Log',
+		category: 'Handoff & Memory',
 		description:
-			'Umožní zastavit rozdělaný úkol v jednom harnessu (např. Claude Code), vytvořit neměnný snapshot (stav paměti + git patch + event cursor) a jedním příkazem pokračovat v jiném harnessu (OpenCode / Pi / Copilot).',
+			'Pauses an in-progress task in one harness (e.g., Claude Code), creates an immutable snapshot (memory state + git patch + event cursor), and resumes in another harness (OpenCode / Pi / Copilot) with a single command.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 9.8, feasibility: 8.6 },
@@ -39,14 +39,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.7, feasibility: 8.4 },
 			finops: { importance: 8.7, feasibility: 8.7 },
 		},
-		verdict: 'Klíčový stavební kámen pro bezšvové přepínání harnessů v praxi.',
+		verdict: 'Core building block for seamless cross-harness switching in practice.',
 	},
 	{
 		id: 'IDEA-03',
-		title: 'FTS5 + vektorový hybridní vyhledávač v jednotné paměti',
-		category: 'Handoff & Paměť',
+		title: 'FTS5 + Vector Hybrid Search in Unified Memory',
+		category: 'Handoff & Memory',
 		description:
-			'Rozšíření SQLite paměti o vestavěné FTS5 fulltextové indexy a volitelné lokální embeddingy (cosine similarity) pro přesné vyhledávání architektonických rozhodnutí a vzorů kódu napříč projekty.',
+			'Extends SQLite memory with built-in FTS5 full-text indexes and optional local embeddings (cosine similarity) for accurate retrieval of architectural decisions and code patterns across projects.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 9.2, feasibility: 8.8 },
@@ -55,14 +55,14 @@ const RAW_IDEAS: RawIdea[] = [
 			finops: { importance: 8.9, feasibility: 8.6 },
 		},
 		verdict:
-			'SQLite FTS5 je přímo v Node.js 26 bez externích služeb a zásadně zvyšuje kvalitu kontextu.',
+			'SQLite FTS5 ships directly in Node.js 26 with zero external services and sharply improves context quality.',
 	},
 	{
 		id: 'IDEA-04',
-		title: 'Interaktivní MCP App Diff & Approval Widget přímo v chatu',
-		category: 'MCP & Harnessy',
+		title: 'Interactive MCP App Diff & Approval Widget Inside Chat',
+		category: 'MCP & Harnesses',
 		description:
-			'Plnohodnotná MCP App komponenta (@modelcontextprotocol/ext-apps) vykreslovaná přímo v Claude Code / Google Antigravity / Copilot / MCP klientech se side-by-side diffem, výběrem hunků a tlačítky Schválit / Revidovat / Zahodit.',
+			'Full MCP App component (@modelcontextprotocol/ext-apps) rendered directly inside Claude Code / Google Antigravity / Copilot / MCP clients with side-by-side diffs, hunk selection, and Approve / Revise / Reject actions.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.9, feasibility: 8.8 },
@@ -70,14 +70,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.7, feasibility: 8.5 },
 			finops: { importance: 7.9, feasibility: 8.6 },
 		},
-		verdict: 'Zásadně zrychluje human-in-the-loop review bez nutnosti opouštět klientský harness.',
+		verdict: 'Dramatically speeds up human-in-the-loop review without leaving the client harness.',
 	},
 	{
 		id: 'IDEA-05',
-		title: 'Sekretový filtr a DLP guard v logu událostí i paměti',
-		category: 'Bezpečnost & Sandbox',
+		title: 'Secret Filter and DLP Guard in Event Log and Memory',
+		category: 'Security & Sandbox',
 		description:
-			'Automatická redakce API klíčů, JWT, privátních klíčů a .env hodnot před zápisem do jednotného logu událostí, jednotné paměti i před injekcí handoff kontextu do externího harnessu.',
+			'Automatic redaction of API keys, JWTs, private keys, and .env values before writing to the unified event log, shared memory, or injecting handoff context into an external harness.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.8, feasibility: 9.4 },
@@ -85,14 +85,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.1, feasibility: 9.2 },
 			finops: { importance: 8.0, feasibility: 9.3 },
 		},
-		verdict: 'Nízká pracnost, kritický bezpečnostní přínos — zabrání úniku tajemství mezi modely.',
+		verdict: 'Low effort, critical security win — prevents secret leakage across models.',
 	},
 	{
 		id: 'IDEA-06',
-		title: 'Kontextová komprese (Semantic Compaction) při handoffu',
-		category: 'Handoff & Paměť',
+		title: 'Semantic Context Compaction on Handoff',
+		category: 'Handoff & Memory',
 		description:
-			'Před předáním vlákna do modelu s menším kontextovým oknem nebo omezenou kvótou provede rychlý levný agent strukturovanou sumarizaci (cíle, změněné soubory, blokery, otevřené testy).',
+			'Before handing off a thread to a model with a smaller context window or tight quota, a fast low-cost agent produces structured summarization (goals, changed files, blockers, open tests).',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.9, feasibility: 9.1 },
@@ -100,14 +100,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.1, feasibility: 8.8 },
 			finops: { importance: 9.6, feasibility: 9.1 },
 		},
-		verdict: 'Snižuje spotřebu tokenů při přechodech o 50–70 % a šetří drahé kvóty.',
+		verdict: 'Cuts token consumption during handoffs by 50-70% and preserves expensive quotas.',
 	},
 	{
 		id: 'IDEA-07',
-		title: 'Konfigurovatelné fallback profily podle typu úlohy (Routing Policy DSL)',
+		title: 'Configurable Task-Based Fallback Profiles (Routing Policy DSL)',
 		category: 'Routing & Fallback',
 		description:
-			'Deklarativní pravidla typu „pokud task upravuje soubory v auth/ -> vyžaduj sandbox + approval + council; pokud je jen read-only -> race přes levné modely“.',
+			'Declarative rules such as "if task edits files under auth/ -> require sandbox + approval + review panel; if read-only -> race across low-cost models".',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 9.1, feasibility: 8.7 },
@@ -115,14 +115,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.7, feasibility: 8.5 },
 			finops: { importance: 9.0, feasibility: 8.8 },
 		},
-		verdict: 'Nahrazuje ruční volbu role chytrou politikou na úrovni repozitáře.',
+		verdict: 'Replaces manual role selection with smart repository-level policy.',
 	},
 	{
 		id: 'IDEA-08',
-		title: 'Automatický generátor konfigurací pro 6+ harnessů (CLI sync)',
-		category: 'MCP & Harnessy',
+		title: 'Automated Config Generator for 6+ Harnesses (CLI Sync)',
+		category: 'MCP & Harnesses',
 		description:
-			'Příkaz `hub sync-harnesses` jedním krokem vygeneruje nebo bezpečně zaktualizuje konfigurace pro Claude Code, Google Antigravity, OpenCode, Pi Agent, GitHub Copilot (.vscode/mcp.json) i Zed ACP.',
+			'Running `hub sync-harnesses` generates or safely updates configurations for Claude Code, Google Antigravity, OpenCode, Pi Agent, GitHub Copilot (.vscode/mcp.json), and Zed ACP in one step.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.4, feasibility: 9.5 },
@@ -130,14 +130,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.8, feasibility: 9.6 },
 			finops: { importance: 8.1, feasibility: 9.4 },
 		},
-		verdict: 'Extrémní přínos pro onboarding a denní pohodlí při minimální složitosti.',
+		verdict: 'Massive onboarding and daily ergonomics win with minimal complexity.',
 	},
 	{
 		id: 'IDEA-09',
-		title: 'Automatická verifikační brána (Test & Lint Gate) před INPUT_REQUIRED',
-		category: 'Bezpečnost & Sandbox',
+		title: 'Automated Verification Gate (Test & Lint Gate) Before Approval',
+		category: 'Security & Sandbox',
 		description:
-			'Po dokončení práce izolovaného agenta ve worktree hub automaticky spustí definovaný `test` a `lint` příkaz; při selhání rovnou vrátí chybový výstup agentovi (nebo záložnímu agentovi) k opravě před lidským review.',
+			'After an isolated agent finishes in a worktree, the hub runs the configured `test` and `lint` commands; on failure it feeds the error output back to the agent (or fallback agent) before human review.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 9.3, feasibility: 8.5 },
@@ -145,14 +145,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.2, feasibility: 8.4 },
 			finops: { importance: 8.2, feasibility: 8.3 },
 		},
-		verdict: 'Výrazně snižuje množství rozbitých patchů předkládaných ke schválení.',
+		verdict: 'Significantly reduces broken patches submitted for approval.',
 	},
 	{
 		id: 'IDEA-10',
-		title: 'Rozpočtové stropy a FinOps alarmy (denní/týdenní limity na harness)',
-		category: 'Observabilita & FinOps',
+		title: 'Budget Caps and FinOps Alerts (Daily/Weekly Limits per Harness)',
+		category: 'Observability & FinOps',
 		description:
-			'Sledování odhadovaných nákladů a tokenů na úrovni role, projektu i harnessu s měkkým varováním a tvrdým přepnutím na bezplatnou vrstvu (OpenRouter free / lokální model).',
+			'Tracks estimated cost and tokens per role, project, and harness with soft warnings and hard fallback to a free tier (OpenRouter free / local model).',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.1, feasibility: 9.2 },
@@ -160,14 +160,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.4, feasibility: 9.1 },
 			finops: { importance: 9.8, feasibility: 9.4 },
 		},
-		verdict: 'Nutnost při paralelním provozu race a council strategií.',
+		verdict: 'Essential when running parallel race and multi-agent review strategies.',
 	},
 	{
 		id: 'IDEA-11',
-		title: 'OpenTelemetry (OTLP) export z jednotného logu událostí',
-		category: 'Observabilita & FinOps',
+		title: 'OpenTelemetry (OTLP) Export from the Unified Event Log',
+		category: 'Observability & FinOps',
 		description:
-			'Mapování každého úkolu, fallback hopu, TTFT latence a volání MCP nástroje na standardní OTel traces/spans pro integraci s Grafana Tempo, Jaeger nebo Phoenix.',
+			'Maps every task, fallback hop, TTFT latency, and MCP tool invocation onto standard OTel traces/spans for Grafana Tempo, Jaeger, or Phoenix.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.5, feasibility: 9.1 },
@@ -175,14 +175,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.2, feasibility: 8.9 },
 			finops: { importance: 9.0, feasibility: 9.0 },
 		},
-		verdict: 'Jednoduchý bridge nad stávajícím traceId, který otevírá enterprise observabilitu.',
+		verdict: 'Lightweight bridge over the existing traceId that unlocks enterprise observability.',
 	},
 	{
 		id: 'IDEA-12',
-		title: 'Adaptivní řazení fallback řetězce podle živé úspěšnosti a TTFT',
+		title: 'Adaptive Fallback Chain Ordering by Live Success Rate and TTFT',
 		category: 'Routing & Fallback',
 		description:
-			'Dynamické skórování agentů v rámci vrstvy na základě klouzavé úspěšnosti, mediánu TTFT a zbytkové kvóty za posledních 60 minut (EWMA skóre).',
+			'Dynamically scores agents within a tier using rolling success rate, median TTFT, and remaining quota over the last 60 minutes (EWMA score).',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.8, feasibility: 8.4 },
@@ -190,14 +190,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.6, feasibility: 8.5 },
 			finops: { importance: 9.3, feasibility: 8.6 },
 		},
-		verdict: 'Zkracuje dobu odezvy v špičkách bez ručního přepisování agents.json.',
+		verdict: 'Cuts response latency during peak traffic without manual edits to agents.json.',
 	},
 	{
 		id: 'IDEA-13',
-		title: 'Selektivní aplikace hunků (Hunk-Level Patch Review)',
-		category: 'Bezpečnost & Sandbox',
+		title: 'Selective Hunk Application (Hunk-Level Patch Review)',
+		category: 'Security & Sandbox',
 		description:
-			'V UI i MCP App umožní schválit jen vybrané soubory nebo jednotlivé git hunky z navrženého diffu a zbytek odmítnout nebo poslat k revizi.',
+			'In both the Web UI and MCP App, lets reviewers approve specific files or individual git hunks from a proposed diff and reject or request revisions for the rest.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.3, feasibility: 8.0 },
@@ -205,14 +205,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.2, feasibility: 7.9 },
 			finops: { importance: 7.4, feasibility: 8.2 },
 		},
-		verdict: 'Velký přínos pro bezpečnost při rozsáhlejších úpravách kódu.',
+		verdict: 'Major safety improvement for larger multi-file code edits.',
 	},
 	{
 		id: 'IDEA-14',
-		title: 'Lokální LLM fallback vrstva (Ollama / LM Studio / llama.cpp)',
+		title: 'Local LLM Fallback Tier (Ollama / LM Studio / llama.cpp)',
 		category: 'Routing & Fallback',
 		description:
-			'Poslední offline záchranná vrstva v každé roli, která nastoupí při výpadku internetu nebo současném vyčerpání cloudových kvót.',
+			'Offline last-resort tier in every role that takes over when internet access drops or cloud quotas are exhausted simultaneously.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.4, feasibility: 9.3 },
@@ -220,14 +220,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.2, feasibility: 9.1 },
 			finops: { importance: 8.8, feasibility: 9.3 },
 		},
-		verdict: 'Snadná integrace přes OpenAI-kompatibilní HTTP protokol a 100% soukromí dat.',
+		verdict: 'Simple OpenAI-compatible HTTP integration with 100% local data privacy.',
 	},
 	{
 		id: 'IDEA-15',
-		title: 'Detekce konfliktů při paralelních git worktree úlohách',
-		category: 'Bezpečnost & Sandbox',
+		title: 'Conflict Detection Across Parallel Git Worktree Tasks',
+		category: 'Security & Sandbox',
 		description:
-			'Hlídá překryv upravovaných souborů mezi více běžícími izolovanými agenty a předem upozorní na hrozící merge konflikt nebo nabídne 3-way merge preview.',
+			'Monitors overlapping modified files across concurrent isolated agents and warns early about impending merge conflicts or offers a 3-way merge preview.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.9, feasibility: 8.1 },
@@ -235,14 +235,15 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.8, feasibility: 8.0 },
 			finops: { importance: 7.8, feasibility: 8.3 },
 		},
-		verdict: 'Nezbytné při souběžném spouštění více implementer agentů na jednom repozitáři.',
+		verdict:
+			'Indispensable when running multiple implementer agents concurrently on one repository.',
 	},
 	{
 		id: 'IDEA-16',
-		title: 'Synchronizace projektových instrukcí (AGENTS.md / CLAUDE.md / copilot-instructions)',
-		category: 'MCP & Harnessy',
+		title: 'Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions)',
+		category: 'MCP & Harnesses',
 		description:
-			'Udržuje jeden kanonický zdroj pravidel projektu v paměti hubu a automaticky jej promítá do formátu očekávaného každým harnessem (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md).',
+			'Maintains a single canonical source of project rules in hub memory and projects it into the format expected by each harness (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md).',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.2, feasibility: 9.4 },
@@ -250,14 +251,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.4, feasibility: 9.5 },
 			finops: { importance: 7.6, feasibility: 9.3 },
 		},
-		verdict: 'Odstraňuje roztříštěnost instrukčních souborů v repozitáři.',
+		verdict: 'Eliminates fragmented instruction files across the repository.',
 	},
 	{
 		id: 'IDEA-17',
-		title: 'Hierarchický DAG orchestrátor (Plánovač -> Paralelní sub-úkoly -> Integrátor)',
-		category: 'Kolaborace & Workflow',
+		title: 'Hierarchical DAG Orchestrator (Planner -> Parallel Sub-Tasks -> Integrator)',
+		category: 'Collaboration & Workflow',
 		description:
-			'Rozpad složitého zadání na graf závislých podúkolů (DAG), kde každý uzel může běžet na jiné roli/harnessu se sdílenou pamětí a finální integrací diffů.',
+			'Decomposes complex objectives into a dependency graph (DAG) where each node can run on a distinct role/harness with shared memory and final diff integration.',
 		effort: 'L',
 		councilVotes: {
 			architect: { importance: 9.4, feasibility: 6.8 },
@@ -265,15 +266,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 9.0, feasibility: 7.0 },
 			finops: { importance: 8.5, feasibility: 6.9 },
 		},
-		verdict:
-			'Vysoký strategický dopad, ale vyžaduje pečlivou správu částečných selhání a rollbacků.',
+		verdict: 'High strategic impact, requiring careful handling of partial failures and rollbacks.',
 	},
 	{
 		id: 'IDEA-18',
-		title: 'Životní cyklus paměti: TTL, verze, detekce zastaralých faktů',
-		category: 'Handoff & Paměť',
+		title: 'Memory Lifecycle: TTL, Versioning, and Stale-Fact Detection',
+		category: 'Handoff & Memory',
 		description:
-			'Paměťové záznamy vázané na konkrétní soubory nebo git commity se při změně daných souborů automaticky označí k revalidaci, aby agenti nečerpali zastaralé informace.',
+			'Memory entries bound to specific files or git commits are automatically flagged for revalidation when those files change so agents never rely on stale facts.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.7, feasibility: 8.2 },
@@ -281,14 +281,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.6, feasibility: 8.0 },
 			finops: { importance: 8.4, feasibility: 8.2 },
 		},
-		verdict: 'Brání postupné degradaci sdílené paměti u dlouhodobých projektů.',
+		verdict: 'Prevents gradual degradation of shared memory in long-lived projects.',
 	},
 	{
 		id: 'IDEA-19',
-		title: 'Síťová karanténa v OS sandboxu (allowlist domén na úrovni role)',
-		category: 'Bezpečnost & Sandbox',
+		title: 'OS Sandbox Network Quarantine (Per-Role Domain Allowlist)',
+		category: 'Security & Sandbox',
 		description:
-			'Rozšíření Seatbelt/bwrap sandboxu o řízení odchozího síťového provozu: např. role `implementer` smí jen na localhost/registry balíčků, zatímco `scout` je plně read-only.',
+			'Extends Seatbelt/bwrap sandboxes with outbound network filtering: e.g., `implementer` can reach only localhost/package registries while `scout` stays strictly read-only.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.0, feasibility: 7.4 },
@@ -296,14 +296,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 7.2, feasibility: 7.1 },
 			finops: { importance: 7.3, feasibility: 7.8 },
 		},
-		verdict: 'Silná obrana proti prompt injection exfiltraci; vyžaduje OS-specifické ladění.',
+		verdict: 'Strong defense against prompt-injection exfiltration; requires OS-specific tuning.',
 	},
 	{
 		id: 'IDEA-20',
-		title: 'Kryptograficky zřetězený auditní log (Hash-Chain Tamper Evidence)',
-		category: 'Bezpečnost & Sandbox',
+		title: 'Cryptographically Chained Audit Log (Hash-Chain Tamper Evidence)',
+		category: 'Security & Sandbox',
 		description:
-			'Každý řádek v tabulce `events` nese SHA-256 hash předchozího záznamu pro prokazatelnou neměnnost auditní stopy schválených i zamítnutých zásahů agentů.',
+			'Each row in the `events` table stores the SHA-256 hash of the previous record for verifiable immutability of approved and rejected agent actions.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 7.6, feasibility: 9.4 },
@@ -311,14 +311,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 7.0, feasibility: 9.2 },
 			finops: { importance: 7.2, feasibility: 9.4 },
 		},
-		verdict: 'Triviální na implementaci v Node `node:crypto`, velmi ceněné v regulovaných týmech.',
+		verdict: 'Trivial to implement with `node:crypto` and highly valued in regulated teams.',
 	},
 	{
 		id: 'IDEA-21',
-		title: 'Sémantická cache pro read-only dotazy role `scout`',
-		category: 'Observabilita & FinOps',
+		title: 'Semantic Cache for Read-Only `scout` Role Queries',
+		category: 'Observability & FinOps',
 		description:
-			'Ukládání odpovědí read-only průzkumů navázaných na aktuální git tree hash; opakované dotazy z různých harnessů vrátí výsledek pod 10 ms bez čerpání kvót.',
+			'Caches read-only exploration answers keyed by the current git tree hash; repeated queries across harnesses return under 10 ms without spending quota.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 7.9, feasibility: 8.9 },
@@ -326,14 +326,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.5, feasibility: 8.9 },
 			finops: { importance: 9.4, feasibility: 9.1 },
 		},
-		verdict: 'Rychlá výhra pro rychlost i úsporu kvót při přepínání mezi editory.',
+		verdict: 'Quick win for speed and quota savings when switching between editors.',
 	},
 	{
 		id: 'IDEA-22',
-		title: 'Obousměrná MCP Resource Subscriptions pro živé sdílení stavu',
-		category: 'MCP & Harnessy',
+		title: 'Bidirectional MCP Resource Subscriptions for Live State Sharing',
+		category: 'MCP & Harnesses',
 		description:
-			'Využití nejnovějších MCP `resources/subscribe` notifikací, takže připojené harnessy v reálném čase vidí změny paměti, otevřené breakery i čekající patche bez pollingu.',
+			'Uses MCP `resources/subscribe` notifications so connected harnesses see memory updates, open circuit breakers, and pending patches in real time without polling.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.6, feasibility: 8.0 },
@@ -341,14 +341,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.8, feasibility: 7.8 },
 			finops: { importance: 8.1, feasibility: 8.4 },
 		},
-		verdict: 'Plně využívá moderní schopnosti MCP Streamable HTTP a snižuje zbytečné tool cally.',
+		verdict: 'Leverages modern MCP Streamable HTTP capabilities and cuts redundant tool calls.',
 	},
 	{
 		id: 'IDEA-23',
-		title: 'Zdravotní sonda (Active Health Probe) pro HALF-OPEN breakery a warm démony',
+		title: 'Active Health Probe for HALF-OPEN Breakers and Warm Daemons',
 		category: 'Routing & Fallback',
 		description:
-			'Lehká periodická sonda ověřuje dostupnost CLI binárek, warm démonů (opencode serve) a API endpointů ještě předtím, než dojde k ostrému požadavku uživatele.',
+			'Lightweight periodic probe checks CLI binary availability, warm daemons (opencode serve), and API endpoints before a live user request hits them.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 8.0, feasibility: 9.1 },
@@ -356,14 +356,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.3, feasibility: 9.0 },
 			finops: { importance: 8.2, feasibility: 8.8 },
 		},
-		verdict: 'Zabraňuje zbytečnému čekání na timeout u mrtvých démonů.',
+		verdict: 'Prevents unnecessary timeout waits on dead daemons.',
 	},
 	{
 		id: 'IDEA-24',
-		title: 'Knihovna znovupoužitelných Prompt & Workflow šablon (MCP Prompts)',
-		category: 'Kolaborace & Workflow',
+		title: 'Reusable Prompt & Workflow Template Library (MCP Prompts)',
+		category: 'Collaboration & Workflow',
 		description:
-			'Exponování týmových workflow (např. Security Audit, Migration Plan, PR Review) přes standardní MCP `prompts/list` a `prompts/get` do všech připojených harnessů.',
+			'Exposes team workflows (e.g., Security Audit, Migration Plan, PR Review) via standard MCP `prompts/list` and `prompts/get` across all connected harnesses.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 7.7, feasibility: 9.3 },
@@ -372,14 +372,14 @@ const RAW_IDEAS: RawIdea[] = [
 			finops: { importance: 7.4, feasibility: 9.2 },
 		},
 		verdict:
-			'Jednotná sada slash-příkazů sdílená mezi Claude Code, Antigravity, OpenCode i Copilotem.',
+			'Unified set of slash-commands shared across Claude Code, Antigravity, OpenCode, and Copilot.',
 	},
 	{
 		id: 'IDEA-25',
-		title: 'Benchmark & A/B evaluační režim (Shadow Run mezi harnessy)',
-		category: 'Observabilita & FinOps',
+		title: 'Benchmark & A/B Evaluation Mode (Shadow Run Across Harnesses)',
+		category: 'Observability & FinOps',
 		description:
-			'Umožní pustit stejný prompt paralelně přes 2 harnessy na izolovaných worktree a srovnat výsledek testů, velikost diffu, TTFT i hodnocení rady agentů.',
+			'Runs the same prompt in parallel across two harnesses in isolated worktrees and compares test outcomes, diff size, TTFT, and reviewer panel scores.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.2, feasibility: 7.9 },
@@ -387,14 +387,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.4, feasibility: 7.8 },
 			finops: { importance: 8.6, feasibility: 7.7 },
 		},
-		verdict: 'Datově podložené rozhodování, který harness má být primární v každé roli.',
+		verdict: 'Data-driven selection of which harness should be primary for each role.',
 	},
 	{
 		id: 'IDEA-26',
-		title: 'Plánovač autonomních úloh na pozadí (Cron & Git Hook Triggers)',
-		category: 'Kolaborace & Workflow',
+		title: 'Autonomous Background Task Scheduler (Cron & Git Hook Triggers)',
+		category: 'Collaboration & Workflow',
 		description:
-			'Spouštění rolí (např. noční dependency audit nebo pre-push council review) na základě lokálního cronu nebo git hooků se zápisem do jednotného logu.',
+			'Triggers roles (e.g., nightly dependency audit or pre-push review) from local cron schedules or git hooks, recording everything in the unified event log.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 7.8, feasibility: 8.4 },
@@ -402,14 +402,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.2, feasibility: 8.3 },
 			finops: { importance: 7.7, feasibility: 8.2 },
 		},
-		verdict: 'Proměňuje hub z reaktivního routeru na proaktivního pomocníka repozitáře.',
+		verdict: 'Turns the hub from a reactive router into a proactive repository assistant.',
 	},
 	{
 		id: 'IDEA-27',
-		title: 'Export a import přenosného balíčku paměti (Encrypted Memory Bundle)',
-		category: 'Handoff & Paměť',
+		title: 'Portable Memory Bundle Export and Import (Encrypted Archive)',
+		category: 'Handoff & Memory',
 		description:
-			'Umožní přenést kontext projektu a vybrané paměti mezi pracovním a domácím strojem jako šifrovaný `.ahub` archiv s kontrolou integrity.',
+			'Transfers project context and selected memories between work and home machines as an encrypted `.ahub` archive with integrity verification.',
 		effort: 'S',
 		councilVotes: {
 			architect: { importance: 7.5, feasibility: 9.0 },
@@ -417,14 +417,14 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.1, feasibility: 8.9 },
 			finops: { importance: 7.0, feasibility: 9.1 },
 		},
-		verdict: 'Jednoduchý způsob přenosu znalostí mezi více vývojářskými stroji bez cloudu.',
+		verdict: 'Simple way to move knowledge across developer workstations without cloud sync.',
 	},
 	{
 		id: 'IDEA-28',
-		title: 'Federace více instancí Agent Hubu přes A2A (Team / Remote Workers)',
-		category: 'Kolaborace & Workflow',
+		title: 'Multi-Hub Federation over A2A (Team / Remote Workers)',
+		category: 'Collaboration & Workflow',
 		description:
-			'Lokální hub dokáže delegovat vybranou roli na vzdálený hub (např. výkonný Linux build server s GPU) přes zabezpečený A2A HTTP+SSE protokol s mTLS/Bearer autentizací.',
+			'Allows a local hub to delegate selected roles to a remote hub (such as a GPU build server) over secured A2A HTTP+SSE with mTLS or Bearer authentication.',
 		effort: 'L',
 		councilVotes: {
 			architect: { importance: 8.6, feasibility: 6.5 },
@@ -432,15 +432,16 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 7.9, feasibility: 6.6 },
 			finops: { importance: 8.3, feasibility: 6.8 },
 		},
-		verdict: 'Výkonné pro větší týmy, ale přináší distribuovanou komplexitu a síťovou bezpečnost.',
+		verdict:
+			'Powerful for larger teams, introducing distributed complexity and network security needs.',
 	},
 	{
 		id: 'IDEA-29',
 		title:
-			'Konfigurovatelný Sandbox backend (srt, Microsandbox microVM, Docker/Podman, Seatbelt, bwrap)',
-		category: 'Bezpečnost & Sandbox',
+			'Configurable Sandbox Backend (srt, Microsandbox microVM, Docker/Podman, Seatbelt, bwrap)',
+		category: 'Security & Sandbox',
 		description:
-			'Plně konfigurovatelná izolace s výběrem backendu a pořadím pro auto režim: Anthropic Sandbox Runtime (srt se síťovou proxy allowlistem a srt-settings.json), Microsandbox (msb hardwarové microVM se Sandboxfile), rootless Docker/Podman, macOS Seatbelt i Linux bwrap.',
+			'Fully configurable isolation with backend selection and auto-preference ordering: Anthropic Sandbox Runtime (srt with network proxy allowlist and srt-settings.json), Microsandbox (msb hardware microVM with Sandboxfile), rootless Docker/Podman, macOS Seatbelt, and Linux bwrap.',
 		effort: 'L',
 		councilVotes: {
 			architect: { importance: 8.8, feasibility: 8.2 },
@@ -449,14 +450,14 @@ const RAW_IDEAS: RawIdea[] = [
 			finops: { importance: 7.8, feasibility: 8.0 },
 		},
 		verdict:
-			'Maximální izolace od OS proxy sandboxu (srt) po hardwarové microVM (microsandbox) na všech OS.',
+			'Maximum isolation from OS proxy sandboxes (srt) to hardware microVMs (microsandbox) across all OSes.',
 	},
 	{
 		id: 'IDEA-30',
-		title: 'Pluginový SDK pro vlastní harness adaptéry a komunitní strategie',
-		category: 'MCP & Harnessy',
+		title: 'Plugin SDK for Custom Harness Adapters and Community Strategies',
+		category: 'MCP & Harnesses',
 		description:
-			'Typované TypeScript rozhraní `HarnessPlugin` načítané z `./plugins/`, aby bylo možné přidat nový CLI agent, vlastní stream parser nebo hlasovací strategii bez úpravy jádra.',
+			'Typed TypeScript `HarnessPlugin` interface loaded from `./plugins/` so new CLI agents, custom stream parsers, or voting strategies can be added without modifying core.',
 		effort: 'M',
 		councilVotes: {
 			architect: { importance: 8.4, feasibility: 7.7 },
@@ -464,7 +465,7 @@ const RAW_IDEAS: RawIdea[] = [
 			dx: { importance: 8.5, feasibility: 7.9 },
 			finops: { importance: 7.5, feasibility: 7.8 },
 		},
-		verdict: 'Zajišťuje dlouhodobou rozšiřitelnost ekosystému, jak přibývají nové AI harnessy.',
+		verdict: 'Ensures long-term ecosystem extensibility as new AI harnesses emerge.',
 	},
 ];
 
@@ -475,23 +476,23 @@ function avg(nums: number[]): number {
 export const COUNCIL_MEMBERS = [
 	{
 		id: 'architect',
-		name: 'Architekt systémů',
-		focus: 'Vrstvení, odolnost fallbacků a přenositelnost kontextu',
+		name: 'Systems Architect',
+		focus: 'Layering, fallback resilience, and context portability',
 	},
 	{
 		id: 'security',
-		name: 'Bezpečnostní inženýr',
-		focus: 'Sandbox, ochrana tajemství, audit a kontrola zápisů',
+		name: 'Security Engineer',
+		focus: 'Sandboxing, secret protection, auditing, and write controls',
 	},
 	{
 		id: 'dx',
-		name: 'DX & Harness integrátor',
-		focus: 'Hladká práce napříč agy, claude, opencode, pi, copilot a MCP Apps',
+		name: 'DX & Harness Integrator',
+		focus: 'Smooth workflows across agy, claude, opencode, pi, copilot, and MCP Apps',
 	},
 	{
 		id: 'finops',
-		name: 'FinOps & Výkonnostní analytik',
-		focus: 'Kvóty, TTFT latence, tokenová úspora a proveditelnost v Node.js 26',
+		name: 'FinOps & Performance Analyst',
+		focus: 'Quotas, TTFT latency, token efficiency, and Node.js 26 feasibility',
 	},
 ] as const;
 

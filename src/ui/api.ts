@@ -53,7 +53,7 @@ import type {
 export interface PromptTemplateItem {
 	id: string;
 	title: string;
-	category: 'Audit' | 'Migrace' | 'Review' | 'Handoff' | 'Refaktoring';
+	category: 'Audit' | 'Migration' | 'Review' | 'Handoff' | 'Refactoring';
 	recommendedRole: 'architect' | 'implementer' | 'scout' | 'reviewer';
 	description: string;
 	arguments: Array<{ name: string; label: string; placeholder: string; required: boolean }>;
@@ -212,7 +212,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 		throw new Error(data?.error || raw.trim().slice(0, 180) || `HTTP ${res.status}`);
 	}
 	if (data === null) {
-		throw new Error(`Neočekávaná ne-JSON odpověď serveru (HTTP ${res.status}).`);
+		throw new Error(`Unexpected non-JSON server response (HTTP ${res.status}).`);
 	}
 	return data;
 }
@@ -627,7 +627,7 @@ export function fetchCouncil5(signal?: AbortSignal) {
 	return requestJson<Council5Response>('/api/council5', { signal });
 }
 
-// --- Group L APIs: Configurable Sandbox (srt / microsandbox), DAG Orchestrator, A2A Federation ---
+// --- Configurable Sandbox (srt / microsandbox), DAG Orchestrator, and A2A Federation APIs ---
 
 export function saveSandboxConfigApi(config: SandboxRuntimeConfig) {
 	return requestJson<{

@@ -412,7 +412,7 @@ export async function ensureDaemonRunning(
 	if (initial.healthy) {
 		if (initial.apiVersionMismatch) {
 			throw new Error(
-				`Nesoulad API verze běžícího Agent Hub daemona (daemon apiVersion=${initial.apiVersion ?? 'legacy-v1'}, klient vyžaduje ${HUB_API_VERSION}). Restartujte daemon příkazem "npm run hub -- --stop" a akci opakujte.`,
+				`API version mismatch on running Agent Hub daemon (daemon apiVersion=${initial.apiVersion ?? 'legacy-v1'}, client requires ${HUB_API_VERSION}). Restart the daemon with "npm run hub -- --stop" and retry.`,
 			);
 		}
 		return { url: initial.url, pid: initial.pid, started: false };
@@ -460,7 +460,7 @@ export async function ensureDaemonRunning(
 		if (health.ok) {
 			if (health.apiVersionMismatch) {
 				throw new Error(
-					`Nesoulad API verze běžícího Agent Hub daemona (daemon apiVersion=${health.apiVersion ?? 'legacy-v1'}, klient vyžaduje ${HUB_API_VERSION}). Restartujte daemon příkazem "npm run hub -- --stop" a akci opakujte.`,
+					`API version mismatch on running Agent Hub daemon (daemon apiVersion=${health.apiVersion ?? 'legacy-v1'}, client requires ${HUB_API_VERSION}). Restart the daemon with "npm run hub -- --stop" and retry.`,
 				);
 			}
 			return {
@@ -473,7 +473,7 @@ export async function ensureDaemonRunning(
 	}
 
 	throw new Error(
-		`Nepodařilo se spustit centrální Agent Hub daemon na ${fallbackUrl} do ${timeoutMs} ms.`,
+		`Failed to start central Agent Hub daemon at ${fallbackUrl} within ${timeoutMs} ms.`,
 	);
 }
 
@@ -486,7 +486,11 @@ export async function stopDaemon(
 	const lockPath = opts.lockPath ?? resolveHubPaths().lockPath;
 	const lock = readDaemonLock(lockPath);
 	if (!lock) {
-		return { stopped: false, pid: null, message: 'Agent Hub daemon neběží (lockfile nenalezen).' };
+		return {
+			stopped: false,
+			pid: null,
+			message: 'Agent Hub daemon is not running (lockfile not found).',
+		};
 	}
 
 	if (!isPidAlive(lock.pid)) {
@@ -498,7 +502,7 @@ export async function stopDaemon(
 		return {
 			stopped: true,
 			pid: lock.pid,
-			message: `Odstraněn osiřelý lockfile pro ukončený PID ${lock.pid}.`,
+			message: `Removed stale lockfile for exited PID ${lock.pid}.`,
 		};
 	}
 
@@ -508,7 +512,7 @@ export async function stopDaemon(
 		return {
 			stopped: false,
 			pid: lock.pid,
-			message: `Nepodařilo se poslat SIGTERM procesu ${lock.pid}: ${err instanceof Error ? err.message : String(err)}`,
+			message: `Failed to send SIGTERM to process ${lock.pid}: ${err instanceof Error ? err.message : String(err)}`,
 		};
 	}
 
@@ -523,7 +527,7 @@ export async function stopDaemon(
 			return {
 				stopped: true,
 				pid: lock.pid,
-				message: `Agent Hub daemon (PID ${lock.pid}) byl čistě ukončen.`,
+				message: `Agent Hub daemon (PID ${lock.pid}) stopped cleanly.`,
 			};
 		}
 		await new Promise((r) => setTimeout(r, 100));
@@ -532,6 +536,6 @@ export async function stopDaemon(
 	return {
 		stopped: false,
 		pid: lock.pid,
-		message: `Daemon (PID ${lock.pid}) se neukončil do ${opts.timeoutMs ?? 4000} ms po SIGTERM.`,
+		message: `Daemon (PID ${lock.pid}) did not exit within ${opts.timeoutMs ?? 4000} ms after SIGTERM.`,
 	};
 }

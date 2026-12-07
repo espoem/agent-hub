@@ -4,7 +4,7 @@ import { JsonTraceSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import type { ChatTurn, HarnessId, MemoryEntry, QuotaCheck, UnifiedEvent } from './types';
 
-// --- IDEA-01: Predictive Quota Exhaustion & Pre-Handoff Evaluator ---
+// --- Predictive Quota Exhaustion & Pre-Handoff Evaluator ---
 
 export interface PreHandoffAssessment {
 	agentId: string;
@@ -50,7 +50,7 @@ export function evaluatePredictiveQuota(
 	};
 }
 
-// --- IDEA-06: Semantic Compaction for Cross-Harness Handoffs ---
+// --- Semantic Compaction for Cross-Harness Handoffs ---
 
 export interface CompactionResult {
 	compactedEnvelope: string;
@@ -139,7 +139,7 @@ export function compactHandoffContext(input: {
 	};
 }
 
-// --- IDEA-10: FinOps Budget Caps & Alarms ---
+// --- FinOps Budget Caps & Alarms ---
 
 export interface FinOpsBudgetRecord {
 	harness: HarnessId;
@@ -185,7 +185,7 @@ export function evaluateBudgetStatus(
 	};
 }
 
-// --- IDEA-11: OpenTelemetry (OTLP/JSON) Trace Exporter via @opentelemetry/otlp-transformer ---
+// --- OpenTelemetry (OTLP/JSON) Trace Exporter via @opentelemetry/otlp-transformer ---
 
 export interface OtlpExportPayload {
 	resourceSpans: Array<{

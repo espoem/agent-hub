@@ -1,10 +1,10 @@
 export type ProdIdeaCategory =
-	| 'Produkční spolehlivost & HA'
-	| 'Bezpečnost, RBAC & Compliance'
-	| 'Sandbox & Izolace v2'
-	| 'Observabilita, SLO & FinOps'
-	| 'Orchestrace & Distribuce'
-	| 'DX, Enterprise Integrace & Governance';
+	| 'Production Reliability & HA'
+	| 'Security, RBAC & Compliance'
+	| 'Sandbox & Isolation v2'
+	| 'Observability, SLO & FinOps'
+	| 'Orchestration & Distribution'
+	| 'DX, Enterprise Integration & Governance';
 
 export interface ProdCouncilVote {
 	importance: number;
@@ -47,38 +47,40 @@ interface RawProdIdea {
 export const PROD_COUNCIL_MEMBERS = [
 	{
 		id: 'reliability',
-		name: 'Architekt spolehlivosti (HA)',
-		focus: 'Odolnost proti výpadkům, idempotence, replikace dat a zero-downtime nasazení',
+		name: 'Reliability Architect (HA)',
+		focus: 'Fault tolerance, idempotency, data replication, and zero-downtime deployments',
 	},
 	{
 		id: 'security',
-		name: 'Bezpečnost, RBAC & Compliance',
-		focus: 'Zero-trust identita (mTLS/OIDC), policy-as-code firewall, audity SOC2/EU AI Act',
+		name: 'Security, RBAC & Compliance',
+		focus: 'Zero-trust identity (mTLS/OIDC), policy-as-code firewall, and SOC 2 / EU AI Act audits',
 	},
 	{
 		id: 'sre',
-		name: 'SRE & Platform inženýr',
-		focus: 'SLO/error budgety, chaos testy, kontejnerové/microVM fondy a provozní runbooky',
+		name: 'SRE & Platform Engineer',
+		focus:
+			'SLOs and error budgets, chaos testing, container/microVM pools, and operational runbooks',
 	},
 	{
 		id: 'productFinops',
-		name: 'Produkt & Enterprise FinOps',
-		focus: 'Chargeback na PR/týmy, nativní CI/PR integrace, deterministické regrese a adopce',
+		name: 'Product & Enterprise FinOps',
+		focus:
+			'Per-PR and per-team chargeback, native CI/PR integration, deterministic regressions, and adoption',
 	},
 ] as const;
 
 const RAW_PROD_IDEAS: RawProdIdea[] = [
 	{
 		id: 'PROD-01',
-		title: 'Zero-Downtime Hot-Reload konfigurace s atomickým rollbackem',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Zero-Downtime Config Hot-Reload with Atomic Rollback',
+		category: 'Production Reliability & HA',
 		effort: 'S',
 		targetLayer: 'src/core/store.ts · server.ts',
 		description:
-			'Sledování změn v config/agents.json s plnou Zod + ToS validací před aplikací, generacemi konfigurace a automatickým návratem k poslední zdravé verzi při chybě.',
+			'Watches config/agents.json for changes with full Zod + ToS validation before applying, versioned config generations, and automatic rollback to the last healthy revision on error.',
 		productionImpact:
-			'Odstraňuje restarty hubu při úpravě modelů, kvót či sandbox pravidel a eliminuje výpadky aktivních SSE/MCP spojení.',
-		verdict: 'Okamžitá produkční výhra s minimálním rizikem a vysokým přínosem pro denní provoz.',
+			'Eliminates hub restarts when updating models, quotas, or sandbox rules and avoids dropping active SSE/MCP connections.',
+		verdict: 'Immediate production win with minimal risk and high daily operational value.',
 		councilVotes: {
 			reliability: { importance: 9.5, feasibility: 9.4 },
 			security: { importance: 8.8, feasibility: 9.2 },
@@ -88,15 +90,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-02',
-		title: 'Idempotentní klíče úloh a Dead-Letter Queue (DLQ) pro selhané běhy',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Idempotent Task Keys and Dead-Letter Queue (DLQ) for Failed Runs',
+		category: 'Production Reliability & HA',
 		effort: 'S',
 		targetLayer: 'src/core/taskService.ts · src/core/store.ts',
 		description:
-			'Každý požadavek z MCP, A2A, cronu nebo DAG uzlu nese Idempotency-Key bránící duplicitnímu spuštění; trvale selhané úlohy končí v DLQ s možností inspekce a bezpečného replaye.',
+			'Every request from MCP, A2A, cron, or DAG nodes carries an Idempotency-Key preventing duplicate execution; permanently failed tasks land in a DLQ for inspection and safe replay.',
 		productionImpact:
-			'Zabraňuje dvojitému účtování tokenů a kolizím git worktree při síťových retry pokusech klientů.',
-		verdict: 'Základní produkční vzor pro spolehlivé distribuované volání napříč MCP a A2A.',
+			'Prevents double token billing and git worktree collisions during client network retries.',
+		verdict: 'Foundational production pattern for reliable distributed calls across MCP and A2A.',
 		councilVotes: {
 			reliability: { importance: 9.7, feasibility: 9.1 },
 			security: { importance: 8.4, feasibility: 9.0 },
@@ -106,15 +108,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-03',
-		title: 'Automatické zálohování SQLite WAL (Online Backup API + PITR snapshoty)',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Automated SQLite WAL Backups (Online Backup API + PITR Snapshots)',
+		category: 'Production Reliability & HA',
 		effort: 'S',
 		targetLayer: 'src/core/store.ts · src/cli/hub.ts',
 		description:
-			'Periodické konzistentní zálohy běžící databáze pomocí SQLite VACUUM INTO / backup API, volitelné AES-256-GCM šifrování záloh, retenční politika a CLI příkaz pro obnovu v čase.',
+			'Periodic consistent snapshots of the live database via SQLite VACUUM INTO / backup API, optional AES-256-GCM encryption, retention policies, and a CLI command for point-in-time recovery.',
 		productionImpact:
-			'Garantuje RPO pod 15 minut a bezpečnou obnovu paměti, auditního řetězce i historie DAG běhů bez zamykání zápisů.',
-		verdict: 'Nezbytný základ provozní odolnosti před nasazením v týmu.',
+			'Guarantees RPO under 15 minutes and safe recovery of memory, the audit hash chain, and DAG run history without blocking writes.',
+		verdict: 'Essential operational resilience baseline before team-wide deployment.',
 		councilVotes: {
 			reliability: { importance: 9.6, feasibility: 9.3 },
 			security: { importance: 9.1, feasibility: 9.1 },
@@ -125,15 +127,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	{
 		id: 'PROD-04',
 		title: 'Prompt Injection & Tool-Call Policy Firewall (OPA / Declarative Guard)',
-		category: 'Bezpečnost, RBAC & Compliance',
+		category: 'Security, RBAC & Compliance',
 		effort: 'M',
 		targetLayer: 'src/core/security.ts · src/core/policies.ts',
 		description:
-			'Kontrolní vrstva před spuštěním každého nástroje a před zápisem diffu, která detekuje nepřímou prompt injection z repozitáře/logů a vynucuje deklarativní pravidla (OPA/Rego nebo JSON policy) nad cestami, příkazy a exfiltračními vzory.',
+			'Inspection layer before every tool execution and diff write that detects indirect prompt injection from repositories or logs and enforces declarative rules (OPA/Rego or JSON policy) over paths, commands, and exfiltration patterns.',
 		productionImpact:
-			'Výrazně snižuje riziko kompromitace agenta podstrčeným README/issue komentářem při autonomních bězích.',
+			'Sharply reduces the risk of agent compromise from malicious README files or issue comments during autonomous runs.',
 		verdict:
-			'Kritický bezpečnostní milník pro produkční použití autonomních agentů nad reálnými repozitáři.',
+			'Critical security milestone for production use of autonomous agents on real repositories.',
 		councilVotes: {
 			reliability: { importance: 8.8, feasibility: 8.1 },
 			security: { importance: 9.9, feasibility: 8.3 },
@@ -143,15 +145,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-05',
-		title: 'Hardware-backed Secret Broker (OS Keychain / Vault / 1Password CLI)',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'Hardware-Backed Secret Broker (OS Keychain / Vault / 1Password CLI)',
+		category: 'Security, RBAC & Compliance',
 		effort: 'M',
 		targetLayer: 'src/core/security.ts · src/core/federation.ts',
 		description:
-			'Nahrazuje statické klíče v .env krátkodobými tajemstvími načítanými za běhu z macOS Keychain, Linux Secret Service, HashiCorp Vault nebo 1Password CLI — nikdy se nezapisují na disk ani do děděného prostředí sandboxu.',
+			'Replaces static keys in .env with short-lived secrets fetched at runtime from macOS Keychain, Linux Secret Service, HashiCorp Vault, or 1Password CLI — never written to disk or inherited by sandboxed processes.',
 		productionImpact:
-			'Snižuje dopad úniku .env souboru na nulu a podporuje automatickou rotaci API klíčů i A2A federace.',
-		verdict: 'Silný krok k enterprise hygieně tajemství bez zhoršení lokálního DX.',
+			'Reduces the blast radius of a leaked .env file to zero and supports automated rotation of API and A2A federation keys.',
+		verdict: 'Strong step toward enterprise secret hygiene without hurting local DX.',
 		councilVotes: {
 			reliability: { importance: 8.4, feasibility: 8.3 },
 			security: { importance: 9.8, feasibility: 8.6 },
@@ -161,15 +163,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-06',
-		title: 'SLO & Error-Budget Burn-Rate alerting pro role a harnessy',
-		category: 'Observabilita, SLO & FinOps',
+		title: 'SLO & Error-Budget Burn-Rate Alerting for Roles and Harnesses',
+		category: 'Observability, SLO & FinOps',
 		effort: 'S',
 		targetLayer: 'src/core/finops.ts · server.ts',
 		description:
-			'Definice cílových SLO (např. 99 % úspěšnost role implementer, p95 TTFT < 4 s) s výpočtem multi-window burn rate (5 min / 1 h) a včasným varováním ještě před vyčerpáním chybového rozpočtu.',
+			'Defines target SLOs (e.g., 99% success rate for implementer, p95 TTFT < 4s) with multi-window burn-rate calculations (5m / 1h) and early alerts before error budgets exhaust.',
 		productionImpact:
-			'Nahrazuje reaktivní ladění výpadků proaktivním řízením kvality služby s přesnými signály pro SRE.',
-		verdict: 'Vysoká přidaná hodnota nad již existující telemetrií v SQLite.',
+			'Replaces reactive outage firefighting with proactive service-quality management and crisp SRE signals.',
+		verdict: 'High-value addition built cleanly on top of existing SQLite telemetry.',
 		councilVotes: {
 			reliability: { importance: 9.1, feasibility: 9.2 },
 			security: { importance: 7.8, feasibility: 9.0 },
@@ -179,15 +181,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-07',
-		title: 'Webhook & ChatOps notifikace incidentů a schválení (Slack / Teams / PagerDuty)',
-		category: 'Observabilita, SLO & FinOps',
+		title: 'Webhook & ChatOps Incident and Approval Notifications (Slack / Teams / PagerDuty)',
+		category: 'Observability, SLO & FinOps',
 		effort: 'S',
 		targetLayer: 'src/core/taskService.ts · server.ts',
 		description:
-			'Podepsané HMAC odchozí webhooky pro události INPUT_REQUIRED, otevřený breaker, DLP nález, FinOps strop a selhání DAG vlny — včetně interaktivního schválení patche přímo ze Slacku/Teams.',
+			'HMAC-signed outbound webhooks for INPUT_REQUIRED, open breaker, DLP findings, FinOps caps, and DAG wave failures — including interactive patch approvals directly from Slack/Teams.',
 		productionImpact:
-			'Zkracuje dobu čekání na lidské schválení (MTTR/MTTA) z hodin na minuty při zachování plné auditní stopy.',
-		verdict: 'Rychle implementovatelná integrace s obrovským dopadem na týmovou rychlost.',
+			'Cuts human approval wait time (MTTR/MTTA) from hours to minutes while keeping a full audit trail.',
+		verdict: 'Fast-to-ship integration with huge impact on team velocity.',
 		councilVotes: {
 			reliability: { importance: 8.6, feasibility: 9.2 },
 			security: { importance: 8.5, feasibility: 9.0 },
@@ -197,15 +199,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-08',
-		title: 'GitHub / GitLab PR Bot a nativní Check-Run brána',
-		category: 'DX, Enterprise Integrace & Governance',
+		title: 'GitHub / GitLab PR Bot and Native Check-Run Gate',
+		category: 'DX, Enterprise Integration & Governance',
 		effort: 'M',
 		targetLayer: 'src/transports/ · src/core/patchReview.ts',
 		description:
-			'Přímé napojení na Pull/Merge Requesty: publikuje výsledky Test & Lint Gate, ToS auditu, nákladů a Council review jako GitHub Check Runs s inline komentáři na konkrétní hunky.',
+			'Direct Pull/Merge Request integration: publishes Test & Lint Gate results, ToS audit status, cost summaries, and multi-agent review feedback as GitHub Check Runs with inline hunk comments.',
 		productionImpact:
-			'Vkládá výstupy Agent Hubu přímo do standardního PR workflow bez ručního kopírování diffů.',
-		verdict: 'Nejžádanější týmová integrace pro zavedení hubu do produkčních CI/CD pipeline.',
+			'Embeds Agent Hub outputs directly into standard PR workflows without manual diff copying.',
+		verdict: 'Most-requested team integration for adopting the hub in production CI/CD pipelines.',
 		councilVotes: {
 			reliability: { importance: 8.5, feasibility: 8.5 },
 			security: { importance: 9.0, feasibility: 8.4 },
@@ -215,15 +217,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-09',
-		title: 'RBAC, Multi-Tenant Workspaces a OIDC / SSO autentizace',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'RBAC, Multi-Tenant Workspaces, and OIDC / SSO Authentication',
+		category: 'Security, RBAC & Compliance',
 		effort: 'L',
 		targetLayer: 'server.ts · src/core/store.ts',
 		description:
-			'Oddělené projekty/tenanti s rolemi (Viewer, Developer, Approver, Admin), ověřením uživatelů přes OIDC (Google, Okta, GitHub, Entra ID) a přiřazením každého schválení patche konkrétní identitě.',
+			'Isolated projects/tenants with roles (Viewer, Developer, Approver, Admin), user authentication via OIDC (Google, Okta, GitHub, Entra ID), and attribution of every patch approval to a verified identity.',
 		productionImpact:
-			'Umožňuje nasadit sdílený týmový Agent Hub bez sdílení jednoho globálního Bearer tokenu.',
-		verdict: 'Nutný předpoklad pro firemní nasazení nad 5 vývojáři.',
+			'Allows running a shared team Agent Hub without sharing a single global Bearer token.',
+		verdict: 'Prerequisite for enterprise deployments with more than five developers.',
 		councilVotes: {
 			reliability: { importance: 8.8, feasibility: 7.4 },
 			security: { importance: 9.9, feasibility: 7.6 },
@@ -233,15 +235,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-10',
-		title: 'Warm Microsandbox Snapshot Pool (sub-300ms start microVM)',
-		category: 'Sandbox & Izolace v2',
+		title: 'Warm Microsandbox Snapshot Pool (Sub-300ms microVM Boot)',
+		category: 'Sandbox & Isolation v2',
 		effort: 'M',
 		targetLayer: 'src/core/sandbox.ts · src/core/runner.ts',
 		description:
-			'Předehřátý fond snapshotů Microsandbox (`msb`) se sdíleným read-only base obrazem a copy-on-write overlayem pro okamžité spouštění izolovaných agentů bez sekundové latence bootu.',
+			'Pre-warmed pool of Microsandbox (`msb`) snapshots with a shared read-only base image and copy-on-write overlay for instant isolated agent launch without second-scale boot latency.',
 		productionImpact:
-			'Snižuje režii hardwarové microVM izolace pod 300 ms, takže ji lze zapnout jako výchozí i pro rychlé iterace.',
-		verdict: 'Řeší hlavní překážku plošného nasazení microVM sandboxů v každodenním vývoji.',
+			'Drops hardware microVM isolation overhead below 300ms so it can be enabled by default even for rapid iterations.',
+		verdict: 'Removes the primary friction blocking widespread microVM sandboxing in daily work.',
 		councilVotes: {
 			reliability: { importance: 8.9, feasibility: 7.8 },
 			security: { importance: 9.4, feasibility: 8.0 },
@@ -251,15 +253,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-11',
-		title: 'Strukturované výstupy (JSON Schema Enforcement + auto-repair smyčka)',
-		category: 'Orchestrace & Distribuce',
+		title: 'Structured Outputs (JSON Schema Enforcement + Auto-Repair Loop)',
+		category: 'Orchestration & Distribution',
 		effort: 'S',
 		targetLayer: 'src/core/runner.ts · src/core/dag.ts',
 		description:
-			'Volitelná validace odpovědi agenta proti Zod / JSON Schema; při porušení formátu provede automatickou cílenou opravu s minimálním promptem před předáním dalšímu uzlu DAGu.',
+			'Optional validation of agent responses against Zod / JSON Schema; on format violations, runs an automated targeted repair pass with a minimal prompt before handing off to the next DAG node.',
 		productionImpact:
-			'Eliminuje tiché rozpadání automatizovaných pipeline a zvyšuje determinismus předávání dat mezi harnessy.',
-		verdict: 'Nízká pracnost, okamžité zvýšení spolehlivosti DAG a Council syntézy.',
+			'Eliminates silent breakage in automated pipelines and raises determinism when passing data across harnesses.',
+		verdict: 'Low effort with an immediate boost to DAG and synthesis reliability.',
 		councilVotes: {
 			reliability: { importance: 9.3, feasibility: 9.1 },
 			security: { importance: 8.2, feasibility: 9.0 },
@@ -269,15 +271,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-12',
-		title: 'Automatický SBOM, kontrola zranitelností a licencí na agent diffu',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'Automated SBOM, Vulnerability, and License Check on Agent Diffs',
+		category: 'Security, RBAC & Compliance',
 		effort: 'S',
 		targetLayer: 'src/core/patchReview.ts · src/core/taskService.ts',
 		description:
-			'Rozšíření Test & Lint Gate o inspekci nově přidaných závislostí v package.json/lockfiles (kontrola CVE, zakázaných licencí typu GPL/AGPL a typosquatting balíčků před lidským review).',
+			'Extends Test & Lint Gate to inspect newly added dependencies in package.json/lockfiles (checking CVEs, restricted licenses like GPL/AGPL, and typosquatting packages before human review).',
 		productionImpact:
-			'Brání zanesení halucinovaných nebo zranitelných balíčků (slopsquatting) do produkčního repozitáře.',
-		verdict: 'Velmi účinná ochrana supply-chainu s jednoduchým napojením na existující gate.',
+			'Blocks hallucinated or vulnerable packages (slopsquatting) from entering production repositories.',
+		verdict: 'High-leverage supply-chain protection wired cleanly into the existing gate.',
 		councilVotes: {
 			reliability: { importance: 8.4, feasibility: 9.0 },
 			security: { importance: 9.6, feasibility: 9.1 },
@@ -287,15 +289,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-13',
-		title: 'FinOps Chargeback & atribuce nákladů na git větev, PR a tým',
-		category: 'Observabilita, SLO & FinOps',
+		title: 'FinOps Chargeback & Cost Attribution per Git Branch, PR, and Team',
+		category: 'Observability, SLO & FinOps',
 		effort: 'S',
 		targetLayer: 'src/core/finops.ts · src/core/store.ts',
 		description:
-			'Přiřazuje reálnou i odhadovanou spotřebu tokenů a USD k metadatům repozitáře, větve, ticket ID a uživatele s měsíčním CSV/JSON reportem a detekcí nákladových anomálií.',
+			'Attributes actual and estimated token consumption and USD cost to repository, branch, ticket ID, and user metadata with monthly CSV/JSON reports and cost anomaly detection.',
 		productionImpact:
-			'Dává managementu i týmům transparentní přehled návratnosti investice do jednotlivých harnessů a rolí.',
-		verdict: 'Rychlé rozšíření nad stávajícími tabulkami telemetry a budgets.',
+			'Gives leadership and engineering teams clear visibility into ROI across harnesses and roles.',
+		verdict: 'Quick extension over the existing telemetry and budgets tables.',
 		councilVotes: {
 			reliability: { importance: 7.6, feasibility: 9.3 },
 			security: { importance: 7.4, feasibility: 9.2 },
@@ -305,15 +307,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-14',
-		title: 'Deterministický Replay Regression Harness pro CI (Golden Tasks)',
-		category: 'DX, Enterprise Integrace & Governance',
+		title: 'Deterministic Replay Regression Harness for CI (Golden Tasks)',
+		category: 'DX, Enterprise Integration & Governance',
 		effort: 'M',
 		targetLayer: 'src/core/lFeatures.test.ts · src/cli/hub.ts',
 		description:
-			'Umožní uložit reálné produkční úlohy a jejich očekávané chování (routing rozhodnutí, policy výsledky, sandbox parametry, schválené patche) jako golden sadu spouštěnou v CI před každým upgradem promptů nebo modelů.',
+			'Stores real production tasks and expected outcomes (routing decisions, policy verdicts, sandbox settings, approved patches) as a golden suite run in CI before upgrading prompts or models.',
 		productionImpact:
-			'Zachycuje regrese v routingu, ToS pravidlech i kvalitě výstupů ještě před nasazením nové konfigurace.',
-		verdict: 'Zásadní inženýrská disciplína pro dlouhodobě udržitelný AI provoz.',
+			'Catches regressions in routing, ToS rules, and output quality before deploying new configurations.',
+		verdict: 'Essential engineering discipline for sustainable long-term AI operations.',
 		councilVotes: {
 			reliability: { importance: 9.4, feasibility: 8.5 },
 			security: { importance: 8.6, feasibility: 8.6 },
@@ -323,15 +325,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-15',
-		title: 'mTLS & SPIFFE/SPIRE vzájemná autentizace pro A2A Federaci',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'mTLS & SPIFFE/SPIRE Mutual Authentication for A2A Federation',
+		category: 'Security, RBAC & Compliance',
 		effort: 'M',
 		targetLayer: 'src/core/federation.ts · src/transports/a2aHttp.ts',
 		description:
-			'Plnohodnotné vzájemné TLS s krátkodobými X.509 certifikáty (SPIFFE IDs), ověřováním klientských certifikátů na /a2a endpointu a automatickou rotací bez dlouhodobých Bearer tokenů.',
+			'Full mutual TLS with short-lived X.509 certificates (SPIFFE IDs), client certificate verification on the /a2a endpoint, and automated rotation without long-lived Bearer tokens.',
 		productionImpact:
-			'Uzavírá zero-trust síťovou bezpečnost mezi lokálními vývojářskými huby a vzdálenými GPU/build workery.',
-		verdict: 'Přirozený produkční upgrade stávající A2A federace z IDEA-28.',
+			'Closes zero-trust network security between local developer hubs and remote GPU/build workers.',
+		verdict: 'Natural production upgrade over the existing A2A federation.',
 		councilVotes: {
 			reliability: { importance: 8.5, feasibility: 8.0 },
 			security: { importance: 9.7, feasibility: 8.2 },
@@ -341,15 +343,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-16',
-		title: 'Externí HA úložiště (PostgreSQL / LibSQL-Turso adaptér) s čtecími replikami',
-		category: 'Produkční spolehlivost & HA',
+		title: 'External HA Storage (PostgreSQL / LibSQL-Turso Adapter) with Read Replicas',
+		category: 'Production Reliability & HA',
 		effort: 'L',
 		targetLayer: 'src/core/store.ts',
 		description:
-			'Zavedení rozhraní `HubStorageAdapter` tak, aby lokální vývoj běžel na nulově-konfigurovatelném `node:sqlite`, zatímco produkční cluster mohl přepnout na sdílené PostgreSQL nebo LibSQL s HA failoverem.',
+			'Introduces a `HubStorageAdapter` interface so local development uses zero-config `node:sqlite` while production clusters can switch to shared PostgreSQL or LibSQL with HA failover.',
 		productionImpact:
-			'Odstraňuje limit jediného uzlu u lokálního SQLite souboru při horizontálním škálování týmového hubu.',
-		verdict: 'Klíčová architektonická brána pro multi-replica provoz v cloudu.',
+			'Removes the single-node local SQLite constraint when horizontally scaling a team hub.',
+		verdict: 'Key architectural seam for multi-replica cloud deployments.',
 		councilVotes: {
 			reliability: { importance: 9.6, feasibility: 7.4 },
 			security: { importance: 8.7, feasibility: 7.8 },
@@ -359,15 +361,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-17',
-		title: 'Dynamický AST Context Budgeter (chytré ořezávání zdrojových souborů)',
-		category: 'Orchestrace & Distribuce',
+		title: 'Dynamic AST Context Budgeter (Smart Source-File Trimming)',
+		category: 'Orchestration & Distribution',
 		effort: 'M',
 		targetLayer: 'src/core/runner.ts · src/core/sync.ts',
 		description:
-			'Místo vkládání celých souborů do promptu sestavuje kompaktní AST mapu symbolů, signatur a dotčených funkcí přesně do rozpočtu kontextového okna cílového harnessu.',
+			'Instead of injecting whole files into prompts, builds a compact AST map of symbols, signatures, and touched functions sized precisely to the target harness context budget.',
 		productionImpact:
-			'Snižuje spotřebu vstupních tokenů o 40–65 % a zvyšuje přesnost menších/lokálních modelů.',
-		verdict: 'Výrazný výkonnostní i finanční násobič napříč všemi rolemi.',
+			'Reduces input token consumption by 40-65% and improves accuracy on smaller or local models.',
+		verdict: 'Significant performance and cost multiplier across every role.',
 		councilVotes: {
 			reliability: { importance: 8.6, feasibility: 8.2 },
 			security: { importance: 7.5, feasibility: 8.5 },
@@ -377,15 +379,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-18',
-		title: 'Podepsané kotvení auditního logu a WORM export (S3 Object Lock / Sigstore)',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'Signed Audit Log Anchoring & WORM Export (S3 Object Lock / Sigstore)',
+		category: 'Security, RBAC & Compliance',
 		effort: 'M',
 		targetLayer: 'src/core/security.ts · src/core/store.ts',
 		description:
-			'Periodické podepisování kořenového SHA-256 hashe tabulky events (Ed25519 / KMS) a neměnný export do WORM úložiště (S3 Object Lock / GCS Bucket Lock) pro externí forenzní ověření.',
+			'Periodic signing of the events table root SHA-256 hash (Ed25519 / KMS) and immutable export to WORM storage (S3 Object Lock / GCS Bucket Lock) for external forensic verification.',
 		productionImpact:
-			'Zabraňuje i lokálnímu přepsání celé SQLite databáze útočníkem s přístupem na disk.',
-		verdict: 'Povyšuje stávající lokální hash-chain na auditní standard regulovaných odvětví.',
+			'Prevents even an attacker with local disk access from silently rewriting the SQLite database.',
+		verdict: 'Elevates the local hash chain to regulated-industry audit standards.',
 		councilVotes: {
 			reliability: { importance: 8.2, feasibility: 8.4 },
 			security: { importance: 9.5, feasibility: 8.5 },
@@ -395,15 +397,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-19',
-		title: 'Interaktivní DAG Canvas s pozastavením, úpravou a znovuspouštěním jednoho uzlu',
-		category: 'Orchestrace & Distribuce',
+		title: 'Interactive DAG Canvas with Pause, Edit, and Single-Node Replay',
+		category: 'Orchestration & Distribution',
 		effort: 'M',
 		targetLayer: 'src/core/dag.ts · src/ui/components/DagOrchestratorPanel.tsx',
 		description:
-			'Rozšíření DAG orchestrátoru o živou vizualizaci vln, stavů uzlů, možnost pozastavit běh mezi vlnami, upravit prompt jednoho uzlu a zopakovat pouze selhaný podstrom bez opakování hotových vln.',
+			'Extends the DAG orchestrator with live wave visualization, node status indicators, pausing between waves, editing a node prompt, and replaying only the failed subtree without rerunning completed waves.',
 		productionImpact:
-			'Šetří drahé běhy při selhání třetí vlny velkého refaktoringu a zpřehledňuje debugging.',
-		verdict: 'Nejpřínosnější ergonomické vylepšení nad novým DAG motorem ze skupiny L.',
+			'Saves costly reruns when the third wave of a large refactor fails and streamlines debugging.',
+		verdict: 'Highest-impact ergonomic upgrade on top of the DAG orchestration engine.',
 		councilVotes: {
 			reliability: { importance: 8.8, feasibility: 8.3 },
 			security: { importance: 7.9, feasibility: 8.4 },
@@ -413,15 +415,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-20',
-		title: 'Chaos Engineering & Fault-Injection sada pro fallbacky a breakery',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Chaos Engineering & Fault-Injection Suite for Fallbacks and Breakers',
+		category: 'Production Reliability & HA',
 		effort: 'S',
 		targetLayer: 'src/core/runner.ts · src/core/federation.ts',
 		description:
-			'Řízené scénáře injekce poruch (umělé 429, latence 8 s, přerušený SSE stream, pád sandboxu, timeout federovaného peeru) pro pravidelné game-day ověření fallback řetězců.',
+			'Controlled fault-injection scenarios (synthetic 429s, 8s latency, dropped SSE streams, sandbox crashes, federated peer timeouts) for regular game-day validation of fallback chains.',
 		productionImpact:
-			'Ověřuje, že záložní cesty a worktree rollback skutečně fungují dříve, než nastane ostrý výpadek poskytovatele.',
-		verdict: 'Skvělý poměr cena/výkon pro udržení vysoké spolehlivosti.',
+			'Verifies that fallback routes and worktree rollbacks actually work before a real provider outage hits.',
+		verdict: 'Excellent cost-to-value ratio for maintaining high reliability.',
 		councilVotes: {
 			reliability: { importance: 9.0, feasibility: 9.0 },
 			security: { importance: 8.0, feasibility: 8.9 },
@@ -431,15 +433,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-21',
-		title: 'Canary nasazení a Shadow Traffic pro změny v agents.json a politikách',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Canary Rollouts and Shadow Traffic for agents.json and Policy Changes',
+		category: 'Production Reliability & HA',
 		effort: 'M',
 		targetLayer: 'src/core/runner.ts · src/core/policies.ts',
 		description:
-			'Umožní přesměrovat např. 10 % read-only požadavků na nový model nebo novou routing politiku s automatickým porovnáním TTFT, chybovosti a kvality před 100% přepnutím.',
+			'Routes e.g. 10% of read-only requests to a new model or routing policy while automatically comparing TTFT, error rates, and quality before a 100% cutover.',
 		productionImpact:
-			'Eliminuje plošné zhoršení kvality při migraci na nové verze CLI harnessů nebo modelů.',
-		verdict: 'Produkčně osvědčený rollout vzor přímo aplikovaný na multi-harness routing.',
+			'Prevents fleet-wide quality regressions when migrating to new CLI harness versions or models.',
+		verdict: 'Battle-tested production rollout pattern applied directly to multi-harness routing.',
 		councilVotes: {
 			reliability: { importance: 9.1, feasibility: 8.1 },
 			security: { importance: 8.0, feasibility: 8.2 },
@@ -449,15 +451,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-22',
-		title: 'Egress Proxy účtování a přesná telemetrie tokenů pro srt sandbox',
-		category: 'Sandbox & Izolace v2',
+		title: 'Egress Proxy Accounting and Fine-Grained Telemetry for srt Sandbox',
+		category: 'Sandbox & Isolation v2',
 		effort: 'M',
 		targetLayer: 'src/core/sandbox.ts · src/core/finops.ts',
 		description:
-			'Propojuje síťovou proxy vrstvu Anthropic `srt` s FinOps účtováním hubu: loguje každé povolené i zablokované spojení (doména, objem dat, stav) a hlásí pokusy o nepovolený egress v jednotném logu.',
+			'Connects the Anthropic `srt` network proxy layer to hub FinOps accounting: logs every allowed and blocked connection (domain, byte volume, status) and surfaces disallowed egress attempts in the unified log.',
 		productionImpact:
-			'Dává bezpečnostnímu týmu 100% viditelnost do síťového chování každého izolovaného agenta.',
-		verdict: 'Posouvá `srt` integraci z prostého spouštění na plně auditovatelnou síťovou bránu.',
+			'Gives security teams 100% visibility into the network behavior of every isolated agent.',
+		verdict: 'Upgrades `srt` integration from a launcher into a fully auditable network gateway.',
 		councilVotes: {
 			reliability: { importance: 8.2, feasibility: 7.9 },
 			security: { importance: 9.4, feasibility: 8.1 },
@@ -467,15 +469,14 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-23',
-		title: 'Per-Tenant Fair-Share plánovač fronty a adaptivní backpressure',
-		category: 'Orchestrace & Distribuce',
+		title: 'Per-Tenant Fair-Share Queue Scheduler and Adaptive Backpressure',
+		category: 'Orchestration & Distribution',
 		effort: 'M',
 		targetLayer: 'src/core/taskService.ts · src/core/scheduler.ts',
 		description:
-			'Zamezuje tomu, aby jedna velká DAG vlna nebo cron úloha zahltila kvóty celého týmu: zavádí prioritní třídy (interactive > PR review > background), vážené sdílení a řízený HTTP 429 backpressure.',
-		productionImpact:
-			'Garantuje nízkou odezvu interaktivních požadavků v IDE i během špičkových dávkových běhů.',
-		verdict: 'Klíčové při přechodu ze single-user lokálního hubu na sdílený server.',
+			'Prevents a single large DAG wave or cron job from exhausting team quotas: introduces priority classes (interactive > PR review > background), weighted fair sharing, and HTTP 429 backpressure.',
+		productionImpact: 'Keeps IDE interactive requests responsive even during peak batch workloads.',
+		verdict: 'Essential when moving from a single-user local hub to a shared server.',
 		councilVotes: {
 			reliability: { importance: 9.0, feasibility: 8.2 },
 			security: { importance: 7.9, feasibility: 8.4 },
@@ -485,15 +486,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-24',
-		title: 'Air-Gapped Enterprise režim a lokální registr modelů (vLLM / Ollama Pool)',
-		category: 'Sandbox & Izolace v2',
+		title: 'Air-Gapped Enterprise Mode and Local Model Registry (vLLM / Ollama Pool)',
+		category: 'Sandbox & Isolation v2',
 		effort: 'M',
 		targetLayer: 'src/core/runner.ts · src/core/sandbox.ts',
 		description:
-			'Tvrdý vypínač zakazující veškeré externí cloudové API hovory na úrovni konfigurace i sandboxu s vyvažováním zátěže napříč lokálním poolem vLLM/Ollama GPU uzlů.',
+			'Hard kill-switch forbidding all outbound cloud API calls across config and sandbox layers, paired with load balancing across a local pool of vLLM/Ollama GPU nodes.',
 		productionImpact:
-			'Umožňuje použití Agent Hubu v bankách, obraně a na citlivých proprietárních kódech s nulovým únikem dat.',
-		verdict: 'Otevírá zcela nový segment vysoce regulovaných nasazení.',
+			'Enables Agent Hub adoption in banking, defense, and sensitive proprietary codebases with zero data egress.',
+		verdict: 'Unlocks an entirely new segment of highly regulated deployments.',
 		councilVotes: {
 			reliability: { importance: 8.4, feasibility: 8.3 },
 			security: { importance: 9.6, feasibility: 8.5 },
@@ -503,15 +504,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-25',
-		title: 'Knihovna vlastních evaluačních brán (LLM-as-a-Judge & Rubric Gate)',
-		category: 'DX, Enterprise Integrace & Governance',
+		title: 'Custom Evaluation Gate Library (LLM-as-a-Judge & Rubric Gate)',
+		category: 'DX, Enterprise Integration & Governance',
 		effort: 'M',
 		targetLayer: 'src/core/plugins.ts · src/core/taskService.ts',
 		description:
-			'Rozšíření Plugin SDK o typované hodnoticí rubriky (bezpečnost, styl kódu, pokrytí testy, dokumentace), které bodují diff před lidským review a blokují zjevně nekvalitní výstupy.',
+			'Extends the Plugin SDK with typed evaluation rubrics (security, code style, test coverage, docs) that score diffs before human review and block low-quality outputs.',
 		productionImpact:
-			'Snižuje únavu recenzentů a standardizuje technickou kvalitu napříč různými AI modely.',
-		verdict: 'Přirozeně využívá existující Plugin SDK a Council architekturu.',
+			'Reduces reviewer fatigue and standardizes technical quality across diverse AI models.',
+		verdict: 'Builds naturally on top of the existing Plugin SDK and review architecture.',
 		councilVotes: {
 			reliability: { importance: 8.3, feasibility: 8.4 },
 			security: { importance: 8.6, feasibility: 8.3 },
@@ -521,15 +522,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-26',
-		title: 'Session Recording & Time-Travel Debugger pro běhy agentů',
-		category: 'Observabilita, SLO & FinOps',
+		title: 'Session Recording & Time-Travel Debugger for Agent Runs',
+		category: 'Observability, SLO & FinOps',
 		effort: 'M',
 		targetLayer: 'src/core/store.ts · src/ui/components/EventLogView.tsx',
 		description:
-			'Časová osa spojující prompt, vstřiknuté paměti, routing rozhodnutí, fallback hopy, stdout/stderr chunk stream, sandbox výstup a výsledný diff do jedné přehrávatelné stopy.',
+			'Unified timeline combining the prompt, injected memories, routing decision, fallback hops, stdout/stderr chunk stream, sandbox output, and resulting diff into one replayable trace.',
 		productionImpact:
-			'Zkracuje analýzu „proč agent udělal chybnou úpravu“ z desítek minut na sekundy.',
-		verdict: 'Výrazné zlepšení pozorovatelnosti a důvěry vývojářů v orchestraci.',
+			'Cuts root-cause analysis of "why did the agent make this bad edit" from tens of minutes to seconds.',
+		verdict: 'Major boost to observability and developer trust in orchestration.',
 		councilVotes: {
 			reliability: { importance: 8.6, feasibility: 8.1 },
 			security: { importance: 8.3, feasibility: 8.2 },
@@ -539,15 +540,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-27',
-		title: 'Multi-Region A2A Geo-Routing s výběrem peeru podle latence a zatížení',
-		category: 'Orchestrace & Distribuce',
+		title: 'Multi-Region A2A Geo-Routing with Latency and Load Peer Selection',
+		category: 'Orchestration & Distribution',
 		effort: 'L',
 		targetLayer: 'src/core/federation.ts · src/core/runner.ts',
 		description:
-			'Dynamické směrování federovaných úloh mezi více regionálními A2A peery podle živé latence sondy, aktuální kapacity fronty a datové rezidence (např. EU-only data residency pravidlo).',
+			'Dynamically routes federated tasks across regional A2A peers based on live probe latency, current queue depth, and data residency rules (e.g., EU-only data processing).',
 		productionImpact:
-			'Zajišťuje geografickou odolnost i splnění požadavků GDPR na lokalitu zpracování dat.',
-		verdict: 'Důležité pro globální týmy a distribuované GPU build farmy.',
+			'Provides geographic resilience and satisfies GDPR data-residency requirements.',
+		verdict: 'Important for global teams and distributed GPU build farms.',
 		councilVotes: {
 			reliability: { importance: 8.8, feasibility: 7.2 },
 			security: { importance: 8.9, feasibility: 7.4 },
@@ -557,15 +558,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-28',
-		title: 'Generátor Compliance Evidence balíčků (SOC 2 / ISO 27001 / EU AI Act)',
-		category: 'Bezpečnost, RBAC & Compliance',
+		title: 'Compliance Evidence Bundle Generator (SOC 2 / ISO 27001 / EU AI Act)',
+		category: 'Security, RBAC & Compliance',
 		effort: 'S',
 		targetLayer: 'src/core/security.ts · src/core/tosCompliance.ts',
 		description:
-			'Jedním klikem nebo CLI příkazem sestaví podepsaný report za zvolené období: ověření SHA-256 řetězce, přehled ToS souladu, DLP statistik, sandbox profilů a všech lidských schválení patchů.',
+			'Generates a signed report for a chosen time window via one click or CLI command: SHA-256 chain verification, ToS compliance summary, DLP stats, sandbox profiles, and all human patch approvals.',
 		productionImpact:
-			'Šetří desítky hodin při bezpečnostních auditech a dotaznících enterprise zákazníků.',
-		verdict: 'Velmi snadná nadstavba nad již sbíranými daty s vysokou obchodní hodnotou.',
+			'Saves dozens of hours during security audits and enterprise customer questionnaires.',
+		verdict: 'Very lightweight layer over already-collected data with high business value.',
 		councilVotes: {
 			reliability: { importance: 7.5, feasibility: 9.2 },
 			security: { importance: 9.3, feasibility: 9.1 },
@@ -575,15 +576,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-29',
-		title: 'Obousměrný LSP & IDE Diagnostics Bridge pro MCP/ACP klienty',
-		category: 'DX, Enterprise Integrace & Governance',
+		title: 'Bidirectional LSP & IDE Diagnostics Bridge for MCP/ACP Clients',
+		category: 'DX, Enterprise Integration & Governance',
 		effort: 'M',
 		targetLayer: 'src/transports/mcpServer.ts · src/transports/acpStdio.ts',
 		description:
-			'Napojení na živé typové chyby, varování a reference z Language Serveru (TypeScript, Rust, Go, Python), takže agenti dostávají přesné diagnostiky v reálném čase bez spouštění celého buildu.',
+			'Connects to live type errors, warnings, and symbol references from Language Servers (TypeScript, Rust, Go, Python) so agents receive real-time diagnostics without running a full build.',
 		productionImpact:
-			'Snižuje počet opravných iterací agenta `implementer` a urychluje průchod Test & Lint bránou.',
-		verdict: 'Silná kvalitativní výhoda pro vývojářské workflow v IDE.',
+			'Reduces `implementer` repair iterations and speeds up passing the Test & Lint Gate.',
+		verdict: 'Strong quality-of-life advantage for IDE-integrated developer workflows.',
 		councilVotes: {
 			reliability: { importance: 8.4, feasibility: 7.7 },
 			security: { importance: 7.2, feasibility: 8.1 },
@@ -593,15 +594,15 @@ const RAW_PROD_IDEAS: RawProdIdea[] = [
 	},
 	{
 		id: 'PROD-30',
-		title: 'Kubernetes Operator & Helm Chart pro škálovatelné A2A Worker Pooly',
-		category: 'Produkční spolehlivost & HA',
+		title: 'Kubernetes Operator & Helm Chart for Scalable A2A Worker Pools',
+		category: 'Production Reliability & HA',
 		effort: 'L',
 		targetLayer: 'deploy/helm · src/transports/a2aHttp.ts',
 		description:
-			'Produkční Helm chart, liveness/readiness sondy, PodSecurityStandards (restricted), HPA škálování podle délky fronty a předkonfigurovaný sidecar pro Microsandbox / rootless kontejnery.',
+			'Production Helm chart, liveness/readiness probes, PodSecurityStandards (restricted), queue-length HPA autoscaling, and preconfigured sidecar for Microsandbox / rootless containers.',
 		productionImpact:
-			'Standardizuje nasazení Agent Hubu do firemních Kubernetes clusterů s opakovatelným IaC.',
-		verdict: 'Završuje přechod od lokálního nástroje k plnohodnotné enterprise platformě.',
+			'Standardizes Agent Hub deployment into corporate Kubernetes clusters with repeatable IaC.',
+		verdict: 'Completes the transition from a local developer tool to a full enterprise platform.',
 		councilVotes: {
 			reliability: { importance: 8.9, feasibility: 7.6 },
 			security: { importance: 8.8, feasibility: 7.5 },

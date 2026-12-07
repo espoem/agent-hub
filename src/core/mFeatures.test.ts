@@ -44,7 +44,7 @@ const SAMPLE_MULTI_HUNK_DIFF = [
 	' }',
 ].join('\n');
 
-test('IDEA-02: Immutable Checkpoints & Replay preserve snapshot and restore deleted memories', () => {
+test('Immutable Checkpoints & Replay preserve snapshot and restore deleted memories', () => {
 	const s = new HubStore(':memory:');
 	try {
 		const m1 = s.addMemory({
@@ -53,13 +53,13 @@ test('IDEA-02: Immutable Checkpoints & Replay preserve snapshot and restore dele
 			contextId: 'ctx-cp-1',
 			sourceHarness: 'claude-code',
 			title: 'Checkpoint invariant',
-			content: 'Neměnný snímek kontextu přežije smazání i přechod na OpenCode.',
+			content: 'Immutable context snapshot survives deletion and migration to OpenCode.',
 			tags: ['checkpoint'],
 		});
 		const cp = s.createCheckpoint({
 			contextId: 'ctx-cp-1',
 			sourceHarness: 'claude-code',
-			note: 'Před migrací na OpenCode',
+			note: 'Before migration to OpenCode',
 		});
 
 		assert.equal(cp.memoryCount, 1);
@@ -72,7 +72,7 @@ test('IDEA-02: Immutable Checkpoints & Replay preserve snapshot and restore dele
 			harness: 'claude-code',
 			eventType: 'task.note',
 			severity: 'info',
-			message: 'Událost po vytvoření checkpointu',
+			message: 'Event recorded after checkpoint creation',
 		});
 
 		const replay = s.replayCheckpoint(cp.id, 'opencode');
@@ -95,30 +95,30 @@ test('IDEA-02: Immutable Checkpoints & Replay preserve snapshot and restore dele
 	}
 });
 
-test('IDEA-03: Hybrid FTS5 BM25 + Local Vector Search ranks relevant entries and sanitizes FTS5 syntax', () => {
+test('Hybrid FTS5 BM25 + Local Vector Search ranks relevant entries and sanitizes FTS5 syntax', () => {
 	const s = new HubStore(':memory:');
 	try {
 		s.addMemory({
 			scope: 'project',
 			kind: 'decision',
 			sourceHarness: 'claude-code',
-			title: 'Karanténa sítě v OS sandboxu',
-			content: 'Seatbelt a bubblewrap blokují odchozí síť pro read-only role.',
+			title: 'OS sandbox network quarantine',
+			content: 'Seatbelt and bubblewrap block outbound network access for read-only roles.',
 			tags: ['sandbox', 'security'],
 		});
 		s.addMemory({
 			scope: 'project',
 			kind: 'fact',
 			sourceHarness: 'opencode',
-			title: 'Barevná paleta UI tlačítek',
-			content: 'Používáme Tailwind v4 a čisté typografické škály bez neonových efektů.',
+			title: 'UI button color palette',
+			content: 'Use Tailwind v4 and clean typographic scales without neon effects.',
 			tags: ['ui', 'css'],
 		});
 
-		const hits = s.hybridSearchMemories('sandbox síť karanténa', { limit: 5 });
+		const hits = s.hybridSearchMemories('sandbox network quarantine', { limit: 5 });
 		const topHit = hits[0];
 		assert.ok(topHit);
-		assert.equal(topHit.entry.title, 'Karanténa sítě v OS sandboxu');
+		assert.equal(topHit.entry.title, 'OS sandbox network quarantine');
 		assert.ok(topHit.bm25Score > 0);
 		assert.ok(topHit.vectorScore > 0);
 		assert.ok(topHit.hybridScore > 0);
@@ -127,33 +127,33 @@ test('IDEA-03: Hybrid FTS5 BM25 + Local Vector Search ranks relevant entries and
 		const safeHits = s.hybridSearchMemories('"sandbox" (OR NOT) * : ^', { limit: 5 });
 		assert.ok(Array.isArray(safeHits));
 
-		// Vector similarity sanity check for Czech morphological inflection
-		const v1 = computeLocalEmbedding('karanténa sandboxu');
-		const v2 = computeLocalEmbedding('karanténu v sandbox');
-		const v3 = computeLocalEmbedding('kuchařka na palačinky');
+		// Vector similarity sanity check for related vs unrelated terms
+		const v1 = computeLocalEmbedding('sandbox network quarantine');
+		const v2 = computeLocalEmbedding('quarantine in sandbox');
+		const v3 = computeLocalEmbedding('pancake recipe cookbook');
 		assert.ok(cosineSimilarity(v1, v2) > cosineSimilarity(v1, v3));
 	} finally {
 		s.close();
 	}
 });
 
-test('IDEA-18: Memory Lifecycle detects TTL expiry + missing bound files and revalidates with version bump', () => {
+test('Memory Lifecycle detects TTL expiry + missing bound files and revalidates with version bump', () => {
 	const s = new HubStore(':memory:');
 	try {
 		const expMem = s.addMemory({
 			scope: 'session',
 			kind: 'fact',
 			sourceHarness: 'claude-code',
-			title: 'Dočasný fakt s krátkým TTL',
-			content: 'Platí jen 10 sekund.',
+			title: 'Temporary fact with short TTL',
+			content: 'Valid for 10 seconds only.',
 			ttlSeconds: 10,
 		});
 		const missingFileMem = s.addMemory({
 			scope: 'project',
 			kind: 'code_pattern',
 			sourceHarness: 'opencode',
-			title: 'Neexistující navázaný soubor',
-			content: 'Vázáno na smazaný soubor.',
+			title: 'Missing bound source file',
+			content: 'Bound to a deleted file.',
 			boundFiles: ['src/definitely-does-not-exist-999.ts'],
 		});
 
@@ -165,20 +165,20 @@ test('IDEA-18: Memory Lifecycle detects TTL expiry + missing bound files and rev
 		assert.ok(sweep.staleIds.includes(missingFileMem.id));
 
 		const revalidated = s.revalidateMemory(expMem.id, {
-			content: 'Aktualizovaný a ověřený fakt.',
+			content: 'Updated and verified fact.',
 			ttlSeconds: 3600,
 		});
 		assert.ok(revalidated !== null);
 		assert.equal(revalidated.version, 2);
 		assert.equal(revalidated.stale, false);
 		assert.equal(revalidated.staleReason, null);
-		assert.equal(revalidated.content, 'Aktualizovaný a ověřený fakt.');
+		assert.equal(revalidated.content, 'Updated and verified fact.');
 	} finally {
 		s.close();
 	}
 });
 
-test('IDEA-22: MCP Resource Subscriptions map events accurately and clean up session state on server.close()', async () => {
+test('MCP Resource Subscriptions map events accurately and clean up session state on server.close()', async () => {
 	const memUris = mapEventTypeToResourceUris('memory.write');
 	assert.ok(memUris.includes('memory://agent-hub/entries'));
 	assert.ok(memUris.includes('events://agent-hub/recent'));
@@ -196,7 +196,7 @@ test('IDEA-22: MCP Resource Subscriptions map events accurately and clean up ses
 	assert.equal(getMcpSubscriptionSnapshot().activeSessions, before);
 });
 
-test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutating input rules', () => {
+test('Routing Policy DSL matches sensitive globs/prompts without mutating input rules', () => {
 	const cfg = loadConfig();
 	const rules: RoutingPolicyRule[] = DEFAULT_ROUTING_POLICIES.map((r) => ({
 		...r,
@@ -204,7 +204,7 @@ test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutati
 	}));
 
 	const secDecision = evaluateRoutingPolicy(rules, cfg, {
-		prompt: 'Uprav token verifier v src/core/auth/verifier.ts',
+		prompt: 'Update token verifier in src/core/auth/verifier.ts',
 		targetFiles: ['src/core/auth/verifier.ts'],
 	});
 	assert.equal(secDecision.matchedRuleId, 'policy-auth-security');
@@ -215,7 +215,7 @@ test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutati
 	assert.equal(secDecision.networkPolicy.mode, 'localhost-only');
 
 	const docsDecision = evaluateRoutingPolicy(rules, cfg, {
-		prompt: 'Shrň obsah README.md',
+		prompt: 'Summarize README.md contents',
 		targetFiles: ['README.md'],
 	});
 	assert.equal(docsDecision.matchedRuleId, 'policy-readonly-docs');
@@ -224,7 +224,7 @@ test('IDEA-07: Routing Policy DSL matches sensitive globs/prompts without mutati
 	assert.equal(docsDecision.networkPolicy.mode, 'deny-all');
 });
 
-test('IDEA-12: Adaptive EWMA ranking favors healthy fast agents, pins local-simulator last, and does not mutate input', () => {
+test('Adaptive EWMA ranking favors healthy fast agents, pins local-simulator last, and does not mutate input', () => {
 	const now = Date.now();
 	const inputOrder = ['claude-sub', 'opencode-go', 'local-simulator'];
 	const snapshotCopy = [...inputOrder];
@@ -270,7 +270,7 @@ test('IDEA-12: Adaptive EWMA ranking favors healthy fast agents, pins local-simu
 	assert.equal(ranked.ordered[ranked.ordered.length - 1], 'local-simulator');
 });
 
-test('IDEA-09: Verification Gate runs cleanly in virtual mode and attaches gateReport + policyDecision on isolated run', async () => {
+test('Verification Gate runs cleanly in virtual mode and attaches gateReport + policyDecision on isolated run', async () => {
 	const virtualGate = runVerificationGate('/tmp/virtual-ws', { virtualMode: true });
 	assert.equal(virtualGate.passed, true);
 	assert.equal(virtualGate.checks.length, 2);
@@ -287,7 +287,7 @@ test('IDEA-09: Verification Gate runs cleanly in virtual mode and attaches gateR
 			{
 				agent: 'local-simulator',
 				role: 'implementer',
-				prompt: 'Přidej kontrolu do src/core/store.ts',
+				prompt: 'Add a validation check to src/core/store.ts',
 				targetFiles: ['src/core/store.ts'],
 				contextId: 'ctx-gate-test',
 				sourceHarness: 'ui',
@@ -306,7 +306,7 @@ test('IDEA-09: Verification Gate runs cleanly in virtual mode and attaches gateR
 	}
 });
 
-test('IDEA-13 & IDEA-15: Hunk-level selective patch builder & zero-shadow-lock worktree conflict detection', () => {
+test('Hunk-level selective patch builder & zero-shadow-lock worktree conflict detection', () => {
 	const parsed = parseUnifiedDiffHunks(SAMPLE_MULTI_HUNK_DIFF);
 	assert.equal(parsed.length, 1);
 	assert.equal(parsed[0]?.hunks.length, 2);
@@ -320,7 +320,10 @@ test('IDEA-13 & IDEA-15: Hunk-level selective patch builder & zero-shadow-lock w
 	assert.ok(!selective.patchText.includes('// hunk-zero'));
 	assert.ok(!selective.patchText.startsWith('Index:'));
 
-	assert.throws(() => buildSelectivePatch(SAMPLE_MULTI_HUNK_DIFF, ['9:9']), /Nebyl vybrán/);
+	assert.throws(
+		() => buildSelectivePatch(SAMPLE_MULTI_HUNK_DIFF, ['9:9']),
+		/No matching hunks selected/,
+	);
 
 	assert.equal(normalizeChangedFilePath('M  src/core/store.ts'), 'src/core/store.ts');
 	assert.equal(normalizeChangedFilePath('R  old.ts -> src/core/store.ts'), 'src/core/store.ts');
@@ -381,7 +384,7 @@ test('IDEA-13 & IDEA-15: Hunk-level selective patch builder & zero-shadow-lock w
 	assert.equal(detectWorktreeConflicts(tasks, ['src/core/store.ts'], 'task-pending-1').length, 0);
 });
 
-test('IDEA-19: OS Sandbox Network Quarantine enforces deny-all, localhost-only, and sanitized allowlist', () => {
+test('OS Sandbox Network Quarantine enforces deny-all, localhost-only, and sanitized allowlist', () => {
 	const denyRules = buildSeatbeltNetworkRules({ mode: 'deny-all' });
 	assert.deepEqual(denyRules, ['(deny network*)']);
 
@@ -403,12 +406,12 @@ test('IDEA-19: OS Sandbox Network Quarantine enforces deny-all, localhost-only, 
 	assert.ok(!bwrapLocal.includes('--unshare-net'));
 });
 
-test('IDEA-25: Shadow A/B Benchmark runs two isolated branches in parallel and persists verdict', async () => {
+test('Shadow A/B Benchmark runs two isolated branches in parallel and persists verdict', async () => {
 	const cfg = loadConfig();
 	const s = new HubStore(':memory:');
 	try {
 		const res = await runShadowBenchmark(cfg, s, {
-			prompt: 'Porovnej implementaci routeru',
+			prompt: 'Compare router implementation variants',
 			agentA: 'local-simulator',
 			agentB: 'local-simulator',
 			isolate: true,
@@ -424,7 +427,7 @@ test('IDEA-25: Shadow A/B Benchmark runs two isolated branches in parallel and p
 	}
 });
 
-test('IDEA-26: Cron Scheduler validates expressions, sanitizes git hooks, and enforces explicit lifecycle', async () => {
+test('Cron Scheduler validates expressions, sanitizes git hooks, and enforces explicit lifecycle', async () => {
 	assert.equal(validateCronExpression('*/15 * * * *').valid, true);
 	assert.equal(validateCronExpression('invalid cron').valid, false);
 
@@ -441,7 +444,7 @@ test('IDEA-26: Cron Scheduler validates expressions, sanitizes git hooks, and en
 			triggerType: 'cron',
 			cronExpr: '* * * * *',
 			role: 'scout',
-			prompt: 'Kontrola stavu',
+			prompt: 'Check status',
 			enabled: true,
 		});
 		// Force next_run_at into the past so tick() triggers it deterministically
@@ -452,7 +455,7 @@ test('IDEA-26: Cron Scheduler validates expressions, sanitizes git hooks, and en
 		const ran: string[] = [];
 		const scheduler = new CronScheduler(s, async (j) => {
 			ran.push(j.id);
-			return { ok: true, text: 'hotovo' };
+			return { ok: true, text: 'done' };
 		});
 
 		assert.equal(scheduler.isRunning, false);
@@ -471,7 +474,7 @@ test('IDEA-26: Cron Scheduler validates expressions, sanitizes git hooks, and en
 	}
 });
 
-test('IDEA-30: Plugin SDK discovers sample plugin safely and blocks path traversal', () => {
+test('Plugin SDK discovers sample plugin safely and blocks path traversal', () => {
 	const snapshot = discoverPlugins('plugins', process.cwd());
 	assert.equal(snapshot.errors.length, 0);
 	const secPlugin = snapshot.plugins.find((p) => p.id === 'security-reviewer-strategy');
@@ -480,7 +483,7 @@ test('IDEA-30: Plugin SDK discovers sample plugin safely and blocks path travers
 
 	assert.throws(
 		() => discoverPlugins('../../etc', process.cwd()),
-		/mimo povolený pracovní adresář/,
+		/outside allowed working directory/,
 	);
 });
 

@@ -190,7 +190,7 @@ export function selectCrossFamilyCandidates(params: {
 
 	return {
 		ok: false,
-		message: `no_valid_model_available: žádný nezávislý cross-family recenzent pro "${params.roleProfileId}" (autor: ${author?.model ?? 'n/a'}/${author?.family ?? 'n/a'}).`,
+		message: `no_valid_model_available: no independent cross-family reviewer available for "${params.roleProfileId}" (author: ${author?.model ?? 'n/a'}/${author?.family ?? 'n/a'}).`,
 	};
 }
 
@@ -248,7 +248,7 @@ export function selectDisjointFamilyJurors(params: {
 	if (picked.length < MIN_POLL_JURORS) {
 		return {
 			ok: false,
-			message: `no_valid_model_available: PoLL porota vyžaduje alespoň ${MIN_POLL_JURORS} porotce z disjunktních rodin (nalezeno: ${picked.length}).`,
+			message: `no_valid_model_available: PoLL jury requires at least ${MIN_POLL_JURORS} jurors from disjoint families (found: ${picked.length}).`,
 		};
 	}
 
@@ -360,7 +360,7 @@ export type CandidateExecutor = (
 
 /**
  * Executes an `independent_review` panel with author-collision exclusion, post-fallback collision
- * re-dispatch, anonymized reviewer findings (no `### Pohled #N (agentId)` leaks), and synthesis.
+ * re-dispatch, anonymized reviewer findings (no agent identity leaks), and synthesis.
  */
 export async function runIndependentReview(params: {
 	cfgDoc: HubConfig;
@@ -406,7 +406,7 @@ export async function runIndependentReview(params: {
 			canceled: false,
 			escalationReason: 'no_valid_model_available',
 			text: selection.ok
-				? 'no_valid_model_available: žádný kandidát pro independent_review.'
+				? 'no_valid_model_available: no candidates available for independent_review.'
 				: selection.message,
 			hops: 0,
 		};
@@ -421,7 +421,7 @@ export async function runIndependentReview(params: {
 		phase: 'council_start',
 		role: roleName,
 		members: candidatePool.slice(0, targetOpinions).map((c) => c.backendId),
-		message: `Independent cross-family review (${candidatePool.slice(0, targetOpinions).length} recenzentů)...`,
+		message: `Independent cross-family review (${candidatePool.slice(0, targetOpinions).length} reviewers)...`,
 	});
 
 	const executedOpinions: Array<{ candidate: ResolvedDispatchCandidate; text: string }> = [];
@@ -491,7 +491,7 @@ export async function runIndependentReview(params: {
 			ok: false,
 			canceled: false,
 			escalationReason: 'no_valid_model_available',
-			text: `no_valid_model_available: žádný nezávislý recenzent nedokončil review (${trace.join('; ')}).`,
+			text: `no_valid_model_available: no independent reviewer completed the review (${trace.join('; ')}).`,
 			fallbackTrace: trace,
 			hops: trace.length,
 		};
@@ -787,7 +787,7 @@ export async function runBlindEvalPanel(params: {
 		escalationReason: 'unresolved_disagreement',
 		reviewRoundId: lastRoundId,
 		jurorVotes: lastVotes,
-		text: `unresolved_disagreement: PoLL porota se neshodla ani po ${MAX_POLL_ROUNDS} kolech (${lastVotes.length} platných hlasů).`,
+		text: `unresolved_disagreement: PoLL jury failed to reach consensus after ${MAX_POLL_ROUNDS} rounds (${lastVotes.length} valid votes).`,
 		hops: MAX_POLL_ROUNDS,
 	};
 }

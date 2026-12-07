@@ -30,7 +30,7 @@ export class ContextFirewallViolationError extends Error {
 	constructor(mode: ContextMode, leaks: string[], message?: string) {
 		super(
 			message
-				?? `Porušení context firewallu pro režim "${mode}": ${leaks.join('; ') || 'neplatná izolace'}.`,
+				?? `Context firewall violation for mode "${mode}": ${leaks.join('; ') || 'invalid isolation'}.`,
 		);
 		this.name = 'ContextFirewallViolationError';
 		this.mode = mode;
@@ -314,10 +314,10 @@ export function prepareBlindEvalEnvelope(
 
 	const errors: string[] = [];
 	if (parsed.candidates.length < 2) {
-		errors.push('blind_eval vyžaduje alespoň 2 kandidáty');
+		errors.push('blind_eval requires at least 2 candidates');
 	}
 	if (parsed.rubric.length === 0) {
-		errors.push('blind_eval vyžaduje neprázdnou rubric');
+		errors.push('blind_eval requires a non-empty rubric');
 	}
 	if (errors.length > 0) {
 		throw new ContextFirewallViolationError('blind_eval', errors);
@@ -647,11 +647,11 @@ export function distillSummary(
 		.trim();
 
 	if (!clean) {
-		return { summary: 'Bez textového výstupu.', truncated: false };
+		return { summary: 'No text output.', truncated: false };
 	}
 
 	const explicitSummary = clean.match(
-		/(?:^|\n)(?:#{1,3}\s*(?:Summary|Shrnutí|Conclusion|Závěr)\s*\n+|Summary:\s*)([\s\S]+)/i,
+		/(?:^|\n)(?:#{1,3}\s*(?:Summary|Conclusion)\s*\n+|Summary:\s*)([\s\S]+)/i,
 	);
 	const preferred = explicitSummary?.[1]?.trim() || clean;
 
@@ -841,10 +841,10 @@ export function buildEscalationPayload(params: {
 
 	const conflictSummary =
 		conflictsCount > 0
-			? `${conflictsCount} možných kolizí souborů napříč aktivními worktree.`
+			? `${conflictsCount} potential file conflicts across active worktrees.`
 			: null;
 	const gateSummary = gateReport
-		? `${gateReport.passed ? 'PASS' : 'FAIL'} (${gateReport.checks.length} kontrol)`
+		? `${gateReport.passed ? 'PASS' : 'FAIL'} (${gateReport.checks.length} checks)`
 		: params.result?.highRiskEvaluation?.triggered
 			? `HIGH RISK: ${params.result.highRiskEvaluation.triggers.map((t) => t.id).join(', ')}`
 			: null;
@@ -852,27 +852,27 @@ export function buildEscalationPayload(params: {
 	const options =
 		params.reason === 'patch_approval'
 			? [
-					{ action: 'approve', label: 'Schválit a aplikovat patch', recommended: true },
-					{ action: 'revise', label: 'Požádat o úpravu v izolovaném worktree' },
-					{ action: 'reject', label: 'Zamítnout patch a uklidit worktree' },
+					{ action: 'approve', label: 'Approve and apply patch', recommended: true },
+					{ action: 'revise', label: 'Request revision in isolated worktree' },
+					{ action: 'reject', label: 'Reject patch and clean up worktree' },
 				]
 			: params.reason === 'high_risk_gate'
 				? [
 						{
 							action: 'approve',
-							label: 'Potvrdit high-risk změnu po kontrole hunků',
+							label: 'Confirm high-risk change after inspecting hunks',
 							recommended: Boolean(gateReport?.passed),
 						},
-						{ action: 'revise', label: 'Vrátit k opravě verifikační brány' },
-						{ action: 'reject', label: 'Zamítnout změnu' },
+						{ action: 'revise', label: 'Return to fix verification gate' },
+						{ action: 'reject', label: 'Reject change' },
 					]
 				: [
 						{
 							action: 'inspect',
-							label: 'Otevřít detail přes task_inspect nebo Web UI',
+							label: 'Open details via task_inspect or Web UI',
 							recommended: true,
 						},
-						{ action: 'retry', label: 'Spustit znovu s upravenou rolí nebo limitem' },
+						{ action: 'retry', label: 'Retry with adjusted role or limit' },
 					];
 
 	return {
@@ -891,21 +891,21 @@ export function buildEscalationPayload(params: {
 		recommendation:
 			params.recommendation
 			?? (params.reason === 'patch_approval'
-				? `Zkontroluj diff přes task_inspect(task_id="${params.task.id}", include_diff=true) a potvrď review_patch.`
+				? `Inspect the diff via task_inspect(task_id="${params.task.id}", include_diff=true) and confirm with review_patch.`
 				: params.reason === 'no_valid_model_available'
-					? 'Zkontroluj dostupné modely, kvóty nebo fallback konfiguraci v config/agents.json.'
+					? 'Check available models, quotas, or fallback configuration in config/agents.json.'
 					: params.reason === 'read_only_invariance_violation'
-						? 'Zkontroluj dirty soubory přes git status; read_only role nesmí měnit pracovní strom.'
+						? 'Check dirty files via git status; a read_only role must not modify the working tree.'
 						: params.reason === 'unresolved_disagreement'
-							? 'PoLL porota se neshodla ani ve 2 kolech; zkontroluj review_rounds přes task_inspect.'
+							? 'The PoLL jury did not reach consensus after 2 rounds; inspect review_rounds via task_inspect.'
 							: params.reason === 'lane_ownership_violation'
 								? 'Worker modified files outside declared lane ownership (`owns`); inspect the reported paths.'
 								: params.reason === 'eval_sandbox_unavailable'
 									? 'No OS sandbox is available on this host for safe `--eval` execution.'
-									: 'Zkontroluj detail přes task_inspect a zvol další krok.'),
+									: 'Inspect details via task_inspect and choose the next step.'),
 		rollbackNote:
 			params.rollbackNote
-			?? 'Izolovaný worktree je stále držen odděleně; volba reject jej bezpečně uklidí bez zásahu do pracovního stromu.',
+			?? 'The isolated worktree is kept separate; choosing reject safely cleans it up without touching the working tree.',
 		conflictSummary,
 		gateSummary,
 		artifactRefs: buildTaskArtifactRefs(params.task, params.result),
@@ -936,13 +936,13 @@ export function buildRootTaskEnvelope(params: {
 				reason: params.result.escalationReason,
 			});
 		}
-		if (/ToS|kvót|budget|strop/i.test(rawText) && /zablokov|vyčerpán|dosažen/i.test(rawText)) {
+		if (/ToS|quota|budget|cap/i.test(rawText) && /blocked|exhausted|reached/i.test(rawText)) {
 			return buildEscalationPayload({
 				...params,
 				reason: 'budget_tos_hard_stop',
 			});
 		}
-		if (/no_valid_model_available|žádný validní model/i.test(rawText)) {
+		if (/no_valid_model_available|no valid model/i.test(rawText)) {
 			return buildEscalationPayload({
 				...params,
 				reason: 'no_valid_model_available',
@@ -1035,8 +1035,8 @@ export function buildDagRootEnvelope(run: DagRunRecord): RootTaskEnvelope {
 		route: 'durable',
 		roleType: 'orchestrator',
 		summary:
-			failedNodes.length > 0 && !summary.includes('Selhání')
-				? `${summary} (${failedNodes.length} uzlů selhalo/rollback)`
+			failedNodes.length > 0 && !summary.includes('failed')
+				? `${summary} (${failedNodes.length} nodes failed/rolled back)`
 				: summary,
 		truncated,
 		changedFiles,

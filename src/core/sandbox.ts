@@ -104,31 +104,31 @@ export const SrtSandboxConfigSchema = z.object({
 		.trim()
 		.min(1)
 		.max(120)
-		.regex(SAFE_BINARY_RE, 'Neplatná cesta k binárce srt.')
+		.regex(SAFE_BINARY_RE, 'Invalid srt binary path.')
 		.default('srt'),
 	allowedDomains: z
 		.array(
 			z
 				.string()
 				.trim()
-				.regex(SAFE_DOMAIN_RE, 'Neplatná doména pro srt (povoleno např. github.com, *.npmjs.org).'),
+				.regex(SAFE_DOMAIN_RE, 'Invalid domain for srt (allowed e.g. github.com, *.npmjs.org).'),
 		)
 		.max(40)
 		.default(['registry.npmjs.org', 'github.com']),
 	deniedDomains: z
-		.array(z.string().trim().regex(SAFE_DOMAIN_RE, 'Neplatná blokovaná doména pro srt.'))
+		.array(z.string().trim().regex(SAFE_DOMAIN_RE, 'Invalid denied domain for srt.'))
 		.max(40)
 		.default([]),
 	denyRead: z
-		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Neplatná cesta v denyRead.'))
+		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Invalid path in denyRead.'))
 		.max(40)
 		.default(['~/.ssh', '~/.aws', '~/.gnupg', '~/.kube', '~/.npmrc', '.env']),
 	denyWrite: z
-		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Neplatná cesta v denyWrite.'))
+		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Invalid path in denyWrite.'))
 		.max(40)
 		.default(['.env', '.git/hooks']),
 	extraAllowWrite: z
-		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Neplatná cesta v extraAllowWrite.'))
+		.array(z.string().trim().regex(SAFE_PATH_ENTRY_RE, 'Invalid path in extraAllowWrite.'))
 		.max(20)
 		.default([]),
 });
@@ -140,26 +140,26 @@ export const MicrosandboxConfigSchema = z.object({
 		.trim()
 		.min(1)
 		.max(120)
-		.regex(SAFE_BINARY_RE, 'Neplatná cesta k binárce msb.')
+		.regex(SAFE_BINARY_RE, 'Invalid msb binary path.')
 		.default('msb'),
 	image: z
 		.string()
 		.trim()
-		.regex(SAFE_IMAGE_RE, 'Neplatný název OCI obrazu pro Microsandbox.')
+		.regex(SAFE_IMAGE_RE, 'Invalid OCI image name for Microsandbox.')
 		.default('node:26-trixie-slim'),
 	cpus: z.number().int().min(1).max(16).default(2),
 	memoryMb: z.number().int().min(256).max(16384).default(1024),
 	guestWorkdir: z
 		.string()
 		.trim()
-		.regex(/^\/[a-zA-Z0-9._/-]{1,80}$/, 'Guest workdir musí být absolutní cesta uvnitř microVM.')
+		.regex(/^\/[a-zA-Z0-9._/-]{1,80}$/, 'Guest workdir must be an absolute path inside microVM.')
 		.default('/workspace'),
 	serverUrl: z
 		.string()
 		.trim()
 		.optional()
 		.transform((v) => (v && v.length > 0 ? v : undefined))
-		.refine(isSafeLoopbackUrl, 'Microsandbox serverUrl smí směřovat jen na localhost/127.0.0.1.'),
+		.refine(isSafeLoopbackUrl, 'Microsandbox serverUrl may only target localhost/127.0.0.1.'),
 });
 
 export const ContainerSandboxConfigSchema = z.object({
@@ -168,7 +168,7 @@ export const ContainerSandboxConfigSchema = z.object({
 	image: z
 		.string()
 		.trim()
-		.regex(SAFE_IMAGE_RE, 'Neplatný název kontejnerového obrazu.')
+		.regex(SAFE_IMAGE_RE, 'Invalid container image name.')
 		.default('node:26-trixie-slim'),
 	cpus: z.number().int().min(1).max(16).default(2),
 	memoryMb: z.number().int().min(256).max(16384).default(1024),
@@ -273,7 +273,7 @@ export function confinePath(targetPath: string, baseDir: string = process.cwd())
 	const normalizedBase = resolve(baseDir);
 	const resolved = resolve(normalizedBase, targetPath);
 	if (resolved !== normalizedBase && !resolved.startsWith(normalizedBase + sep)) {
-		throw new Error(`Cesta "${targetPath}" leží mimo povolený pracovní adresář.`);
+		throw new Error(`Path "${targetPath}" is outside allowed working directory.`);
 	}
 	return resolved;
 }
@@ -295,7 +295,7 @@ export function prepareWorkspace(
 	if (mode === 'worktree' && gitRoot) {
 		const add = runSync('git', ['worktree', 'add', '--detach', workDir, 'HEAD'], gitRoot);
 		if (!add.ok) {
-			throw new Error(`Nepodařilo se vytvořit git worktree: ${add.stderr.trim()}`);
+			throw new Error(`Failed to create git worktree: ${add.stderr.trim()}`);
 		}
 		for (const heavy of ['node_modules', '.venv']) {
 			const src = join(gitRoot, heavy);
@@ -404,7 +404,7 @@ export function applyWorkspacePatch(
 	opts: { allowedOwns?: string[] } = {},
 ): { ok: boolean; message: string; errorCode?: 'lane_ownership_violation' } {
 	if (!diffText?.trim()) {
-		return { ok: true, message: 'Patch je prázdný, není co aplikovat.' };
+		return { ok: true, message: 'Patch is empty, nothing to apply.' };
 	}
 	const parsed = parsePatchTouchedFiles(diffText);
 	if (parsed.traversalPaths.length > 0) {
@@ -441,18 +441,18 @@ export function applyWorkspacePatch(
 	if (mode === 'virtual') {
 		return {
 			ok: true,
-			message: 'Simulovaný patch byl schválen a zapsán do auditního logu (virtuální worktree).',
+			message: 'Simulated patch approved and recorded in the audit log (virtual worktree).',
 		};
 	}
 	const check = runSync('git', ['apply', '--check', '-'], repoDir, diffText);
 	if (!check.ok) {
-		return { ok: false, message: `Patch nelze čistě aplikovat:\n${check.stderr.trim()}` };
+		return { ok: false, message: `Patch cannot be applied cleanly:\n${check.stderr.trim()}` };
 	}
 	const apply = runSync('git', ['apply', '--whitespace=nowarn', '-'], repoDir, diffText);
 	if (!apply.ok) {
-		return { ok: false, message: `git apply selhal:\n${apply.stderr.trim()}` };
+		return { ok: false, message: `git apply failed:\n${apply.stderr.trim()}` };
 	}
-	return { ok: true, message: 'Patch byl čistě aplikován do hlavního repozitáře.' };
+	return { ok: true, message: 'Patch applied cleanly to the main repository.' };
 }
 
 export function cleanupWorkspace(ws: WorkspaceHandle | null): void {
@@ -692,7 +692,7 @@ export function buildMicrosandboxFileYaml(
 	const realWork = safeRealpath(workDir);
 	const netMode = networkPolicy?.mode ?? 'deny-all';
 	const lines = [
-		'# Automaticky generovaný Microsandbox Sandboxfile (Agent Hub)',
+		'# Auto-generated Microsandbox Sandboxfile (Agent Hub)',
 		'sandboxes:',
 		'  agent-hub-worker:',
 		`    image: ${msbCfg.image}`,
@@ -701,7 +701,7 @@ export function buildMicrosandboxFileYaml(
 		'    volumes:',
 		`      - "${realWork}:${msbCfg.guestWorkdir}"`,
 		`    workdir: ${msbCfg.guestWorkdir}`,
-		`    # síťová politika: ${netMode}`,
+		`    # network policy: ${netMode}`,
 	];
 	if (msbCfg.serverUrl) {
 		lines.push(`    # daemon: ${msbCfg.serverUrl}`);
@@ -786,7 +786,7 @@ export function probeSandboxBackends(
 			supportedOnPlatform: platform === 'linux' || platform === 'darwin',
 			isolationLevel: 'os-sandbox',
 			notes:
-				'OS-úrovňová izolace (bubblewrap/seatbelt) + lokální proxy allowlist domén přes srt-settings.json.',
+				'OS-level isolation (bubblewrap/seatbelt) + local domain allowlist proxy via srt-settings.json.',
 		},
 		{
 			id: 'microsandbox',
@@ -797,7 +797,7 @@ export function probeSandboxBackends(
 			resolvedPath: msbPath,
 			supportedOnPlatform: platform === 'linux' || platform === 'darwin',
 			isolationLevel: 'microvm',
-			notes: `Hardwarová microVM izolace (KVM/Hypervisor.framework), obraz ${cfg.microsandbox.image}, ${cfg.microsandbox.cpus} vCPU / ${cfg.microsandbox.memoryMb} MB RAM.`,
+			notes: `Hardware microVM isolation (KVM/Hypervisor.framework), image ${cfg.microsandbox.image}, ${cfg.microsandbox.cpus} vCPU / ${cfg.microsandbox.memoryMb} MB RAM.`,
 		},
 		{
 			id: 'bwrap',
@@ -808,7 +808,8 @@ export function probeSandboxBackends(
 			resolvedPath: bwrapPath,
 			supportedOnPlatform: platform === 'linux',
 			isolationLevel: 'os-sandbox',
-			notes: 'Lehká Linux namespace izolace s read-only rootfs a --unshare-net pro deny-all.',
+			notes:
+				'Lightweight Linux namespace isolation with read-only rootfs and --unshare-net for deny-all.',
 		},
 		{
 			id: 'seatbelt',
@@ -819,7 +820,8 @@ export function probeSandboxBackends(
 			resolvedPath: seatbeltPath,
 			supportedOnPlatform: platform === 'darwin',
 			isolationLevel: 'os-sandbox',
-			notes: 'Nativní macOS SBPL profil s omezením zápisu do worktree a blokací tajných adresářů.',
+			notes:
+				'Native macOS SBPL profile restricting writes to worktree and blocking secret directories.',
 		},
 		{
 			id: 'docker',
@@ -830,7 +832,7 @@ export function probeSandboxBackends(
 			resolvedPath: dockerPath,
 			supportedOnPlatform: true,
 			isolationLevel: 'container',
-			notes: `Kontejner ${cfg.container.image} s --cap-drop=ALL, no-new-privileges a --read-only rootfs.`,
+			notes: `Container ${cfg.container.image} with --cap-drop=ALL, no-new-privileges, and --read-only rootfs.`,
 		},
 		{
 			id: 'podman',
@@ -841,7 +843,7 @@ export function probeSandboxBackends(
 			resolvedPath: podmanPath,
 			supportedOnPlatform: true,
 			isolationLevel: 'container',
-			notes: `Rootless kontejner ${cfg.container.image} bez démona s --cap-drop=ALL a --pids-limit=256.`,
+			notes: `Rootless daemonless container ${cfg.container.image} with --cap-drop=ALL and --pids-limit=256.`,
 		},
 	];
 
@@ -993,7 +995,7 @@ export function previewSandboxInvocation(opts: {
 	const cfg = normalizeSandboxConfig(opts.sandboxConfig);
 	const workDir = opts.workDir || process.cwd();
 	const sampleCmd = opts.sampleCmd || 'claude';
-	const sampleArgs = opts.sampleArgs || ['-p', 'Zkontroluj bezpečně diff'];
+	const sampleArgs = opts.sampleArgs || ['-p', 'Safely inspect diff'];
 	const netPolicy = opts.networkPolicy ?? {
 		mode: 'allowlist',
 		allowedHosts: ['registry.npmjs.org'],
@@ -1013,15 +1015,15 @@ export function previewSandboxInvocation(opts: {
 		const p = probeMap.get(opts.mode);
 		if (p && !p.available) {
 			warnings.push(
-				`Binárka "${p.binary}" nebyla na tomto hostiteli nalezena v PATH — při reálném spuštění by proběhl fallback na "none" nebo jiný backend.`,
+				`Binary "${p.binary}" was not found in PATH on this host — live execution will fall back to "none" or another backend.`,
 			);
 		}
 		if (p && !p.enabled) {
-			warnings.push(`Backend "${opts.mode}" je v konfiguraci vypnutý (enabled: false).`);
+			warnings.push(`Backend "${opts.mode}" is disabled in configuration (enabled: false).`);
 		}
 	} else if (opts.mode === 'auto' && targetBackend === 'none') {
 		warnings.push(
-			'Žádný preferovaný sandbox backend (srt, msb, bwrap, seatbelt, docker, podman) není aktuálně nainstalován v PATH.',
+			'No preferred sandbox backend (srt, msb, bwrap, seatbelt, docker, podman) is currently installed in PATH.',
 		);
 	}
 
@@ -1120,15 +1122,15 @@ export function previewSandboxInvocation(opts: {
 		commandPreview: argv.join(' '),
 		argv,
 		networkQuarantine: netPolicy.mode,
-		configArtifactLabel: 'Přímé spuštění bez sandboxu',
+		configArtifactLabel: 'Direct execution without sandbox',
 		configArtifactContent:
-			'# Bez OS/microVM izolace — doporučeno aktivovat srt nebo microsandbox (msb).',
+			'# No OS/microVM isolation — enabling srt or microsandbox (msb) is recommended.',
 		warnings,
 	};
 }
 
 /**
- * IDEA-09: Verification Gate (Test & Lint Gate) before INPUT_REQUIRED.
+ * Verification Gate (Test & Lint Gate) before INPUT_REQUIRED.
  * Runs strictly allowlisted npm scripts (`lint`, `test`) with shell=false and bounded timeout.
  */
 export function runVerificationGate(
@@ -1152,8 +1154,8 @@ export function runVerificationGate(
 			durationMs: 12,
 			summary:
 				name === 'lint'
-					? 'TypeScript kontrola (virtuální worktree) proběhla bez chyb.'
-					: 'Jednotkové testy (virtuální worktree) prošly.',
+					? 'TypeScript check (virtual worktree) passed with no errors.'
+					: 'Unit tests (virtual worktree) passed.',
 			outputTail: '',
 		}));
 		return { passed: true, retried: Boolean(opts.retried), ranAt, checks };
@@ -1180,8 +1182,8 @@ export function runVerificationGate(
 			ok,
 			durationMs,
 			summary: ok
-				? `npm run ${checkName} prošel (${durationMs} ms).`
-				: `npm run ${checkName} selhal (exit ${res.status ?? -1}).`,
+				? `npm run ${checkName} passed (${durationMs} ms).`
+				: `npm run ${checkName} failed (exit ${res.status ?? -1}).`,
 			outputTail,
 		});
 	}

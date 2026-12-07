@@ -33,37 +33,37 @@ const SYNC_STATUS_LABELS: Record<
 	'create' | 'update' | 'unchanged',
 	{ label: string; cls: string }
 > = {
-	create: { label: 'Nový soubor', cls: 'text-blue-700 font-medium' },
-	update: { label: 'Aktualizovat', cls: 'text-amber-700 font-medium' },
-	unchanged: { label: 'Aktuální', cls: 'text-emerald-700 font-medium' },
+	create: { label: 'New file', cls: 'text-blue-700 font-medium' },
+	update: { label: 'Update', cls: 'text-amber-700 font-medium' },
+	unchanged: { label: 'Up to date', cls: 'text-emerald-700 font-medium' },
 };
 
 const TOS_RISK_LABELS: Record<'high' | 'medium' | 'low' | 'none', { label: string; cls: string }> =
 	{
-		high: { label: 'Vysoké riziko banu (přísný ToS)', cls: 'text-red-700 font-medium' },
-		medium: { label: 'Střední riziko (kvóty / omezený dopad)', cls: 'text-amber-700 font-medium' },
-		low: { label: 'Nízké riziko (API limity)', cls: 'text-blue-700 font-medium' },
-		none: { label: 'Bez rizika (lokální / protokol)', cls: 'text-emerald-700 font-medium' },
+		high: { label: 'High ban risk (strict ToS)', cls: 'text-red-700 font-medium' },
+		medium: { label: 'Medium risk (quotas / limited impact)', cls: 'text-amber-700 font-medium' },
+		low: { label: 'Low risk (API limits)', cls: 'text-blue-700 font-medium' },
+		none: { label: 'No risk (local / protocol)', cls: 'text-emerald-700 font-medium' },
 	};
 
 const TOS_BILLING_LABELS: Record<
 	'api-key' | 'subscription' | 'free-tier' | 'local' | 'protocol',
 	string
 > = {
-	'api-key': 'Oficiální API klíč',
-	subscription: 'Předplatné (chráněno)',
+	'api-key': 'Official API key',
+	subscription: 'Subscription (protected)',
 	'free-tier': 'Free API tier',
-	local: 'Lokální / offline',
-	protocol: 'Otevřený protokol',
+	local: 'Local / offline',
+	protocol: 'Open protocol',
 };
 
 const TOS_STATUS_LABELS: Record<
 	'compliant' | 'warning' | 'violation',
 	{ label: string; cls: string }
 > = {
-	compliant: { label: 'V souladu', cls: 'text-emerald-700 font-semibold' },
-	warning: { label: 'Varování', cls: 'text-amber-700 font-semibold' },
-	violation: { label: 'Riziko porušení', cls: 'text-red-700 font-semibold' },
+	compliant: { label: 'Compliant', cls: 'text-emerald-700 font-semibold' },
+	warning: { label: 'Warning', cls: 'text-amber-700 font-semibold' },
+	violation: { label: 'Violation risk', cls: 'text-red-700 font-semibold' },
 };
 
 export function HarnessesMcpView(props: HarnessesMcpViewProps) {
@@ -71,19 +71,19 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 	const [selectedId, setSelectedId] = createSignal<string>('claude-code');
 	const [copiedId, setCopiedId] = createSignal<string | null>(null);
 
-	// IDEA-08: Automated Config Sync for 6 Harnesses
+	// Automated Config Sync for 6 Harnesses
 	const [syncPlan, setSyncPlan] = createSignal<HarnessSyncPlanItem[]>([]);
 	const [selectedSyncIds, setSelectedSyncIds] = createSignal<string[]>([]);
 	const [syncLoading, setSyncLoading] = createSignal(false);
 	const [syncNotice, setSyncNotice] = createSignal<string | null>(null);
 
-	// IDEA-16: Canonical Project Instructions Sync
+	// Canonical Project Instructions Sync
 	const [instrTargets, setInstrTargets] = createSignal<InstructionTarget[]>([]);
 	const [selectedInstrId, setSelectedInstrId] = createSignal<string>('agents-md');
 	const [instrLoading, setInstrLoading] = createSignal(false);
 	const [instrNotice, setInstrNotice] = createSignal<string | null>(null);
 
-	// IDEA-24: MCP Prompt Templates Library
+	// MCP Prompt Templates Library
 	const [selectedTplId, setSelectedTplId] = createSignal<string>('security-audit');
 	const [tplArgValues, setTplArgValues] = createSignal<Record<string, string>>({});
 	const [renderedTpl, setRenderedTpl] = createSignal<string>('');
@@ -95,7 +95,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 	const [mcpLoading, setMcpLoading] = createSignal(false);
 	const [mcpError, setMcpError] = createSignal<string | null>(null);
 
-	// IDEA-26: Autonomous Cron & Git Hook Scheduler
+	// Autonomous Cron & Git Hook Scheduler
 	const [jobName, setJobName] = createSignal('');
 	const [jobTrigger, setJobTrigger] = createSignal<'cron' | 'git-hook'>('cron');
 	const [jobCron, setJobCron] = createSignal('0 8 * * 1-5');
@@ -108,7 +108,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 		null,
 	);
 
-	// IDEA-30: Plugin SDK Registry
+	// Plugin SDK Registry
 	const [pluginBusy, setPluginBusy] = createSignal(false);
 	const [pluginNotice, setPluginNotice] = createSignal<string | null>(null);
 
@@ -132,7 +132,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			setInstrTargets(iPlan.targets);
 		} catch (err) {
 			if (isAbortError(err)) return;
-			setSyncNotice(`Chyba načtení plánu synchronizace: ${toErrorMessage(err)}`);
+			setSyncNotice(`Failed to load sync plan: ${toErrorMessage(err)}`);
 		}
 	};
 
@@ -144,7 +144,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				.then((res) => setHarnesses(res.harnesses))
 				.catch((err) => {
 					if (isAbortError(err)) return;
-					setSyncNotice(`Chyba načtení harnessů: ${toErrorMessage(err)}`);
+					setSyncNotice(`Failed to load harnesses: ${toErrorMessage(err)}`);
 				});
 			void loadSyncPlans(controller.signal);
 			return () => controller.abort();
@@ -192,11 +192,11 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			const res = await applyHarnessSyncFiles(ids);
 			setSyncPlan(res.plan);
 			setSyncNotice(
-				`Synchronizace dokončena: zapsáno ${res.written.length} souborů, beze změny ${res.unchanged.length}.`,
+				`Sync complete: ${res.written.length} files written, ${res.unchanged.length} unchanged.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setSyncNotice(`Chyba synchronizace: ${toErrorMessage(err)}`);
+			setSyncNotice(`Sync error: ${toErrorMessage(err)}`);
 		} finally {
 			setSyncLoading(false);
 		}
@@ -209,11 +209,11 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			const res = await applyInstructionsSyncFiles();
 			setInstrTargets(res.targets);
 			setInstrNotice(
-				`Instrukce synchronizovány: zapsáno ${res.written.length} souborů (${res.written.join(', ') || 'žádné nové změny'}), beze změny ${res.unchanged.length}.`,
+				`Instructions synced: ${res.written.length} files written (${res.written.join(', ') || 'no new changes'}), ${res.unchanged.length} unchanged.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setInstrNotice(`Chyba synchronizace instrukcí: ${toErrorMessage(err)}`);
+			setInstrNotice(`Instruction sync error: ${toErrorMessage(err)}`);
 		} finally {
 			setInstrLoading(false);
 		}
@@ -265,7 +265,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			});
 			setJobName('');
 			setJobPrompt('');
-			setJobNotice('Plánovaná úloha byla uložena do SQLite (výchozí stav: pozastavena).');
+			setJobNotice('Scheduled job saved to SQLite (default state: paused).');
 			await props.onRefresh();
 		} catch (err) {
 			setJobNotice(toErrorMessage(err));
@@ -292,7 +292,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 		setJobNotice(null);
 		try {
 			const res = await runScheduledJobNowApi(id);
-			setJobNotice(`Úloha spuštěna (${res.ok ? 'OK' : 'CHYBA'}): ${res.text.slice(0, 140)}`);
+			setJobNotice(`Job executed (${res.ok ? 'OK' : 'ERROR'}): ${res.text.slice(0, 140)}`);
 			await props.onRefresh();
 		} catch (err) {
 			setJobNotice(toErrorMessage(err));
@@ -327,11 +327,11 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 		try {
 			const snap = await reloadPluginsApi();
 			setPluginNotice(
-				`Plugin registry obnoveno: ${snap.plugins.length} platných manifestů, ${snap.errors.length} chyb.`,
+				`Plugin registry reloaded: ${snap.plugins.length} valid manifests, ${snap.errors.length} errors.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setPluginNotice(`Chyba načtení pluginů: ${toErrorMessage(err)}`);
+			setPluginNotice(`Plugin load error: ${toErrorMessage(err)}`);
 		} finally {
 			setPluginBusy(false);
 		}
@@ -343,11 +343,11 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 		try {
 			const report = await fetchTosAudit();
 			setTosAuditNotice(
-				`ToS audit dokončen (${report.coordinationMode}): ${report.summary.compliant} v souladu, ${report.summary.warning} varování, ${report.summary.violation} rizik porušení.`,
+				`ToS audit complete (${report.coordinationMode}): ${report.summary.compliant} compliant, ${report.summary.warning} warnings, ${report.summary.violation} violation risks.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setTosAuditNotice(`Chyba ToS auditu: ${toErrorMessage(err)}`);
+			setTosAuditNotice(`ToS audit error: ${toErrorMessage(err)}`);
 		} finally {
 			setTosAuditBusy(false);
 		}
@@ -361,12 +361,12 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			const res = await updateTosCoordinationModeApi(mode);
 			setTosAuditNotice(
 				mode === 'cross-harness-official-cli'
-					? `Aktivní režim: oficiální CLI napříč harnessy (1 souběžné volání / vendor + FIFO fronta). Audit: ${res.audit.summary.compliant} v souladu, ${res.audit.summary.violation} porušení.`
-					: `Aktivní režim: striktní API-only (paralelní race/council/DAG vyžadují API klíč nebo lokální vrstvu). Audit: ${res.audit.summary.compliant} v souladu, ${res.audit.summary.violation} porušení.`,
+					? `Active mode: cross-harness official CLI (1 concurrent call / vendor + FIFO queue). Audit: ${res.audit.summary.compliant} compliant, ${res.audit.summary.violation} violations.`
+					: `Active mode: strict API-only (parallel race/council/DAG require an API key or local layer). Audit: ${res.audit.summary.compliant} compliant, ${res.audit.summary.violation} violations.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setTosAuditNotice(`Chyba přepnutí ToS režimu: ${toErrorMessage(err)}`);
+			setTosAuditNotice(`Failed to switch ToS mode: ${toErrorMessage(err)}`);
 		} finally {
 			setTosAuditBusy(false);
 		}
@@ -378,14 +378,14 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200">
 					<h2 class="text-base font-semibold text-slate-900">
-						Flexibilní napojení na harnessy (Claude Code, Antigravity, OpenCode, Pi Agent, GitHub
+						Flexible Harness Integration (Claude Code, Antigravity, OpenCode, Pi Agent, GitHub
 						Copilot, ACP)
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Jediný centrální HTTP daemon (PID{' '}
+						Single central HTTP daemon (PID{' '}
 						<code class="font-mono text-slate-700">{props.data.runtime.pid ?? '—'}</code> ·{' '}
-						<code class="font-mono text-slate-700">{props.data.runtime.mcpEndpoint}</code>) sdílený
-						všemi harnessy (vč. tenkého ACP/stdio bridge pro sdílenou FIFO frontu)
+						<code class="font-mono text-slate-700">{props.data.runtime.mcpEndpoint}</code>) shared
+						across all harnesses (incl. thin ACP/stdio bridge for shared FIFO queue)
 					</p>
 				</div>
 
@@ -412,7 +412,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						<div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 							<div class="lg:col-span-5 space-y-3 text-sm">
 								<div>
-									<div class="text-xs text-slate-500">Vendor a protokoly</div>
+									<div class="text-xs text-slate-500">Vendor &amp; Protocols</div>
 									<div class="mt-0.5 font-medium text-slate-900">{h().vendor}</div>
 									<div class="text-xs font-mono text-slate-600 mt-0.5">
 										{h().protocols.join(' · ')}
@@ -420,23 +420,23 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								</div>
 
 								<div>
-									<div class="text-xs text-slate-500">Cesta ke konfiguraci</div>
+									<div class="text-xs text-slate-500">Configuration Path</div>
 									<div class="mt-0.5 font-mono text-xs text-slate-800">{h().configPath}</div>
 								</div>
 
 								<div>
-									<div class="text-xs text-slate-500">Přenos kontextu (Handoff)</div>
+									<div class="text-xs text-slate-500">Context Transfer (Handoff)</div>
 									<p class="mt-0.5 text-xs text-slate-700 leading-relaxed">{h().handoffSupport}</p>
 								</div>
 
 								<div>
-									<div class="text-xs text-slate-500">Role ve fallback vrstvách</div>
+									<div class="text-xs text-slate-500">Fallback Layer Role</div>
 									<p class="mt-0.5 text-xs text-slate-700 leading-relaxed">{h().fallbackRole}</p>
 								</div>
 
 								<div class="pt-2 border-t border-slate-100 space-y-1.5">
 									<div class="flex items-center justify-between gap-2 text-xs">
-										<span class="text-slate-500">ToS a ochrana účtu</span>
+										<span class="text-slate-500">ToS &amp; Account Protection</span>
 										<span class={TOS_RISK_LABELS[h().tosPolicy.riskLevel].cls}>
 											{TOS_RISK_LABELS[h().tosPolicy.riskLevel].label}
 										</span>
@@ -447,15 +447,15 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 									<div class="text-[11px] font-mono text-slate-600">
 										Cron:{' '}
 										{h().tosPolicy.guardrails.allowUnattendedCron
-											? 'povoleno'
-											: 'blokováno bez API klíče'}{' '}
+											? 'allowed'
+											: 'blocked without API key'}{' '}
 										· Race/Council:{' '}
 										{h().tosPolicy.guardrails.allowParallelRace
-											? 'povoleno'
+											? 'allowed'
 											: props.data.tosCompliance.coordinationMode === 'cross-harness-official-cli'
-												? '1/vendor (FIFO fronta)'
-												: 'blokováno bez API'}{' '}
-										· Max souběžně: {h().tosPolicy.guardrails.maxConcurrentCalls}
+												? '1/vendor (FIFO queue)'
+												: 'blocked without API'}{' '}
+										· Max concurrent: {h().tosPolicy.guardrails.maxConcurrentCalls}
 									</div>
 								</div>
 							</div>
@@ -470,7 +470,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 										onClick={() => handleCopy(h().id, h().snippet)}
 										class="px-3 py-1 text-xs font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-md cursor-pointer"
 									>
-										{copiedId() === h().id ? 'Zkopírováno' : 'Kopírovat konfiguraci'}
+										{copiedId() === h().id ? 'Copied' : 'Copy configuration'}
 									</button>
 								</div>
 								<pre class="p-4 text-xs font-mono bg-slate-900 text-slate-100 rounded-md overflow-x-auto leading-relaxed whitespace-pre-wrap break-all">
@@ -487,20 +487,20 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				<div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							Revize ToS, multi-harness koordinace a FIFO fronta (
+							ToS Compliance, Multi-Harness Coordination &amp; FIFO Queue (
 							{props.data.tosCompliance.harnesses.length})
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Oficiální CLI binárky lze koordinovat paralelně napříč různými vendory (max 1 souběžné
-							volání / vendor přes FIFO frontu); souběžná sezení téhož harnessu na sebe bezpečně
-							počkají místo selhání, bezobslužný cron bez API klíče zůstává blokován
+							Official CLI binaries can be coordinated in parallel across different vendors (max 1
+							concurrent call / vendor via FIFO queue); concurrent sessions on the same harness wait
+							safely instead of failing, while unattended cron without an API key stays blocked
 						</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-3">
 						<span class="text-xs font-mono text-slate-700 tabular-nums">
-							{props.data.tosCompliance.summary.compliant} v souladu ·{' '}
-							{props.data.tosCompliance.summary.warning} varování ·{' '}
-							{props.data.tosCompliance.summary.violation} porušení
+							{props.data.tosCompliance.summary.compliant} compliant ·{' '}
+							{props.data.tosCompliance.summary.warning} warnings ·{' '}
+							{props.data.tosCompliance.summary.violation} violations
 						</span>
 						<button
 							type="button"
@@ -508,7 +508,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							onClick={() => void handleRunTosAudit()}
 							class="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
 						>
-							{tosAuditBusy() ? 'Ověřuji...' : 'Spustit ToS audit'}
+							{tosAuditBusy() ? 'Auditing...' : 'Run ToS audit'}
 						</button>
 					</div>
 				</div>
@@ -516,7 +516,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				{/* Explicit Coordination Mode Switch & Per-Vendor FIFO Queue Strip */}
 				<div class="px-6 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
 					<div class="space-y-1">
-						<div class="text-xs font-medium text-slate-800">Režim multi-harness koordinace</div>
+						<div class="text-xs font-medium text-slate-800">Multi-harness coordination mode</div>
 						<div class="inline-flex rounded-md border border-slate-300 bg-white overflow-hidden">
 							<button
 								type="button"
@@ -528,7 +528,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 										: 'text-slate-700 hover:bg-slate-100'
 								}`}
 							>
-								Oficiální CLI napříč harnessy (1/vendor + FIFO)
+								Official CLI cross-harness (1/vendor + FIFO)
 							</button>
 							<button
 								type="button"
@@ -540,22 +540,22 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 										: 'text-slate-700 hover:bg-slate-100'
 								}`}
 							>
-								Striktní (jen API / lokální pro race &amp; council)
+								Strict (API / local only for race &amp; council)
 							</button>
 						</div>
 					</div>
 
 					<div class="text-xs text-slate-600 max-w-xl">
-						<div class="font-medium text-slate-800">Per-vendor FIFO fronta sezení</div>
+						<div class="font-medium text-slate-800">Per-vendor FIFO session queue</div>
 						<Show
 							when={props.data.harnessQueue.length > 0}
 							fallback={
 								<p class="text-[11px] text-slate-500 mt-0.5">
-									Všechny fronty jsou volné (max hloubka{' '}
+									All queues are idle (max depth{' '}
 									{props.data.defaults.harnessQueue?.maxQueueDepth ?? 16}, timeout{' '}
 									{Math.round((props.data.defaults.harnessQueue?.maxQueueWaitMs ?? 120000) / 1000)}
-									s). Souběžná sezení na stejném harnessu se řadí do FIFO fronty s lidským
-									rozestupem; odlišné harnessy běží paralelně.
+									s). Concurrent sessions on the same harness queue in FIFO order with pacing;
+									distinct harnesses run in parallel.
 								</p>
 							}
 						>
@@ -563,8 +563,8 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								<For each={props.data.harnessQueue} keyed={(lane) => lane.harness}>
 									{(lane) => (
 										<span>
-											{lane().harness}: aktivní {lane().activeCount}/{lane().maxConcurrent} · ve
-											frontě {lane().queuedCount} · hotovo {lane().totalCompleted}
+											{lane().harness}: active {lane().activeCount}/{lane().maxConcurrent} · queued{' '}
+											{lane().queuedCount} · completed {lane().totalCompleted}
 										</span>
 									)}
 								</For>
@@ -587,10 +587,10 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						<thead>
 							<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
 								<th class="py-2.5 px-4">Harness / Vendor</th>
-								<th class="py-2.5 px-4">Režim účtu</th>
-								<th class="py-2.5 px-4">Vynucené guardraily</th>
-								<th class="py-2.5 px-4">Výsledek auditu a doporučení</th>
-								<th class="py-2.5 px-4 text-right">Stav</th>
+								<th class="py-2.5 px-4">Account Mode</th>
+								<th class="py-2.5 px-4">Enforced Guardrails</th>
+								<th class="py-2.5 px-4">Audit Result &amp; Recommendation</th>
+								<th class="py-2.5 px-4 text-right">Status</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100">
@@ -617,21 +617,21 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 											<td class="py-3 px-4 font-mono text-[11px] text-slate-700 space-y-0.5">
 												<div>
 													Cron/Hook:{' '}
-													{row().guardrails.allowUnattendedCron ? 'povoleno' : 'blokováno bez API'}
+													{row().guardrails.allowUnattendedCron ? 'allowed' : 'blocked without API'}
 												</div>
 												<div>
 													Race/Council:{' '}
 													{row().guardrails.allowParallelRace
-														? 'povoleno'
+														? 'allowed'
 														: props.data.tosCompliance.coordinationMode
 															  === 'cross-harness-official-cli'
-															? '1/vendor (FIFO fronta)'
-															: 'blokováno bez API'}
+															? '1/vendor (FIFO queue)'
+															: 'blocked without API'}
 												</div>
 												<div>
-													Souběžně max {row().guardrails.maxConcurrentCalls} · rozestup{' '}
+													Max concurrent {row().guardrails.maxConcurrentCalls} · spacing{' '}
 													{row().guardrails.minIntervalMs}ms · force:{' '}
-													{row().guardrails.allowForceBypassQuota ? 'lokální' : 'zakázáno'}
+													{row().guardrails.allowForceBypassQuota ? 'local' : 'forbidden'}
 												</div>
 											</td>
 											<td class="py-3 px-4 text-slate-700 max-w-md space-y-1">
@@ -654,17 +654,17 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				</div>
 			</section>
 
-			{/* IDEA-08 & IDEA-16: Automated CLI Sync + Canonical Project Instructions Sync */}
+			{/* Automated CLI Sync + Canonical Project Instructions Sync */}
 			<div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-				{/* IDEA-08: Automated 6-Harness Config Sync */}
+				{/* Automated 6-Harness Config Sync */}
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg overflow-hidden">
 					<div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">
-								CLI Sync pro 6 harnessů (Dry-Run & Zápis)
+								CLI Sync for 6 Harnesses (Dry-Run &amp; Write)
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Bezpečný zápis omezený na kořen repozitáře (ekvivalent{' '}
+								Safe writes confined to the repository root (equivalent to{' '}
 								<code class="font-mono text-slate-700">
 									npm run hub -- --sync-harnesses --write
 								</code>
@@ -677,7 +677,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								onClick={() => void loadSyncPlans()}
 								class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
 							>
-								Obnovit stav
+								Refresh
 							</button>
 							<button
 								type="button"
@@ -685,7 +685,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								onClick={() => void handleApplyHarnessSync()}
 								class="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 							>
-								{syncLoading() ? 'Zapisuji...' : 'Zapsat vybrané'}
+								{syncLoading() ? 'Writing...' : 'Write selected'}
 							</button>
 						</div>
 					</div>
@@ -700,10 +700,10 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						<table class="w-full text-left border-collapse">
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-									<th class="py-2.5 px-4 w-10">Vybrat</th>
+									<th class="py-2.5 px-4 w-10">Select</th>
 									<th class="py-2.5 px-4">Harness</th>
-									<th class="py-2.5 px-4">Cílový soubor</th>
-									<th class="py-2.5 px-4 text-right">Dry-Run stav</th>
+									<th class="py-2.5 px-4">Target File</th>
+									<th class="py-2.5 px-4 text-right">Dry-Run Status</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-xs">
@@ -717,7 +717,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 														type="checkbox"
 														checked={selectedSyncIds().includes(item().harnessId)}
 														onChange={() => toggleSyncSelection(item().harnessId)}
-														aria-label={`Vybrat ${item().name}`}
+														aria-label={`Select ${item().name}`}
 														class="h-4 w-4 rounded border-slate-300 text-blue-700"
 													/>
 												</td>
@@ -735,17 +735,15 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 					</div>
 				</section>
 
-				{/* IDEA-16: Canonical Project Instructions Sync */}
+				{/* Canonical Project Instructions Sync */}
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 					<div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">
-								Synchronizace projektových instrukcí
-							</h2>
+							<h2 class="text-base font-semibold text-slate-900">Project Instructions Sync</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Generuje <code class="font-mono text-slate-700">AGENTS.md</code>,{' '}
-								<code class="font-mono text-slate-700">CLAUDE.md</code>, Copilot i OpenCode
-								instrukce z připnuté SQLite paměti
+								Generates <code class="font-mono text-slate-700">AGENTS.md</code>,{' '}
+								<code class="font-mono text-slate-700">CLAUDE.md</code>, Copilot, and OpenCode
+								instructions from pinned SQLite memory
 							</p>
 						</div>
 						<button
@@ -754,7 +752,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							onClick={() => void handleApplyInstructionsSync()}
 							class="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 						>
-							{instrLoading() ? 'Synchronizuji...' : 'Synchronizovat soubory'}
+							{instrLoading() ? 'Syncing...' : 'Sync files'}
 						</button>
 					</div>
 
@@ -801,17 +799,17 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				</section>
 			</div>
 
-			{/* IDEA-24: Reusable Prompt & Workflow Templates Library (MCP Prompts) */}
+			{/* Reusable Prompt & Workflow Templates Library (MCP Prompts) */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 				<div class="pb-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							Knihovna MCP Prompt šablon ({props.data.promptTemplates.length})
+							MCP Prompt Templates Library ({props.data.promptTemplates.length})
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Sdílené workflow prompty registrované v MCP serveru (
-							<code class="font-mono text-slate-700">prompts/list</code>) a spustitelné také přímo z
-							Přehledu
+							Shared workflow prompts registered on the MCP server (
+							<code class="font-mono text-slate-700">prompts/list</code>) and runnable directly from
+							Overview
 						</p>
 					</div>
 					<span class="text-xs font-mono text-slate-500">MCP Prompts v1</span>
@@ -888,7 +886,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 									onClick={() => void handleRenderTemplate()}
 									class="px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 								>
-									{tplLoading() ? 'Sestavuji prompt...' : 'Vygenerovat náhled promptu'}
+									{tplLoading() ? 'Rendering prompt...' : 'Preview prompt'}
 								</button>
 
 								<Show when={tplError()}>
@@ -917,11 +915,12 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 					<div class="pb-3 border-b border-slate-100">
 						<h2 class="text-base font-semibold text-slate-900">
-							Živý test MCP Streamable HTTP (/mcp)
+							Live MCP Streamable HTTP Test (/mcp)
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Ověřuje reálný <code class="font-mono text-slate-700">@modelcontextprotocol/sdk</code>{' '}
-							server s nástroji, prompty a MCP App resource
+							Verifies the live{' '}
+							<code class="font-mono text-slate-700">@modelcontextprotocol/sdk</code> server with
+							tools, prompts, and MCP App resource
 						</p>
 					</div>
 
@@ -958,7 +957,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							}
 							class="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
 						>
-							Volat verify_audit_chain
+							Call verify_audit_chain
 						</button>
 					</div>
 
@@ -972,7 +971,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 					</Show>
 
 					<pre class="p-3.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-800 overflow-auto max-h-96 whitespace-pre-wrap">
-						{mcpOutput() || 'Klikni na tlačítko výše pro živé volání JSON-RPC přes /mcp.'}
+						{mcpOutput() || 'Click a button above to run a live JSON-RPC call over /mcp.'}
 					</pre>
 				</section>
 
@@ -980,7 +979,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg overflow-hidden">
 					<div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">Náhled MCP App (SolidJS 2.x)</h2>
+							<h2 class="text-base font-semibold text-slate-900">MCP App Preview (SolidJS 2.x)</h2>
 							<p class="text-xs text-slate-500 font-mono mt-0.5">{props.data.runtime.mcpAppUri}</p>
 						</div>
 						<a
@@ -989,32 +988,32 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							rel="noreferrer"
 							class="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
 						>
-							Otevřít samostatně
+							Open standalone
 						</a>
 					</div>
 					<iframe
 						src="/mcp-app.html"
-						title="Agent Hub MCP App náhled"
+						title="Agent Hub MCP App preview"
 						class="w-full h-[460px] border-0 bg-white"
 					/>
 				</section>
 			</div>
 
-			{/* IDEA-22: MCP Resource Subscriptions Live Status */}
+			{/* MCP Resource Subscriptions Live Status */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
 				<div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							MCP Resource Subscriptions (živé push notifikace)
+							MCP Resource Subscriptions (Live Push Notifications)
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Obousměrná synchronizace přes{' '}
-							<code class="font-mono text-slate-700">resources/subscribe</code> a{' '}
+							Bidirectional synchronization via{' '}
+							<code class="font-mono text-slate-700">resources/subscribe</code> and{' '}
 							<code class="font-mono text-slate-700">notifications/resources/updated</code>
 						</p>
 					</div>
 					<div class="text-xs font-mono text-slate-700 tabular-nums">
-						Aktivní relace: {props.data.mcpSubscriptions.activeSessions} · Push notifikací:{' '}
+						Active sessions: {props.data.mcpSubscriptions.activeSessions} · Push notifications:{' '}
 						{props.data.mcpSubscriptions.totalNotificationsPushed}
 					</div>
 				</div>
@@ -1029,23 +1028,23 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				</div>
 			</section>
 
-			{/* IDEA-26: Autonomous Cron & Git Hook Scheduler + IDEA-30: Plugin SDK Registry */}
+			{/* Autonomous Cron & Git Hook Scheduler + Plugin SDK Registry */}
 			<div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-				{/* IDEA-26: Scheduler */}
+				{/* Scheduler */}
 				<section class="xl:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 					<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">
-								Plánovač autonomních úloh (Cron &amp; Git Hooks)
+								Autonomous Task Scheduler (Cron &amp; Git Hooks)
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Explicitní životní cyklus plánovače (
-								{props.data.schedulerActive ? 'aktivní smyčka' : 'zastaveno'}) · spouštěno lokálně i
-								přes <code class="font-mono">--run-job</code>
+								Explicit scheduler lifecycle (
+								{props.data.schedulerActive ? 'active loop' : 'stopped'}) · triggered locally and
+								via <code class="font-mono">--run-job</code>
 							</p>
 						</div>
 						<span class="text-xs font-mono text-slate-600 tabular-nums">
-							{props.data.scheduledJobs.length} úloh
+							{props.data.scheduledJobs.length} jobs
 						</span>
 					</div>
 
@@ -1062,10 +1061,10 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						<table class="w-full text-left border-collapse text-xs">
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
-									<th class="py-2 px-3">Úloha</th>
-									<th class="py-2 px-3">Spouštěč</th>
-									<th class="py-2 px-3">Poslední běh</th>
-									<th class="py-2 px-3 text-right">Akce</th>
+									<th class="py-2 px-3">Job</th>
+									<th class="py-2 px-3">Trigger</th>
+									<th class="py-2 px-3">Last Run</th>
+									<th class="py-2 px-3 text-right">Actions</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100">
@@ -1075,7 +1074,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 											<td class="py-2 px-3">
 												<div class="font-medium text-slate-900">{job().name}</div>
 												<div class="font-mono text-[11px] text-slate-500">
-													role={job().role} · {job().enabled ? 'aktivní' : 'pozastaveno'}
+													role={job().role} · {job().enabled ? 'active' : 'paused'}
 												</div>
 											</td>
 											<td class="py-2 px-3 font-mono text-slate-700">
@@ -1084,7 +1083,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 											<td class="py-2 px-3 font-mono text-[11px] text-slate-600">
 												{job().lastStatus
 													? `${job().lastStatus.toUpperCase()} (${job().lastRunAt?.slice(11, 19) ?? ''})`
-													: 'neběželo'}
+													: 'never run'}
 											</td>
 											<td class="py-2 px-3 text-right whitespace-nowrap space-x-2">
 												<button
@@ -1093,7 +1092,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 													onClick={() => void handleToggleJob(job().id, !job().enabled)}
 													class="text-slate-700 hover:text-blue-700 font-medium cursor-pointer"
 												>
-													{job().enabled ? 'Pozastavit' : 'Zapnout'}
+													{job().enabled ? 'Pause' : 'Enable'}
 												</button>
 												<button
 													type="button"
@@ -1101,7 +1100,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 													onClick={() => void handleRunJobNow(job().id)}
 													class="text-blue-700 hover:underline font-medium cursor-pointer"
 												>
-													Spustit teď
+													Run now
 												</button>
 												<Show when={job().triggerType === 'git-hook'}>
 													<button
@@ -1117,7 +1116,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 													onClick={() => void handleDeleteJob(job().id)}
 													class="text-red-700 hover:underline cursor-pointer"
 												>
-													Smazat
+													Delete
 												</button>
 											</td>
 										</tr>
@@ -1144,20 +1143,20 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 					>
 						<div class="sm:col-span-4">
 							<label for="job-name" class="block font-medium text-slate-700 mb-1">
-								Název úlohy
+								Job name
 							</label>
 							<input
 								id="job-name"
 								type="text"
 								value={jobName()}
 								onInput={(e) => setJobName(e.currentTarget.value)}
-								placeholder="Noční kontrola testů"
+								placeholder="Nightly test check"
 								class="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md"
 							/>
 						</div>
 						<div class="sm:col-span-2">
 							<label for="job-trigger" class="block font-medium text-slate-700 mb-1">
-								Typ
+								Type
 							</label>
 							<select
 								id="job-trigger"
@@ -1195,7 +1194,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								}
 							>
 								<label for="job-cron" class="block font-medium text-slate-700 mb-1">
-									Cron výraz
+									Cron expression
 								</label>
 								<input
 									id="job-cron"
@@ -1224,14 +1223,14 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 						</div>
 						<div class="sm:col-span-9">
 							<label for="job-prompt" class="block font-medium text-slate-700 mb-1">
-								Zadání pro agenta
+								Agent prompt
 							</label>
 							<input
 								id="job-prompt"
 								type="text"
 								value={jobPrompt()}
 								onInput={(e) => setJobPrompt(e.currentTarget.value)}
-								placeholder="Zkontroluj zastaralé závislosti a navrhni opravy..."
+								placeholder="Check outdated dependencies and suggest fixes..."
 								class="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md"
 							/>
 						</div>
@@ -1241,13 +1240,13 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								disabled={jobBusy() || !jobName().trim() || !jobPrompt().trim()}
 								class="w-full h-8 px-3 font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer"
 							>
-								Přidat úlohu
+								Add job
 							</button>
 						</div>
 					</form>
 				</section>
 
-				{/* IDEA-30: Typed Plugin SDK Registry */}
+				{/* Typed Plugin SDK Registry */}
 				<section class="xl:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 					<div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
 						<div>
@@ -1255,9 +1254,9 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 								Plugin SDK Registry ({props.data.plugins.plugins.length})
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Bezpečné načítání manifestů ze složky{' '}
-								<code class="font-mono text-slate-700">plugins/*.plugin.json</code> (Zod validace +
-								confinePath)
+								Safe manifest loading from{' '}
+								<code class="font-mono text-slate-700">plugins/*.plugin.json</code> (Zod validation
+								+ confinePath)
 							</p>
 						</div>
 						<button
@@ -1266,7 +1265,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							onClick={() => void handleReloadPlugins()}
 							class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
 						>
-							{pluginBusy() ? 'Načítám...' : 'Znovu načíst'}
+							{pluginBusy() ? 'Loading...' : 'Reload'}
 						</button>
 					</div>
 
@@ -1282,9 +1281,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 					<Show
 						when={props.data.plugins.plugins.length > 0}
 						fallback={
-							<div class="text-xs text-slate-500">
-								Žádné plugin manifesty nebyly nalezeny ve složce plugins/.
-							</div>
+							<div class="text-xs text-slate-500">No plugin manifests found in plugins/.</div>
 						}
 					>
 						<div class="space-y-2.5">
@@ -1313,7 +1310,7 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 							role="alert"
 							class="p-2.5 text-xs bg-red-50 border border-red-200 rounded-md text-red-900 space-y-1"
 						>
-							<div class="font-semibold">Chyby validace pluginů:</div>
+							<div class="font-semibold">Plugin validation errors:</div>
 							<For each={props.data.plugins.errors}>
 								{(err) => (
 									<div class="font-mono text-[11px]">

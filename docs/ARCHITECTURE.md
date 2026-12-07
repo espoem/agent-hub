@@ -1,23 +1,23 @@
-# Dokumentace architektury — Agent Hub Coordinator
+# Architecture Documentation — Agent Hub Coordinator
 
-Tento dokument popisuje kompletní systémovou architekturu **Agent Hub Coordinatoru (v2.0)** — lokálního i federovatelného multi-harness koordinátoru pro `Claude Code`, `Google Antigravity` (včetně MCP Apps), `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed (ACP)` a lokální modely (`Ollama` / `LM Studio` / `llama.cpp`).
-
----
-
-## 1. Architektonické principy
-
-1. **Zero-Implicit-State disciplína** — Veškerý provozní stav (úkoly, breakery, kvóty, politiky, sandbox konfigurace, DAG běhy, federovaní peeři, sdílená paměť) je perzistován v `node:sqlite` (režim WAL) a validován přes Zod v4 schémata.
-2. **ToS-Safe by Default** — Modul `src/core/tosCompliance.ts` hlídá podmínky použití každého harnessu. Výchozí režim `cross-harness-official-cli` umožňuje koordinaci odlišných neupravených oficiálních CLI binárek (včetně `agy -p` jako subagenta dle aktualizované Clause 6, ACP a MCP Apps) přes per-vendor FIFO frontu (max 1 souběžné volání / vendor), blokuje raw model proxy / extrakci OAuth tokenů a bezobslužný `cron` / `git-hook` bez API klíče; pro podnikové nasazení je dostupný režim `strict-api-only`.
-3. **Defense-in-Depth pro úpravy kódu** — Role `coder` a izolované úlohy kombinují dočasný `git worktree`, konfigurovatelný sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), automatický Test & Lint Gate, detekci worktree konfliktů a povinný human-in-the-loop review (včetně selektivní aplikace hunků).
-4. **Singleton daemon a tenké bridge klienty** — Express 5 server na jednotném portu `3000` (lokálně vázaný na `127.0.0.1`) si atomicky zamkne `daemon.lock` (`O_CREAT | O_EXCL`, práva `0600`), takže na stroji běží vždy nejvýše jedna centrální instance sdílející jednu FIFO frontu, `WarmPool` a `CronScheduler`. Všechny MCP harnessy používají výhradně `agent-hub-http`, a i stdio klienti (`--mcp`, `--acp`) fungují jako tenké bridge procesy napojené na jediný HTTP daemon (s jeho automatickým spuštěním).
+This document describes the complete system architecture of **Agent Hub Coordinator (v2.0)** — a local and federatable multi-harness coordinator for `Claude Code`, `Google Antigravity` (including MCP Apps), `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed (ACP)`, and local models (`Ollama` / `LM Studio` / `llama.cpp`).
 
 ---
 
-## 2. Celková architektura a vrstvy systému
+## 1. Architectural Principles
+
+1. **Zero-Implicit-State Discipline** — All operational state (tasks, breakers, quotas, policies, sandbox configuration, DAG runs, federated peers, shared memory) is persisted in `node:sqlite` (WAL mode) and validated via Zod v4 schemas.
+2. **ToS-Safe by Default** — `src/core/tosCompliance.ts` enforces each harness provider's Terms of Service. The default `cross-harness-official-cli` mode coordinates distinct unmodified official CLI binaries (including `agy -p` as a subagent per updated Clause 6, ACP, and MCP Apps) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth token extraction, and unattended `cron` / `git-hook` runs without an API key; `strict-api-only` mode is available for enterprise deployments.
+3. **Defense-in-Depth for Code Writes** — The `implementer` role and isolated tasks combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), an automated Test & Lint Gate, worktree conflict detection, and mandatory human-in-the-loop review (including selective hunk application).
+4. **Singleton Daemon and Thin Bridge Clients** — An Express 5 server on port `3000` (bound to `127.0.0.1` by default) atomically acquires `daemon.lock` (`O_CREAT | O_EXCL`, `0600` permissions) so at most one central instance runs per host, sharing a single FIFO queue, `WarmPool`, and `CronScheduler`. All MCP harnesses connect via `agent-hub-http`, and stdio clients (`--mcp`, `--acp`) run as thin bridge processes targeting the central HTTP daemon (auto-starting it when needed).
+
+---
+
+## 2. System Context & Layer Architecture
 
 ```mermaid
 flowchart TB
-  subgraph Clients["Klientské harnessy a rozhraní"]
+  subgraph Clients["Client Harnesses & Interfaces"]
     CC["Claude Code"]
     AGY["Google Antigravity (+ MCP Apps)"]
     OC["OpenCode"]
@@ -27,31 +27,31 @@ flowchart TB
     WEB["SolidJS 2.x Web UI"]
   end
 
-  subgraph Transports["Transportní vrstva (server.ts + src/transports)"]
+  subgraph Transports["Transport Layer (server.ts + src/transports)"]
     MCP["MCP Streamable HTTP (/mcp) & stdio"]
     A2A["A2A HTTP + SSE (/a2a, /.well-known/agent-card.json)"]
     ACP["ACP JSON-RPC stdio"]
     REST["REST API + Live SSE (/api/*)"]
   end
 
-  subgraph Core["Orchestrační jádro (src/core)"]
+  subgraph Core["Orchestration Core (src/core)"]
     TS["taskService + Routing Policy DSL"]
     TOS["ToS Compliance Guard"]
     RUN["Runner + EWMA + Circuit Breaker + Warm Pool"]
-    DAG["DAG Orchestrátor (Kahn + paralelní vlny)"]
-    FED["A2A Federace (HTTPS + authEnvVar)"]
-    MEM["Paměť (FTS5 + vektor + TTL + Handoff + .ahub)"]
-    FIN["FinOps rozpočty + Scout Cache + OTLP"]
+    DAG["DAG Orchestrator (Kahn + Parallel Waves)"]
+    FED["A2A Federation (HTTPS + authEnvVar)"]
+    MEM["Memory (FTS5 + Vector + TTL + Handoff + .ahub)"]
+    FIN["FinOps Budgets + Scout Cache + OTLP"]
     SEC["DLP Guard + SHA-256 Hash-Chain + Patch Gate"]
     SCH["Cron / Git Hook Scheduler + Plugin SDK"]
   end
 
-  subgraph Isolation["Izolace a Sandbox (src/core/sandbox.ts)"]
-    WT["Git Worktree (izolované větve)"]
+  subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
+    WT["Git Worktree (Isolated Branches)"]
     SB["Sandbox: srt · microsandbox · docker · podman · bwrap · seatbelt"]
   end
 
-  subgraph Storage["Perzistence (Node.js 26 node:sqlite)"]
+  subgraph Storage["Persistence (Node.js 26 node:sqlite)"]
     DB[("SQLite WAL (data/agent-hub.sqlite)")]
     CFG[("config/agents.json + plugins/")]
   end
@@ -60,7 +60,7 @@ flowchart TB
   AGY -.->|"ext-apps widget"| REST
   ZED --> ACP
   WEB --> REST
-  Clients -.->|"vzdálené huby"| A2A
+  Clients -.->|"remote hubs"| A2A
 
   MCP & A2A & ACP & REST --> TS
   TS --> TOS --> RUN
@@ -73,34 +73,34 @@ flowchart TB
   Core --> CFG
 ```
 
-### Mapa adresářů a klíčových modulů
+### Directory and Module Map
 
-| Cesta | Odpovědnost |
+| Path | Responsibility |
 | :--- | :--- |
-| `server.ts` | Express 5 HTTP singleton daemon (lockfile `daemon.lock`), Zod validace, Bearer auth pro `/mcp`, `/a2a` a `/api/*`, montáž Vite/dist UI. |
-| `src/core/daemon.ts` | Atomický singleton lockfile (`0600`), auto-recovery mrtvých PID, `ensureDaemonRunning()`, `stopDaemon()`, přenosné cesty `AGENT_HUB_HOME` / `~/.agent-hub`. |
-| `src/core/taskService.ts` | Centrální orchestrace úkolů: Routing Policy DSL, dispatch, Test & Lint Gate, selektivní aplikace hunků. |
-| `src/core/runner.ts` | Exekuce strategií (`fallback`, `race`, `council`), adaptivní EWMA řazení, per-vendor FIFO fronta, Warm Pool, Shadow A/B benchmark. |
-| `src/core/sandbox.ts` | Konfigurovatelný sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live sondy, preview a úklid temp souborů. |
-| `src/core/dag.ts` | Kahnův topologický plánovač, paralelní vlny, sdílená paměť a worktree rollback při selhání. |
-| `src/core/federation.ts` | A2A multi-hub registrace, URL validace (HTTPS + zákaz cloud metadata), probe Agent Card a delegace s lokálním fallbackem. |
-| `src/core/store.ts` | SQLite WAL úložiště (`node:sqlite`), FTS5 + vektorové hledání, SHA-256 hash-chain, breakery, kvóty, checkpointy. |
-| `src/core/security.ts` | DLP redakce tajemství, SHA-256 hash-chain verifikace, AES-256-GCM šifrování `.ahub` balíčků paměti. |
-| `src/core/tosCompliance.ts` | Per-harness ToS politika, audit konfigurace a runtime guard proti porušení podmínek účtu. |
-| `src/transports/mcpServer.ts` | MCP Streamable HTTP server, MCP Prompts, Resource Subscriptions a MCP App (`ui://agent-hub/diff-review`). |
-| `src/transports/stdioProxy.ts` | Tenký MCP stdio-to-HTTP bridge přeposílající JSON-RPC do centrálního HTTP daemona. |
-| `src/transports/a2aHttp.ts` | A2A HTTP + SSE server a `/.well-known/agent-card.json`. |
-| `src/transports/acpStdio.ts` | Agent Client Protocol (ACP) přes JSON-RPC stdio pro Zed/JetBrains (ve výchozím režimu bridge na centrální HTTP daemon). |
-| `src/cli/hub.ts` | CLI rozhraní (`--start`, `--stop`, `--status`, `--mcp`, `--http`, `--acp`, `--sync-harnesses`, `--sync-instructions`, `--verify-chain`, `--health-probe`, `--stats`). |
+| `server.ts` | Express 5 HTTP singleton daemon (`daemon.lock`), Zod validation, Bearer auth for `/mcp`, `/a2a`, and `/api/*`, Vite/dist UI mounting. |
+| `src/core/daemon.ts` | Atomic singleton lockfile (`0600`), stale PID auto-recovery, `ensureDaemonRunning()`, `stopDaemon()`, portable `AGENT_HUB_HOME` / `~/.agent-hub` paths. |
+| `src/core/taskService.ts` | Central task orchestration: Routing Policy DSL, dispatch, Test & Lint Gate, selective hunk application. |
+| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), adaptive EWMA ordering, per-vendor FIFO queue, Warm Pool, Shadow A/B benchmark. |
+| `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
+| `src/core/dag.ts` | Kahn topological planner, parallel waves, shared memory propagation, and worktree rollback on failure. |
+| `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + cloud metadata blocking), Agent Card probing, and remote delegation with local fallback. |
+| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`), FTS5 + vector hybrid search, SHA-256 hash chain, breakers, quotas, checkpoints. |
+| `src/core/security.ts` | DLP secret redaction, SHA-256 hash-chain verification, AES-256-GCM encryption for `.ahub` memory bundles. |
+| `src/core/tosCompliance.ts` | Per-harness ToS policy, config auditing, and runtime guard against subscription policy violations. |
+| `src/transports/mcpServer.ts` | MCP Streamable HTTP server, MCP Prompts, Resource Subscriptions, and MCP App (`ui://agent-hub/diff-review`). |
+| `src/transports/stdioProxy.ts` | Thin MCP stdio-to-HTTP bridge forwarding JSON-RPC requests to the central HTTP daemon. |
+| `src/transports/a2aHttp.ts` | A2A HTTP + SSE server and `/.well-known/agent-card.json` discovery endpoint. |
+| `src/transports/acpStdio.ts` | Agent Client Protocol (ACP) over JSON-RPC stdio for Zed/JetBrains (bridged to the central HTTP daemon by default). |
+| `src/cli/hub.ts` | CLI entry point (`--start`, `--stop`, `--status`, `--mcp`, `--http`, `--acp`, `--sync-harnesses`, `--sync-instructions`, `--verify-chain`, `--health-probe`, `--stats`). |
 
 ---
 
-## 3. Sekvenční diagram zpracování úkolu a fallbacku
+## 3. Task Execution, Fallback & Human Approval Sequence
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as Uživatel / Harness
+  participant U as User / Harness
   participant API as REST / MCP / A2A
   participant POL as Routing Policy & ToS Guard
   participant RUN as Runner (EWMA + Breaker)
@@ -109,111 +109,111 @@ sequenceDiagram
   participant DB as SQLite WAL + Hash-Chain
 
   U->>API: dispatch(role, prompt, contextId, targetFiles)
-  API->>POL: Vyhodnotit pravidla DSL + ToS Compliance
-  alt Porušení ToS (např. cron/fanout na předplatném)
-    POL-->>API: Blokace + důvod (tos_blocked)
-    API-->>U: 400 / bezpečné zamítnutí bez volání CLI
-  else Povoleno
-    POL->>RUN: Efektivní role, izolace, síťová politika
-    RUN->>DB: Kontrola Scout Cache, FinOps rozpočtu a kvót (>= 85 % pre-handoff)
-    RUN->>DB: Načíst sdílenou paměť (FTS5 + hybrid) a handoff kapsli
-    RUN->>SB: Vytvořit izolovaný worktree + obalit příkaz (srt / msb / container)
-    SB-->>RUN: Výstup agenta + unified diff (při 429 -> breaker OPEN + fallback další agent)
-    opt Izolovaný zápis (role coder / isolate=true)
-      RUN->>GATE: Spustit test & lint nad worktree + detekce worktree konfliktů
+  API->>POL: Evaluate DSL rules + ToS Compliance
+  alt ToS violation (e.g. cron/fanout on consumer subscription)
+    POL-->>API: Block + reason (tos_blocked)
+    API-->>U: 400 / safe rejection without CLI spawn
+  else Allowed
+    POL->>RUN: Effective role, isolation, network policy
+    RUN->>DB: Check Scout Cache, FinOps budget & quotas (>= 85% pre-handoff)
+    RUN->>DB: Load shared memory (FTS5 + hybrid) and handoff capsule
+    RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
+    SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
+    opt Isolated write (role implementer / isolate=true)
+      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts
       GATE-->>RUN: VerificationGateReport (pass/fail)
-      RUN->>DB: Uložit úkol ve stavu INPUT_REQUIRED (čeká na review)
-      API-->>U: Diff + Hunky (Web UI nebo MCP App widget)
+      RUN->>DB: Persist task in INPUT_REQUIRED state (awaiting review)
+      API-->>U: Diff + Hunks (Web UI or MCP App widget)
       U->>API: review(approve / revise / reject, selectedHunks)
-      API->>DB: Aplikovat schválené hunky + uklidit worktree + SHA-256 audit
+      API->>DB: Apply approved hunks + cleanup worktree + SHA-256 audit
     end
-    API-->>U: Dokončený výsledek + OTLP traceId
+    API-->>U: Completed result + OTLP traceId
   end
 ```
 
 ---
 
-## 4. Stavové automaty úkolu a Circuit Breakeru
+## 4. Task & Circuit Breaker State Machines
 
 ```mermaid
 stateDiagram-v2
-  state "Životní cyklus úkolu (TaskRecord)" as TaskSM {
+  state "Task Lifecycle (TaskRecord)" as TaskSM {
     [*] --> queued
-    queued --> running : Spuštění runneru
-    running --> completed : Read-only / bez schválení OK
-    running --> input_required : Izolovaný diff připraven (po Gate)
-    running --> failed : Všichni agenti v řetězci selhali
-    input_required --> completed : Schváleno (vše / vybrané hunky)
-    input_required --> running : Revize se zpětnou vazbou
-    input_required --> rejected : Zamítnuto + úklid worktree
+    queued --> running : Runner starts
+    running --> completed : Read-only / no approval required
+    running --> input_required : Isolated diff ready (post-Gate)
+    running --> failed : All agents in chain failed
+    input_required --> completed : Approved (all / selected hunks)
+    input_required --> running : Revision requested with feedback
+    input_required --> rejected : Rejected + worktree cleanup
     completed --> [*]
     rejected --> [*]
     failed --> [*]
   }
 
-  state "Circuit Breaker agenta" as BreakerSM {
+  state "Agent Circuit Breaker" as BreakerSM {
     [*] --> CLOSED
-    CLOSED --> OPEN : failures >= failureThreshold (nebo 429/quota)
-    OPEN --> HALF_OPEN : Uplynul exponenciální cooldown
-    HALF_OPEN --> CLOSED : Úspěšný požadavek nebo Active Health Probe
-    HALF_OPEN --> OPEN : Další selhání (2x cooldown až maxCooldownMs)
+    CLOSED --> OPEN : failures >= failureThreshold (or 429/quota)
+    OPEN --> HALF_OPEN : Exponential cooldown elapsed
+    HALF_OPEN --> CLOSED : Successful request or Active Health Probe
+    HALF_OPEN --> OPEN : Another failure (2x cooldown up to maxCooldownMs)
   }
 ```
 
 ---
 
-## 5. Architektura konfigurovatelného Sandboxu (`srt` & `microsandbox`)
+## 5. Configurable Sandbox (`srt` & `microsandbox`)
 
 ```mermaid
 flowchart LR
-  REQ["Příkaz agenta + workDir + NetworkPolicy"] --> CFG["Načtení SandboxRuntimeConfig z SQLite"]
+  REQ["Agent command + workDir + NetworkPolicy"] --> CFG["Load SandboxRuntimeConfig from SQLite"]
   CFG --> MODE{"defaultMode / override"}
-  MODE -->|"auto"| PROBE["probeSandboxBackends() podle autoPreference"]
+  MODE -->|"auto"| PROBE["probeSandboxBackends() by autoPreference"]
   MODE -->|"srt"| SRT
   MODE -->|"microsandbox"| MSB
   MODE -->|"docker / podman"| CTR
   MODE -->|"bwrap"| BWRAP
   MODE -->|"seatbelt"| SBX
-  MODE -->|"none"| NONE["Přímé spuštění bez sandboxu (shell: false)"]
+  MODE -->|"none"| NONE["Direct spawn without sandbox (shell: false)"]
 
-  PROBE -->|"1. dostupný"| SRT["Anthropic srt"]
-  PROBE -->|"2. dostupný"| MSB["Microsandbox (msb)"]
-  PROBE -->|"3. dostupný"| BWRAP["Linux bwrap"]
-  PROBE -->|"4. dostupný"| SBX["macOS sandbox-exec"]
-  PROBE -->|"5./6. dostupný"| CTR["Docker / Podman"]
+  PROBE -->|"1. available"| SRT["Anthropic srt"]
+  PROBE -->|"2. available"| MSB["Microsandbox (msb)"]
+  PROBE -->|"3. available"| BWRAP["Linux bwrap"]
+  PROBE -->|"4. available"| SBX["macOS sandbox-exec"]
+  PROBE -->|"5./6. available"| CTR["Docker / Podman"]
 
-  SRT --> SRT_OUT["Dočasný srt-settings.json (allow/deny domény, denyRead ~/.ssh/.env) + cleanup() po exitu"]
-  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML náhled"]
+  SRT --> SRT_OUT["Temp srt-settings.json (allow/deny domains, denyRead ~/.ssh/.env) + cleanup() on exit"]
+  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML preview"]
   CTR --> CTR_OUT["--rm --cap-drop=ALL --read-only --security-opt no-new-privileges --network=none|bridge"]
 ```
 
 ---
 
-## 6. Hierarchický DAG orchestrátor a A2A Multi-Hub Federace
+## 6. Hierarchical DAG Orchestrator & A2A Multi-Hub Federation
 
 ```mermaid
 flowchart TB
-  OBJ["Komplexní zadání (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahnův topologický plánovač"]
-  KAHN -->|"Cyklus / neznámá závislost"| ERR["Zamítnutí 400 před spuštěním"]
-  KAHN -->|"Platný DAG"| W0["Vlna 0: Plánovač (architect / scout)"]
+  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Topological Planner"]
+  KAHN -->|"Cycle / unknown dependency"| ERR["Reject 400 before execution"]
+  KAHN -->|"Valid DAG"| W0["Wave 0: Planner (architect / scout)"]
   W0 --> W1
 
-  subgraph W1["Vlna 1: Paralelní podúkoly (ToS-safe kontrola fan-outu)"]
-    N1["Uzel A (např. backend / scout)"]
-    N2["Uzel B (např. testy / review)"]
+  subgraph W1["Wave 1: Parallel Sub-Tasks (ToS-safe fan-out check)"]
+    N1["Node A (e.g. backend / scout)"]
+    N2["Node B (e.g. tests / review)"]
   end
 
-  W1 -->|"Selhání + abortOnFailure=true"| RB["Rollback: úklid všech worktree vln + status=rolled-back"]
-  W1 -->|"Vše OK"| W2["Vlna 2: Integrátor (sloučení poznatků + sdílená paměť)"]
+  W1 -->|"Failure + abortOnFailure=true"| RB["Rollback: cleanup all wave worktrees + status=rolled-back"]
+  W1 -->|"All OK"| W2["Wave 2: Integrator (synthesize findings + shared memory)"]
 
-  N1 -.->|"Volitelná A2A federace"| FED{"assertSafeFederationUrl() HTTPS + bez cloud metadata"}
-  FED -->|"Bearer z process.env[authEnvVar]"| REM["Vzdálený Agent Hub (/a2a tasks/send)"]
-  REM -->|"Timeout / chyba"| LOC["Automatický lokální fallback (local runner)"]
+  N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrl() HTTPS + block cloud metadata"}
+  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a tasks/send)"]
+  REM -->|"Timeout / error"| LOC["Automatic local fallback (local runner)"]
 ```
 
 ---
 
-## 7. Datový model SQLite WAL (`data/agent-hub.sqlite`)
+## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`)
 
 ```mermaid
 erDiagram
@@ -292,18 +292,18 @@ erDiagram
     text updated_at
   }
 
-  TASKS ||--o{ EVENTS : "generuje události (trace_id)"
-  MEMORIES ||--o{ HANDOFFS : "komprimuje do kapsle"
-  EVENTS ||--o{ CHECKPOINTS : "ukotvuje kurzor (event_seq)"
-  DAG_RUNS ||--o{ EVENTS : "loguje vlny a rollback"
-  FEDERATION_PEERS ||--o{ EVENTS : "loguje sondy a delegaci"
+  TASKS ||--o{ EVENTS : "emits events (trace_id)"
+  MEMORIES ||--o{ HANDOFFS : "compacts into capsule"
+  EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
+  DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"
+  FEDERATION_PEERS ||--o{ EVENTS : "logs probes and delegation"
 ```
 
 ---
 
-## 8. Bezpečnostní architektura (Shrnutí)
+## 8. Security Architecture Summary
 
-- **Bez shellové interpolace**: Všechny podprocesy (`git`, CLI agenti, `srt`, `msb`, `docker`, `podman`, `bwrap`, `sandbox-exec`) běží přes `spawn(..., { shell: false })` s přísnou validací cest a argumentů.
-- **Ochrana cest (`confinePath`)**: Uživatelské pracovní adresáře jsou omezeny uvnitř kořene projektu proti path traversal útokům.
-- **Žádné tajemství v DB/UI**: DLP filtr rediguje klíče před zápisem; A2A federace ukládá výhradně název proměnné prostředí (`authEnvVar`).
-- **Ochrana federace**: Povoluje pouze HTTPS (s výjimkou lokálního vývojového loopbacku) a blokuje interní cloudové metadata adresy (`169.254.169.254`, `metadata.google.internal`, `fd00:ec2::254`).
+- **No shell interpolation**: All child processes (`git`, CLI agents, `srt`, `msb`, `docker`, `podman`, `bwrap`, `sandbox-exec`) run via `spawn(..., { shell: false })` with strict path and argument validation.
+- **Path confinement (`confinePath`)**: User-supplied working directories are confined within the repository root to prevent path traversal attacks.
+- **Zero raw secrets in DB or UI**: The DLP filter redacts keys before persistence; A2A federation stores only the server environment variable name (`authEnvVar`).
+- **Federation guardrails**: Enforces HTTPS outside local loopback development endpoints and blocks internal cloud metadata addresses (`169.254.169.254`, `metadata.google.internal`, `fd00:ec2::254`).

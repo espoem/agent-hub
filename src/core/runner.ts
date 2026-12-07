@@ -112,7 +112,7 @@ export class WarmPool {
 		onProgress?.({
 			phase: 'warm_start',
 			agent: agentId,
-			message: `Startuji warm démona pro "${agentId}" (${warmCfg.cmd})...`,
+			message: `Starting warm daemon for "${agentId}" (${warmCfg.cmd})...`,
 		});
 
 		let child: ReturnType<typeof spawn>;
@@ -145,7 +145,7 @@ export class WarmPool {
 			await new Promise((r) => setTimeout(r, 200));
 		}
 
-		debugLog('Warm démon pro %s nenaběhl včas, padám na studený start.', agentId);
+		debugLog('Warm daemon for %s did not start in time, falling back to cold start.', agentId);
 		return false;
 	}
 
@@ -243,7 +243,7 @@ export function parseClaudeStreamLine(line: string, state: ClaudeStreamState): s
 // --- Built-in Deterministic Simulator Agent (Resilient Fallback Layer) ---
 
 function extractUserPrompt(prompt: string): { userPrompt: string; hasHandoffCapsule: boolean } {
-	for (const marker of ['### Aktuální zadání', '=== POKRAČUJÍCÍ ÚKOL ===']) {
+	for (const marker of ['### Current Task', '=== CONTINUING TASK ===']) {
 		const idx = prompt.indexOf(marker);
 		if (idx !== -1) {
 			return {
@@ -270,7 +270,7 @@ function buildSimulatedDiff(prompt: string): { diff: string; changedFiles: strin
 			.slice(0, 28) || 'task-change';
 	const filePath = `src/modules/${safeSlug}.ts`;
 	const addedLines = [
-		`+// Vygenerováno v izolovaném worktree pro zadání: ${userPrompt.replace(/\s+/g, ' ').slice(0, 72)}`,
+		`+// Generated in isolated worktree for task: ${userPrompt.replace(/\s+/g, ' ').slice(0, 72)}`,
 		'+export interface CoordinationGuardOptions {',
 		'+  maxRetries: number;',
 		'+  handoffOnQuota: boolean;',
@@ -308,31 +308,31 @@ async function runSimulatorAgent(
 	const startedAt = Date.now();
 
 	if (signal?.aborted) {
-		return { ok: false, canceled: true, text: 'Úkol byl zrušen před spuštěním.' };
+		return { ok: false, canceled: true, text: 'Task canceled before execution.' };
 	}
 
 	onProgress?.({
 		phase: 'agent_start',
 		agent: agentId,
 		sandbox: req.isolate ? 'virtual-worktree' : 'none',
-		message: `Spouštím záložní vrstvu "${agentId}" (${cfg.harness})...`,
+		message: `Starting fallback layer "${agentId}" (${cfg.harness})...`,
 	});
 
 	// Short realistic latency so streaming/race tests feel crisp and deterministic
 	await new Promise((r) => setTimeout(r, 45));
 	if (signal?.aborted) {
-		return { ok: false, canceled: true, text: 'Úkol byl zrušen klientem.' };
+		return { ok: false, canceled: true, text: 'Task canceled by client.' };
 	}
 
 	const { userPrompt, hasHandoffCapsule } = extractUserPrompt(req.prompt);
 	const memories = hubStore.queryMemories({ contextId: req.contextId, limit: 4 });
 	const memContextNote =
 		memories.length > 0
-			? `Využito ${memories.length} záznamů ze sdílené paměti (${memories
+			? `Used ${memories.length} entries from shared memory (${memories
 					.map((m) => m.title)
 					.slice(0, 2)
 					.join('; ')}).`
-			: 'Spuštěno v čistém kontextu bez předchozích záznamů v paměti.';
+			: 'Started in clean context with no prior memory entries.';
 
 	const role = req.role || 'scout';
 	let body = '';
@@ -344,35 +344,37 @@ async function runSimulatorAgent(
 		diff = sim.diff;
 		changedFiles = sim.changedFiles;
 		body = [
-			`Izolovaná implementace dokončena přes ${agentId} (harness: ${cfg.harness}).`,
-			hasHandoffCapsule ? 'Kontext převzat z cross-harness handoff kapsle bez ztráty stavu.' : null,
-			`Zadání: ${userPrompt}`,
+			`Isolated implementation completed via ${agentId} (harness: ${cfg.harness}).`,
+			hasHandoffCapsule
+				? 'Context restored from cross-harness handoff capsule without state loss.'
+				: null,
+			`Task: ${userPrompt}`,
 			memContextNote,
-			`Připraven unified diff pro ${changedFiles.join(', ')}.`,
+			`Prepared unified diff for ${changedFiles.join(', ')}.`,
 		]
 			.filter(Boolean)
 			.join('\n');
 	} else if (req.strategy === 'council-synth') {
 		body = [
-			'Syntéza Rady agentů dokončena:',
-			'1. Shoda: Zachovat sdílenou SQLite WAL paměť a jednotný log událostí pro všechny harnessy.',
-			'2. Doporučení: Aktivovat automatickou handoff kapsli při dosažení 85 % klouzavého limitu primárního agenta.',
-			'3. Ověření: Všechny write operace směrovat přes git worktree + ruční schválení patche.',
+			'Review panel synthesis completed:',
+			'1. Consensus: Preserve shared SQLite WAL memory and unified event log across all harnesses.',
+			'2. Recommendation: Trigger automatic handoff capsule at 85% rolling quota of the primary agent.',
+			'3. Verification: Route all write operations through git worktree + manual patch approval.',
 		].join('\n');
 	} else if (role === 'architect') {
 		body = [
-			`Architektonický návrh (${agentId}):`,
-			`- Zadání: ${req.prompt}`,
-			`- Zdrojový harness: ${req.sourceHarness ?? 'ui'} -> sjednoceno přes kontext "${req.contextId}".`,
+			`Architectural proposal (${agentId}):`,
+			`- Task: ${req.prompt}`,
+			`- Source harness: ${req.sourceHarness ?? 'ui'} -> unified via context "${req.contextId}".`,
 			`- ${memContextNote}`,
-			'- Doporučený postup: oddělit čistou doménovou logiku do typovaných modulů, ověřit přes node:test a logovat každý fallback hop.',
+			'- Recommended approach: separate pure domain logic into typed modules, verify with node:test, and log every fallback hop.',
 		].join('\n');
 	} else {
 		body = [
-			`Rychlý průzkum (${agentId} / ${req.strategy ?? 'fallback'}):`,
-			`- Zadání: ${req.prompt}`,
+			`Quick reconnaissance (${agentId} / ${req.strategy ?? 'fallback'}):`,
+			`- Task: ${req.prompt}`,
 			`- ${memContextNote}`,
-			'- Stav vrstev: všechny připojené harnessy (Claude Code, Antigravity, OpenCode, Pi Agent, GitHub Copilot) sdílí jednotný kontext a paměť.',
+			'- Layer status: all connected harnesses (Claude Code, Antigravity, OpenCode, Pi Agent, GitHub Copilot) share unified context and memory.',
 		].join('\n');
 	}
 
@@ -396,7 +398,7 @@ async function runSimulatorAgent(
 		agent: agentId,
 		ttftMs,
 		durationMs,
-		message: `Agent "${agentId}" dokončil (${durationMs}ms).`,
+		message: `Agent "${agentId}" completed (${durationMs}ms).`,
 	});
 
 	return {
@@ -426,12 +428,12 @@ async function runCliAgent(
 	let ttftMs: number | null = null;
 
 	if (signal?.aborted) {
-		return { ok: false, canceled: true, text: 'Úkol byl zrušen před spuštěním.' };
+		return { ok: false, canceled: true, text: 'Task canceled before execution.' };
 	}
 
 	// Simulated quota/rate-limit trigger for testing cross-harness fallback chains cleanly
 	if (req.simulateLimitAgents?.includes(agentId)) {
-		const msg = `Simulovaný limit 429 / quota exhausted na "${agentId}" (${cfg.harness})`;
+		const msg = `Simulated 429 / quota exhausted on "${agentId}" (${cfg.harness})`;
 		const breakerOpts = {
 			failureThreshold: cfg.failureThreshold ?? defaults.failureThreshold,
 			baseCooldownMs: cfg.baseCooldownMs ?? defaults.baseCooldownMs,
@@ -463,7 +465,7 @@ async function runCliAgent(
 			agent: agentId,
 			rateLimited: true,
 			error: msg,
-			message: `Agent "${agentId}" narazil na limit — aktivuji fallback...`,
+			message: `Agent "${agentId}" hit limit — activating fallback...`,
 		});
 		return { ok: false, text: msg };
 	}
@@ -473,7 +475,7 @@ async function runCliAgent(
 	if (!effectiveForce) {
 		const quota = hubStore.checkQuota(agentId, cfg.quota);
 		if (!quota.allowed) {
-			const msg = `kvóta vyčerpána (${quota.used}/${quota.max} za ${quota.windowMinutes}m)`;
+			const msg = `quota exhausted (${quota.used}/${quota.max} in ${quota.windowMinutes}m)`;
 			hubStore.appendEvent({
 				traceId: req.traceId,
 				taskId: req.taskId ?? null,
@@ -482,31 +484,31 @@ async function runCliAgent(
 				agentId,
 				eventType: 'quota.exceeded',
 				severity: 'warn',
-				message: `Přeskakuji "${agentId}": ${msg}`,
+				message: `Skipping "${agentId}": ${msg}`,
 			});
 			onProgress?.({
 				phase: 'agent_skip',
 				agent: agentId,
 				reason: 'quota_exceeded',
-				message: `Přeskakuji "${agentId}": ${msg}`,
+				message: `Skipping "${agentId}": ${msg}`,
 			});
 			return { ok: false, skipped: true, text: msg };
 		}
 		const br = hubStore.checkBreaker(agentId);
 		if (!br.allowed) {
-			const msg = `circuit OPEN (${br.remainingSec}s zbývá; poslední chyba: ${br.lastError})`;
+			const msg = `circuit OPEN (${br.remainingSec}s remaining; last error: ${br.lastError})`;
 			onProgress?.({
 				phase: 'agent_skip',
 				agent: agentId,
 				reason: 'circuit_open',
-				message: `Přeskakuji "${agentId}": ${msg}`,
+				message: `Skipping "${agentId}": ${msg}`,
 			});
 			return { ok: false, skipped: true, text: msg };
 		}
 	}
 
 	if (!cfg.cmd) {
-		return { ok: false, text: `Agent "${agentId}" nemá definovaný CLI příkaz.` };
+		return { ok: false, text: `Agent "${agentId}" has no CLI command configured.` };
 	}
 
 	let warmAttached = false;
@@ -549,7 +551,7 @@ async function runCliAgent(
 		agent: agentId,
 		sandbox: sandboxed.sandboxUsed,
 		resumed: Boolean(session.nativeSessionId),
-		message: `Spouštím CLI "${agentId}"${warmAttached ? ' (warm)' : ''}${sandboxed.sandboxUsed !== 'none' ? ` [${sandboxed.sandboxUsed}]` : ''}...`,
+		message: `Starting CLI "${agentId}"${warmAttached ? ' (warm)' : ''}${sandboxed.sandboxUsed !== 'none' ? ` [${sandboxed.sandboxUsed}]` : ''}...`,
 	});
 
 	const timeoutMs = cfg.timeoutMs ?? defaults.timeoutMs;
@@ -585,7 +587,7 @@ async function runCliAgent(
 			});
 		} catch (err) {
 			sandboxed.cleanup?.();
-			const msg = `Nepodařilo se spustit ${sandboxed.cmd}: ${toErrorMessage(err)}`;
+			const msg = `Failed to launch ${sandboxed.cmd}: ${toErrorMessage(err)}`;
 			hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: true });
 			hubStore.recordTelemetry({
 				taskId: req.taskId ?? null,
@@ -708,7 +710,7 @@ async function runCliAgent(
 				phase: 'agent_failed',
 				agent: agentId,
 				error: msg,
-				message: `Agent "${agentId}" nedostupný: ${msg}`,
+				message: `Agent "${agentId}" unavailable: ${msg}`,
 			});
 			finish({ ok: false, text: msg });
 		});
@@ -725,12 +727,12 @@ async function runCliAgent(
 					ttftMs,
 					durationMs,
 				});
-				finish({ ok: false, canceled: true, text: 'Úkol byl zrušen klientem.' });
+				finish({ ok: false, canceled: true, text: 'Task canceled by client.' });
 				return;
 			}
 			const combined = `${err}\n${out}`.trim();
 			if (timedOut) {
-				const msg = `Timeout po ${Math.round(timeoutMs / 1000)}s`;
+				const msg = `Timeout after ${Math.round(timeoutMs / 1000)}s`;
 				hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: false });
 				hubStore.recordTelemetry({
 					taskId: req.taskId ?? null,
@@ -746,7 +748,7 @@ async function runCliAgent(
 					phase: 'agent_failed',
 					agent: agentId,
 					error: msg,
-					message: `Agent "${agentId}" vypršel: ${msg}`,
+					message: `Agent "${agentId}" timed out: ${msg}`,
 				});
 				finish({ ok: false, text: msg });
 				return;
@@ -775,7 +777,7 @@ async function runCliAgent(
 					agent: agentId,
 					ttftMs,
 					durationMs,
-					message: `Agent "${agentId}" dokončil (${durationMs}ms).`,
+					message: `Agent "${agentId}" completed (${durationMs}ms).`,
 				});
 				finish({
 					ok: true,
@@ -787,7 +789,8 @@ async function runCliAgent(
 				});
 				return;
 			}
-			const msg = code === 0 ? 'Prázdná odpověď z CLI' : `Exit ${code}: ${combined.slice(0, 500)}`;
+			const msg =
+				code === 0 ? 'Empty response from CLI' : `Exit ${code}: ${combined.slice(0, 500)}`;
 			const classified = classifyProviderError(cfg.harness, null, combined);
 			const isRateLimit =
 				classified.category === 'rate_limit' || classified.category === 'gateway_quota_exhausted';
@@ -826,8 +829,8 @@ async function runCliAgent(
 				rateLimited: isRateLimit || isLockout,
 				error: msg,
 				message: isLockout
-					? `ToS/Auth lockout pro "${agentId}" (${Math.round(classified.recommendedCooldownMs / 60_000)}m cooldown) — přepínám na zálohu.`
-					: `Agent "${agentId}" selhal: ${msg.slice(0, 140)}`,
+					? `ToS/Auth lockout for "${agentId}" (${Math.round(classified.recommendedCooldownMs / 60_000)}m cooldown) — switching to fallback.`
+					: `Agent "${agentId}" failed: ${msg.slice(0, 140)}`,
 			});
 			finish({ ok: false, text: msg });
 		});
@@ -844,7 +847,7 @@ async function readOpenRouterSseStream(
 	onFirstToken?: () => void,
 ): Promise<{ content: string; streamError: string | null }> {
 	if (!res.body) {
-		return { content: '', streamError: 'Prázdné tělo SSE streamu.' };
+		return { content: '', streamError: 'Empty SSE stream body.' };
 	}
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder('utf-8');
@@ -927,13 +930,13 @@ async function runOpenRouterChain(
 	hooks: ExecutionHooks,
 ): Promise<ExecutionResult> {
 	const { signal, onProgress, onChunk } = hooks;
-	if (signal?.aborted) return { ok: false, canceled: true, text: 'Úkol byl zrušen.' };
+	if (signal?.aborted) return { ok: false, canceled: true, text: 'Task canceled.' };
 
 	const apiKey = process.env.OPENROUTER_API_KEY;
 	if (!apiKey) {
 		return {
 			ok: false,
-			text: 'Chybí proměnná prostředí OPENROUTER_API_KEY (přecházím na další vrstvu).',
+			text: 'Missing environment variable OPENROUTER_API_KEY (falling back to next layer).',
 		};
 	}
 
@@ -941,14 +944,14 @@ async function runOpenRouterChain(
 	const models = req.resolvedCandidate?.model
 		? [req.resolvedCandidate.model, ...rawModels.filter((m) => m !== req.resolvedCandidate?.model)]
 		: rawModels;
-	if (models.length === 0) return { ok: false, text: 'OpenRouter nemá nastavené modely.' };
+	if (models.length === 0) return { ok: false, text: 'OpenRouter has no models configured.' };
 
 	const effectiveForce =
 		Boolean(req.force) && getHarnessTosPolicy(cfg.harness).guardrails.allowForceBypassQuota;
 	if (!effectiveForce) {
 		const quota = hubStore.checkQuota(agentId, cfg.quota);
 		if (!quota.allowed) {
-			const msg = `OpenRouter kvóta vyčerpána (${quota.used}/${quota.max} za ${quota.windowMinutes}m — ochrana free tieru)`;
+			const msg = `OpenRouter quota exhausted (${quota.used}/${quota.max} in ${quota.windowMinutes}m — free-tier protection)`;
 			hubStore.appendEvent({
 				traceId: req.traceId,
 				taskId: req.taskId ?? null,
@@ -969,7 +972,7 @@ async function runOpenRouterChain(
 		}
 		const agentBreaker = hubStore.checkBreaker(agentId);
 		if (!agentBreaker.allowed) {
-			const msg = `OpenRouter circuit OPEN (${agentBreaker.remainingSec}s zbývá; poslední chyba: ${agentBreaker.lastError})`;
+			const msg = `OpenRouter circuit OPEN (${agentBreaker.remainingSec}s remaining; last error: ${agentBreaker.lastError})`;
 			onProgress?.({
 				phase: 'agent_skip',
 				agent: agentId,
@@ -993,7 +996,7 @@ async function runOpenRouterChain(
 
 	for (let i = 0; i < models.length; i++) {
 		const model = models[i];
-		if (signal?.aborted) return { ok: false, canceled: true, text: 'Úkol byl zrušen.' };
+		if (signal?.aborted) return { ok: false, canceled: true, text: 'Task canceled.' };
 
 		const breakerKey = `${agentId}::${model}`;
 		if (!effectiveForce) {
@@ -1004,7 +1007,7 @@ async function runOpenRouterChain(
 					phase: 'model_skip',
 					agent: agentId,
 					model,
-					message: `Přeskakuji "${model}" (OPEN ${br.remainingSec}s).`,
+					message: `Skipping "${model}" (OPEN ${br.remainingSec}s).`,
 				});
 				continue;
 			}
@@ -1016,7 +1019,7 @@ async function runOpenRouterChain(
 			phase: 'model_start',
 			agent: agentId,
 			model,
-			message: `Zkouším "${model}" (${i + 1}/${models.length})...`,
+			message: `Trying "${model}" (${i + 1}/${models.length})...`,
 		});
 
 		const messages: Array<{ role: string; content: string }> = [];
@@ -1090,7 +1093,7 @@ async function runOpenRouterChain(
 
 			const durationMs = Date.now() - startedAt;
 			if (errMsg || !content) {
-				const finalErr = errMsg || 'Prázdná odpověď modelu';
+				const finalErr = errMsg || 'Empty model response';
 				const classified = classifyProviderError(cfg.harness, res.status, finalErr);
 				const retryAfterMs = parseRetryAfterMs(res.headers);
 				const effectiveCooldownMs = retryAfterMs ?? classified.recommendedCooldownMs;
@@ -1121,7 +1124,7 @@ async function runOpenRouterChain(
 					agent: agentId,
 					model,
 					error: finalErr,
-					message: `Model "${model}" selhal: ${finalErr.slice(0, 120)}`,
+					message: `Model "${model}" failed: ${finalErr.slice(0, 120)}`,
 				});
 
 				// Do not burn additional daily free-tier calls on gateway quota exhaustion or 401/403 lockout
@@ -1178,7 +1181,7 @@ async function runOpenRouterChain(
 				model,
 				ttftMs,
 				durationMs,
-				message: `Model "${model}" dokončil (${durationMs}ms).`,
+				message: `Model "${model}" completed (${durationMs}ms).`,
 			});
 			return {
 				ok: true,
@@ -1190,10 +1193,10 @@ async function runOpenRouterChain(
 				durationMs,
 			};
 		} catch (err) {
-			if (signal?.aborted) return { ok: false, canceled: true, text: 'Úkol byl zrušen.' };
+			if (signal?.aborted) return { ok: false, canceled: true, text: 'Task canceled.' };
 			const msg =
 				err instanceof Error && err.name === 'TimeoutError'
-					? `Timeout po ${Math.round(timeoutMs / 1000)}s`
+					? `Timeout after ${Math.round(timeoutMs / 1000)}s`
 					: toErrorMessage(err);
 			hubStore.recordFailure(breakerKey, msg, { ...breakerOpts, immediateTrip: true });
 			hubStore.recordTelemetry({
@@ -1212,17 +1215,17 @@ async function runOpenRouterChain(
 				agent: agentId,
 				model,
 				error: msg,
-				message: `Model "${model}" selhal: ${msg}`,
+				message: `Model "${model}" failed: ${msg}`,
 			});
 		}
 	}
 
-	const summary = `Všechny OpenRouter modely selhaly [${trace.join(' | ')}]`;
+	const summary = `All OpenRouter models failed [${trace.join(' | ')}]`;
 	onProgress?.({ phase: 'agent_failed', agent: agentId, error: summary, message: summary });
 	return { ok: false, text: summary };
 }
 
-// --- IDEA-14: Local LLM Fallback Layer (Ollama / LM Studio / llama.cpp OpenAI-compatible) ---
+// --- Local LLM Fallback Layer (Ollama / LM Studio / llama.cpp OpenAI-compatible) ---
 
 async function runLocalLlmAgent(
 	agentId: string,
@@ -1233,7 +1236,7 @@ async function runLocalLlmAgent(
 	hooks: ExecutionHooks,
 ): Promise<ExecutionResult> {
 	const { signal, onProgress, onChunk } = hooks;
-	if (signal?.aborted) return { ok: false, canceled: true, text: 'Úkol byl zrušen.' };
+	if (signal?.aborted) return { ok: false, canceled: true, text: 'Task canceled.' };
 
 	const baseUrlRaw = (
 		process.env.LOCAL_LLM_BASE_URL
@@ -1262,7 +1265,7 @@ async function runLocalLlmAgent(
 			return {
 				ok: false,
 				skipped: true,
-				text: `Lokální LLM circuit OPEN (${br.remainingSec}s zbývá).`,
+				text: `Local LLM circuit OPEN (${br.remainingSec}s remaining).`,
 			};
 		}
 	}
@@ -1275,7 +1278,7 @@ async function runLocalLlmAgent(
 		phase: 'agent_start',
 		agent: agentId,
 		model,
-		message: `Zkouším lokální LLM "${model}" (${safeUrl.host})...`,
+		message: `Trying local LLM "${model}" (${safeUrl.host})...`,
 	});
 
 	const messages: Array<{ role: string; content: string }> = [];
@@ -1309,7 +1312,7 @@ async function runLocalLlmAgent(
 
 		const durationMs = Math.max(1, Date.now() - startedAt);
 		if (!res.ok) {
-			const msg = `Lokální LLM HTTP ${res.status} na ${safeUrl.host}`;
+			const msg = `Local LLM HTTP ${res.status} at ${safeUrl.host}`;
 			hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: true });
 			hubStore.recordTelemetry({
 				taskId: req.taskId ?? null,
@@ -1329,7 +1332,7 @@ async function runLocalLlmAgent(
 		};
 		const content = data.choices?.[0]?.message?.content?.trim() ?? '';
 		if (!content) {
-			const msg = 'Lokální LLM vrátil prázdnou odpověď.';
+			const msg = 'Local LLM returned an empty response.';
 			hubStore.recordFailure(agentId, msg, breakerOpts);
 			hubStore.recordTelemetry({
 				taskId: req.taskId ?? null,
@@ -1363,7 +1366,7 @@ async function runLocalLlmAgent(
 			model,
 			ttftMs: durationMs,
 			durationMs,
-			message: `Lokální LLM "${model}" dokončil (${durationMs}ms).`,
+			message: `Local LLM "${model}" completed (${durationMs}ms).`,
 		});
 
 		return {
@@ -1376,8 +1379,8 @@ async function runLocalLlmAgent(
 			durationMs,
 		};
 	} catch (err) {
-		if (signal?.aborted) return { ok: false, canceled: true, text: 'Úkol byl zrušen.' };
-		const msg = `Lokální LLM (${safeUrl.host}) nedostupný: ${toErrorMessage(err)}`;
+		if (signal?.aborted) return { ok: false, canceled: true, text: 'Task canceled.' };
+		const msg = `Local LLM (${safeUrl.host}) unavailable: ${toErrorMessage(err)}`;
 		hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: true });
 		hubStore.recordTelemetry({
 			taskId: req.taskId ?? null,
@@ -1472,7 +1475,7 @@ export async function executeAgent(
 	hubStore: HubStore = defaultStore,
 ): Promise<ExecutionResult> {
 	const cfg = cfgDoc.backends[agentId];
-	if (!cfg) return { ok: false, text: `Neznámý agent: ${agentId}` };
+	if (!cfg) return { ok: false, text: `Unknown agent: ${agentId}` };
 
 	const effectiveOrigin: ExecutionOrigin =
 		req.executionOrigin
@@ -1496,7 +1499,7 @@ export async function executeAgent(
 			managedByHarnessQueue: useHarnessQueue,
 		});
 		if (!tosGuard.allowed) {
-			const msg = tosGuard.reason || `ToS guard zablokoval "${agentId}".`;
+			const msg = tosGuard.reason || `ToS guard blocked "${agentId}".`;
 			hubStore.appendEvent({
 				traceId: req.traceId,
 				taskId: req.taskId ?? null,
@@ -1527,7 +1530,7 @@ export async function executeAgent(
 	const tosPolicy = getHarnessTosPolicy(cfg.harness);
 	const effectiveForce = Boolean(req.force) && tosPolicy.guardrails.allowForceBypassQuota;
 
-	// IDEA-10: FinOps Budget Caps -> 80% soft-warning event & 100% hard fallback to free/local
+	// FinOps Budget Caps -> 80% soft-warning event & 100% hard fallback to free/local
 	if (!effectiveForce && (cfg.estimatedCostPerCallUsd ?? 0) > 0) {
 		const budgetStatuses = hubStore.getBudgetStatuses(cfgDoc);
 		const harnessBudget = budgetStatuses.find((b) => b.harness === cfg.harness);
@@ -1536,7 +1539,7 @@ export async function executeAgent(
 			&& harnessBudget.alarmState === 'hard-cap'
 			&& harnessBudget.hardFallbackToFree
 		) {
-			const msg = `FinOps strop dosažen pro ${cfg.harness} ($${harnessBudget.dailySpentUsd.toFixed(2)}/$${harnessBudget.dailyLimitUsd.toFixed(2)}) — přepínám na bezplatnou/lokální vrstvu.`;
+			const msg = `FinOps cap reached for ${cfg.harness} ($${harnessBudget.dailySpentUsd.toFixed(2)}/$${harnessBudget.dailyLimitUsd.toFixed(2)}) — switching to free/local layer.`;
 			hubStore.appendEvent({
 				traceId: req.traceId,
 				taskId: req.taskId ?? null,
@@ -1565,7 +1568,7 @@ export async function executeAgent(
 				agentId,
 				eventType: 'finops.budget_warning',
 				severity: 'warn',
-				message: `FinOps varování (${pct} % rozpočtu) pro ${cfg.harness}: denní $${harnessBudget.dailySpentUsd.toFixed(2)}/$${harnessBudget.dailyLimitUsd.toFixed(2)}.`,
+				message: `FinOps warning (${pct}% of budget) for ${cfg.harness}: daily $${harnessBudget.dailySpentUsd.toFixed(2)}/$${harnessBudget.dailyLimitUsd.toFixed(2)}.`,
 				metadata: {
 					dailySpentUsd: harnessBudget.dailySpentUsd,
 					dailyLimitUsd: harnessBudget.dailyLimitUsd,
@@ -1577,7 +1580,7 @@ export async function executeAgent(
 		}
 	}
 
-	// IDEA-01: Predictive Quota Exhaustion (>= 85%) -> emit pre-handoff event & prepare compacted capsule for next harness
+	// Predictive Quota Exhaustion (>= 85%) -> emit pre-handoff event & prepare compacted capsule for next harness
 	let preHandoffTriggered = false;
 	if (!effectiveForce && cfg.quota) {
 		const quota = hubStore.checkQuota(agentId, cfg.quota);
@@ -1597,7 +1600,7 @@ export async function executeAgent(
 				agentId,
 				eventType: 'quota.pre_handoff',
 				severity: 'warn',
-				message: `Prediktivní pre-handoff pro "${agentId}" (${Math.round(pred.utilization * 100)} % kvóty ${pred.used}/${pred.max}) -> cílový harness "${targetHarness}".`,
+				message: `Predictive pre-handoff for "${agentId}" (${Math.round(pred.utilization * 100)}% of quota ${pred.used}/${pred.max}) -> target harness "${targetHarness}".`,
 				metadata: {
 					used: pred.used,
 					max: pred.max,
@@ -1611,7 +1614,7 @@ export async function executeAgent(
 					contextId: req.contextId,
 					fromHarness: cfg.harness,
 					toHarness: targetHarness,
-					reason: `Prediktivní pre-handoff při ${Math.round(pred.utilization * 100)} % kvóty (${agentId})`,
+					reason: `Predictive pre-handoff at ${Math.round(pred.utilization * 100)}% quota (${agentId})`,
 					compact: true,
 				});
 			}
@@ -1624,7 +1627,7 @@ export async function executeAgent(
 		if (cfg.quota) {
 			const quotaPre = hubStore.checkQuota(agentId, cfg.quota);
 			if (!quotaPre.allowed) {
-				const msg = `kvóta vyčerpána (${quotaPre.used}/${quotaPre.max} za ${quotaPre.windowMinutes}m)`;
+				const msg = `quota exhausted (${quotaPre.used}/${quotaPre.max} in ${quotaPre.windowMinutes}m)`;
 				hubStore.appendEvent({
 					traceId: req.traceId,
 					taskId: req.taskId ?? null,
@@ -1633,25 +1636,25 @@ export async function executeAgent(
 					agentId,
 					eventType: 'quota.exceeded',
 					severity: 'warn',
-					message: `Přeskakuji "${agentId}": ${msg}`,
+					message: `Skipping "${agentId}": ${msg}`,
 				});
 				hooks.onProgress?.({
 					phase: 'agent_skip',
 					agent: agentId,
 					reason: 'quota_exceeded',
-					message: `Přeskakuji "${agentId}": ${msg}`,
+					message: `Skipping "${agentId}": ${msg}`,
 				});
 				return { ok: false, skipped: true, text: msg };
 			}
 		}
 		const brPre = hubStore.checkBreaker(agentId);
 		if (!brPre.allowed) {
-			const msg = `circuit OPEN (${brPre.remainingSec}s zbývá; poslední chyba: ${brPre.lastError})`;
+			const msg = `circuit OPEN (${brPre.remainingSec}s remaining; last error: ${brPre.lastError})`;
 			hooks.onProgress?.({
 				phase: 'agent_skip',
 				agent: agentId,
 				reason: 'circuit_open',
-				message: `Přeskakuji "${agentId}": ${msg}`,
+				message: `Skipping "${agentId}": ${msg}`,
 			});
 			return { ok: false, skipped: true, text: msg };
 		}
@@ -1678,7 +1681,7 @@ export async function executeAgent(
 			maxQueueWaitMs: queueCfg?.maxQueueWaitMs ?? DEFAULT_HARNESS_QUEUE_CONFIG.maxQueueWaitMs,
 			signal: hooks.signal,
 			onQueued: (info) => {
-				const msg = `Harness "${info.harness}" je obsazen (${info.activeCount} aktivní) — požadavek "${info.agentId}" čeká v FIFO frontě na pozici #${info.position}.`;
+				const msg = `Harness "${info.harness}" is busy (${info.activeCount} active) — request "${info.agentId}" waiting in FIFO queue at position #${info.position}.`;
 				hubStore.appendEvent({
 					traceId: req.traceId,
 					taskId: req.taskId ?? null,
@@ -1824,7 +1827,7 @@ export async function executeAgent(
 		hooks.signal?.removeEventListener('abort', onExternalAbort);
 		defaultLeaseRegistry.revokeLeaseByRunId(activeRun.id, true);
 		const skippedLocalPreCheck =
-			Boolean(res?.skipped) || /spawn error|Chybí proměnná prostředí/i.test(res?.text ?? '');
+			Boolean(res?.skipped) || /spawn error|Missing environment variable/i.test(res?.text ?? '');
 		releaseQueueSlot?.(!skippedLocalPreCheck);
 	}
 
@@ -1832,7 +1835,7 @@ export async function executeAgent(
 	if (readOnly && baselineTree) {
 		invarianceResult = verifyWorkingTreeInvariance(invarianceCwd, baselineTree);
 		if (!invarianceResult.passed) {
-			const msg = `read_only_invariance_violation: read_only worker "${agentId}" modifikoval pracovní strom (${invarianceResult.dirtyPaths.join(', ')}).`;
+			const msg = `read_only_invariance_violation: read_only worker "${agentId}" modified the working tree (${invarianceResult.dirtyPaths.join(', ')}).`;
 			hubStore.appendEvent({
 				traceId: req.traceId,
 				taskId: effectiveTaskId,
@@ -1911,7 +1914,7 @@ export async function executeAgent(
 	return preHandoffTriggered ? { ...res, preHandoffTriggered: true } : res;
 }
 
-// --- IDEA-12: Adaptive Role Ranking Helper (pure over store telemetry + quotas) ---
+// --- Adaptive Role Ranking Helper (pure over store telemetry + quotas) ---
 
 export function getAdaptiveRoleRanking(
 	cfgDoc: HubConfig,
@@ -1953,7 +1956,7 @@ async function runFallbackChain(
 		}
 	}
 
-	// IDEA-12: Reorder candidates dynamically by EWMA success, median TTFT and remaining quota
+	// Reorder candidates dynamically by EWMA success, median TTFT, and remaining quota
 	let effectiveCandidates = [...candidates];
 	if (
 		cfgDoc.defaults.adaptiveRouting !== false
@@ -1980,10 +1983,10 @@ async function runFallbackChain(
 	for (let i = 0; i < effectiveCandidates.length; i++) {
 		const agentId = effectiveCandidates[i];
 		if (hooks.signal?.aborted) {
-			return { ok: false, canceled: true, text: 'Úkol byl zrušen.', hops };
+			return { ok: false, canceled: true, text: 'Task canceled.', hops };
 		}
 		if (excluded.has(agentId)) {
-			trace.push(`${agentId}: přeskočen (self/excluded)`);
+			trace.push(`${agentId}: skipped (self/excluded)`);
 			continue;
 		}
 
@@ -1996,10 +1999,10 @@ async function runFallbackChain(
 				contextId: req.contextId,
 				fromHarness: previousHarness,
 				toHarness: targetHarness,
-				reason: `Automatický fallback po selhání předchozí vrstvy (${trace[trace.length - 1] ?? 'limit'})`,
+				reason: `Automatic fallback after previous layer failure (${trace[trace.length - 1] ?? 'limit'})`,
 				compact: true,
 			});
-			activePrompt = `${capsule.promptEnvelope}\n\n### Aktuální zadání\n${req.prompt}`;
+			activePrompt = `${capsule.promptEnvelope}\n\n### Current Task\n${req.prompt}`;
 			handoffUsed = true;
 		}
 
@@ -2045,7 +2048,7 @@ async function runFallbackChain(
 				agentId,
 				eventType: 'agent.fallback',
 				severity: 'warn',
-				message: `Fallback v roli "${req.role ?? 'direct'}": ${agentId} -> ${effectiveCandidates[i + 1]}`,
+				message: `Fallback in role "${req.role ?? 'direct'}": ${agentId} -> ${effectiveCandidates[i + 1]}`,
 				metadata: { from: agentId, to: effectiveCandidates[i + 1], reason: res.text.slice(0, 140) },
 			});
 			hooks.onProgress?.({
@@ -2053,7 +2056,7 @@ async function runFallbackChain(
 				role: req.role,
 				from: agentId,
 				to: effectiveCandidates[i + 1],
-				message: `Přecházím na fallback "${effectiveCandidates[i + 1]}"...`,
+				message: `Switching to fallback "${effectiveCandidates[i + 1]}"...`,
 			});
 		}
 	}
@@ -2061,7 +2064,7 @@ async function runFallbackChain(
 	return {
 		ok: false,
 		canceled: false,
-		text: `Všichni kandidáti selhali:\n${trace.map((t) => `- ${t}`).join('\n')}`,
+		text: `All candidates failed:\n${trace.map((t) => `- ${t}`).join('\n')}`,
 		hops,
 		fallbackTrace: trace,
 	};
@@ -2096,7 +2099,7 @@ async function runRaceStrategy(
 	}
 
 	if (hooks.signal?.aborted) {
-		return { ok: false, canceled: true, text: 'Úkol byl zrušen klientem.', hops: 0 };
+		return { ok: false, canceled: true, text: 'Task canceled by client.', hops: 0 };
 	}
 
 	const hedgeDelayMs = roleCfg.hedgeDelayMs ?? 4500;
@@ -2133,7 +2136,7 @@ async function runRaceStrategy(
 	};
 
 	const onParentAbort = () => {
-		settle({ ok: false, canceled: true, text: 'Úkol byl zrušen klientem.', hops: 0 });
+		settle({ ok: false, canceled: true, text: 'Task canceled by client.', hops: 0 });
 	};
 	hooks.signal?.addEventListener('abort', onParentAbort, { once: true });
 
@@ -2167,7 +2170,7 @@ async function runRaceStrategy(
 			settle({
 				ok: false,
 				canceled: false,
-				text: `Race selhal:\n${errors.join('\n')}`,
+				text: `Race failed:\n${errors.join('\n')}`,
 				hops: launchedCount,
 				fallbackTrace: errors,
 			});
@@ -2193,7 +2196,7 @@ async function runRaceStrategy(
 						phase: 'race_winner',
 						role: req.role,
 						agent: agentId,
-						message: `Race vyhrál "${agentId}" (první token), ruším pomalejší větev.`,
+						message: `Race won by "${agentId}" (first token); canceling slower branch.`,
 					});
 				}
 				if (winnerId === agentId) hooks.onChunk?.(chunk, meta);
@@ -2225,7 +2228,7 @@ async function runRaceStrategy(
 		phase: 'role_start',
 		role: req.role,
 		strategy: 'race',
-		message: `Spouštím hedged race "${req.role}" (${eligible[0]}, hedge za ${hedgeDelayMs}ms -> ${eligible[1]})`,
+		message: `Starting hedged race "${req.role}" (${eligible[0]}, hedge in ${hedgeDelayMs}ms -> ${eligible[1]})`,
 	});
 
 	launch(eligible[0]);
@@ -2242,7 +2245,7 @@ async function runRaceStrategy(
 				phase: 'race_hedge',
 				role: req.role,
 				agent: eligible[1],
-				message: `"${eligible[0]}" nevrátil první token do ${hedgeDelayMs}ms, paralelně spouštím "${eligible[1]}"...`,
+				message: `"${eligible[0]}" did not return first token within ${hedgeDelayMs}ms; launching "${eligible[1]}" in parallel...`,
 			});
 			launch(eligible[1]);
 		}
@@ -2263,7 +2266,7 @@ export async function runRole(
 		return {
 			ok: false,
 			canceled: false,
-			text: `Neznámá role "${roleName}". Dostupné: ${Object.keys(cfgDoc.roleProfiles).join(', ')}`,
+			text: `Unknown role "${roleName}". Available: ${Object.keys(cfgDoc.roleProfiles).join(', ')}`,
 		};
 	}
 
@@ -2365,7 +2368,7 @@ export async function runRole(
 	return runFallbackChain(cfgDoc, uniqueBackends, enrichedReq, hooks, hubStore, plan.candidates);
 }
 
-// --- IDEA-21: Git Tree Hash & Semantic Cache Key Helpers for Read-Only Scout Queries ---
+// --- Git Tree Hash & Semantic Cache Key Helpers for Read-Only Scout Queries ---
 
 export function getRepoTreeHash(cwd?: string): string {
 	const dir = cwd ? resolve(cwd) : process.cwd();
@@ -2400,7 +2403,7 @@ export async function runTaskWithIsolation(
 	const taskId = req.taskId || randomUUID();
 	const sourceHarness: HarnessId = req.sourceHarness ?? 'ui';
 
-	// IDEA-07: Evaluate declarative Routing Policy DSL before workspace/agent execution
+	// Evaluate declarative Routing Policy DSL before workspace/agent execution
 	const policyDecision = evaluateRoutingPolicy(hubStore.listRoutingPolicies(), cfgDoc, {
 		requestedRole: req.role,
 		prompt: req.prompt,
@@ -2449,7 +2452,7 @@ export async function runTaskWithIsolation(
 		throw err;
 	}
 
-	// IDEA-21: Semantic Cache lookup for read-only scout queries (< 10 ms HIT)
+	// Semantic Cache lookup for read-only scout queries (< 10 ms HIT)
 	const isCacheableScout =
 		effectiveRole === 'scout'
 		&& !req.agent
@@ -2476,7 +2479,7 @@ export async function runTaskWithIsolation(
 				agentId: 'scout-cache',
 				eventType: 'cache.scout_hit',
 				severity: 'success',
-				message: `Scout Semantic Cache HIT (${durationMs}ms, repo ${repoHash}, hit #${cached.hits}) — bez čerpání kvót.`,
+				message: `Scout Semantic Cache HIT (${durationMs}ms, repo ${repoHash}, hit #${cached.hits}) — zero quota consumed.`,
 				durationMs,
 				metadata: { repoHash, hits: cached.hits, originalHandledBy: cached.handledBy },
 			});
@@ -2505,7 +2508,7 @@ export async function runTaskWithIsolation(
 		harness: sourceHarness,
 		eventType: 'task.started',
 		severity: 'info',
-		message: `Spuštěn úkol (${effectiveRole || req.agent || cfgDoc.defaults.defaultRole}${wantIsolate ? ' · izolovaný worktree' : ''}${policyDecision.matchedRuleName ? ` · politika: ${policyDecision.matchedRuleName}` : ''}): ${req.prompt.slice(0, 100)}`,
+		message: `Task started (${effectiveRole || req.agent || cfgDoc.defaults.defaultRole}${wantIsolate ? ' · isolated worktree' : ''}${policyDecision.matchedRuleName ? ` · policy: ${policyDecision.matchedRuleName}` : ''}): ${req.prompt.slice(0, 100)}`,
 		metadata: {
 			role: effectiveRole,
 			agent: req.agent,
@@ -2539,12 +2542,12 @@ export async function runTaskWithIsolation(
 				hooks.onProgress?.({
 					phase: 'workspace_prepare',
 					mode: isolationMode,
-					message: `Připravuji izolovaný workspace (${isolationMode})...`,
+					message: `Preparing isolated workspace (${isolationMode})...`,
 				});
 				workspace = prepareWorkspace(req.cwd, isolationMode);
 			} catch (err) {
 				const reason = toErrorMessage(err);
-				debugLog('Fallback na virtuální workspace (%s): %s', isolationMode, reason);
+				debugLog('Falling back to virtual workspace (%s): %s', isolationMode, reason);
 				hubStore.appendEvent({
 					traceId,
 					taskId,
@@ -2552,7 +2555,7 @@ export async function runTaskWithIsolation(
 					harness: sourceHarness,
 					eventType: 'workspace.fallback_virtual',
 					severity: 'warn',
-					message: `Izolace (${isolationMode}) nebyla dostupná, přepnuto na virtuální workspace: ${reason.slice(0, 160)}`,
+					message: `Isolation (${isolationMode}) unavailable, switched to virtual workspace: ${reason.slice(0, 160)}`,
 					metadata: { requestedMode: isolationMode },
 				});
 				workspace = {
@@ -2595,7 +2598,7 @@ export async function runTaskWithIsolation(
 		workspace = { ...workspace, mode: 'virtual' };
 	}
 
-	// IDEA-09: Automatic Test & Lint Verification Gate before INPUT_REQUIRED (with 1 auto-repair turn)
+	// Automatic Test & Lint Verification Gate before INPUT_REQUIRED (with 1 auto-repair turn)
 	let gateReport: VerificationGateReport | undefined;
 	if (res.ok && diff && workspace && policyDecision.runGate) {
 		const isVirtual = workspace.mode === 'virtual';
@@ -2614,11 +2617,11 @@ export async function runTaskWithIsolation(
 				agentId: res.handledBy ?? null,
 				eventType: 'gate.retry',
 				severity: 'warn',
-				message: `Test & Lint Gate selhal — spouštím 1 automatickou opravu před předáním uživateli.`,
+				message: 'Test & Lint Gate failed — running 1 automatic repair attempt before user review.',
 			});
 			const repairReq: ExecutionRequest = {
 				...execReq,
-				prompt: `${req.prompt}\n\n### OPRAVA PO SELHALÉM VERIFIKAČNÍM GATE\nOprav následující chyby z lint/test kontroly:\n${failureSummary}`,
+				prompt: `${req.prompt}\n\n### REPAIR AFTER FAILED VERIFICATION GATE\nFix the following errors from lint/test verification:\n${failureSummary}`,
 			};
 			const repaired = req.agent
 				? await executeAgent(cfgDoc, req.agent, repairReq, hooks, hubStore)
@@ -2646,8 +2649,8 @@ export async function runTaskWithIsolation(
 			eventType: gateReport.passed ? 'gate.passed' : 'gate.failed',
 			severity: gateReport.passed ? 'success' : 'warn',
 			message: gateReport.passed
-				? `Verifikační brána (lint + test) prošla${gateReport.retried ? ' po automatické opravě' : ''}.`
-				: `Verifikační brána hlásí selhání (${gateReport.checks
+				? `Verification gate (lint + test) passed${gateReport.retried ? ' after automatic repair' : ''}.`
+				: `Verification gate reported failures (${gateReport.checks
 						.filter((c) => !c.ok)
 						.map((c) => c.name)
 						.join(', ')}).`,
@@ -2693,8 +2696,8 @@ export async function runTaskWithIsolation(
 			eventType: diff ? 'sandbox.diff_ready' : 'task.completed',
 			severity: diff ? 'warn' : 'success',
 			message: diff
-				? `Agent "${res.handledBy}" vygeneroval diff (${changedFiles.length} souborů) — připraveno k review.`
-				: `Úkol dokončen přes "${res.handledBy}" (${totalDuration}ms${res.hops ? `, ${res.hops} fallback hopů` : ''}).`,
+				? `Agent "${res.handledBy}" generated diff (${changedFiles.length} files) — ready for review.`
+				: `Task completed via "${res.handledBy}" (${totalDuration}ms${res.hops ? `, ${res.hops} fallback hops` : ''}).`,
 			durationMs: totalDuration,
 			metadata: {
 				hops: res.hops ?? 0,
@@ -2728,7 +2731,7 @@ export async function runTaskWithIsolation(
 	};
 }
 
-// --- IDEA-25: Shadow A/B Benchmark Runner Across Two Agents / Harnesses ---
+// --- Shadow A/B Benchmark Runner Across Two Agents / Harnesses ---
 
 function scoreShadowBranch(b: ShadowRunBranch): number {
 	if (!b.ok) return -1000;
@@ -2795,15 +2798,15 @@ export async function runShadowBenchmark(
 	const scoreA = scoreShadowBranch(branchA);
 	const scoreB = scoreShadowBranch(branchB);
 	let winner: 'A' | 'B' | 'tie' = 'tie';
-	let verdict = 'Vyrovnaný výsledek obou větví.';
+	let verdict = 'Even outcome between both branches.';
 
 	if (Math.abs(scoreA - scoreB) > 2) {
 		winner = scoreA > scoreB ? 'A' : 'B';
 		const winB = winner === 'A' ? branchA : branchB;
 		const loseB = winner === 'A' ? branchB : branchA;
 		verdict = !loseB.ok
-			? `${winB.agentId} dokončil úspěšně, zatímco ${loseB.agentId} selhal.`
-			: `${winB.agentId} vyhrál poměrem rychlosti (${winB.durationMs}ms vs ${loseB.durationMs}ms) a ceny ($${winB.estimatedCostUsd.toFixed(3)} vs $${loseB.estimatedCostUsd.toFixed(3)}).`;
+			? `${winB.agentId} succeeded while ${loseB.agentId} failed.`
+			: `${winB.agentId} won on speed (${winB.durationMs}ms vs ${loseB.durationMs}ms) and cost ($${winB.estimatedCostUsd.toFixed(3)} vs $${loseB.estimatedCostUsd.toFixed(3)}).`;
 	}
 
 	const record: ShadowBenchmarkResult = {

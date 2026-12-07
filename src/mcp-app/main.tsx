@@ -122,7 +122,7 @@ function McpAppSurface() {
 			});
 		} catch (err) {
 			if (seq !== loadSeq || isAbortError(err)) return;
-			setNotice(`Chyba načtení stavu koordinátoru: ${toErrorMessage(err)}`);
+			setNotice(`Failed to load coordinator state: ${toErrorMessage(err)}`);
 		}
 	};
 
@@ -194,10 +194,10 @@ function McpAppSurface() {
 				});
 				setNotice(
 					action === 'approve'
-						? `Patch schválen přes MCP Host (${selectedHunks.length} vybraných hunků).`
+						? `Patch approved via MCP Host (${selectedHunks.length} selected hunks).`
 						: action === 'reject'
-							? 'Patch zamítnut přes MCP Host.'
-							: 'Revize spuštěna přes MCP Host.',
+							? 'Patch rejected via MCP Host.'
+							: 'Revision triggered via MCP Host.',
 				);
 			} else {
 				const res = await reviewPatch(
@@ -209,10 +209,10 @@ function McpAppSurface() {
 				setNotice(
 					res.message
 						|| (action === 'approve'
-							? 'Patch schválen.'
+							? 'Patch approved.'
 							: action === 'reject'
-								? 'Patch zamítnut.'
-								: 'Revize dokončena.'),
+								? 'Patch rejected.'
+								: 'Revision completed.'),
 				);
 			}
 			await load();
@@ -228,12 +228,12 @@ function McpAppSurface() {
 			<header class="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
 				<div>
 					<h1 class="text-sm font-semibold text-slate-900">
-						Agent Hub — Interaktivní MCP App Diff &amp; Approval Widget
+						Agent Hub — Interactive MCP App Diff &amp; Approval Widget
 					</h1>
 					<div class="text-xs text-slate-500 font-mono">
 						{hostConnected()
-							? 'MCP Host Bridge připojen (Antigravity / Claude / Copilot · callServerTool)'
-							: 'Standalone / Preview režim'}{' '}
+							? 'MCP Host Bridge connected (Antigravity / Claude / Copilot · callServerTool)'
+							: 'Standalone / Preview mode'}{' '}
 						· SolidJS 2.x
 					</div>
 				</div>
@@ -242,7 +242,7 @@ function McpAppSurface() {
 					onClick={() => void load()}
 					class="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer whitespace-nowrap"
 				>
-					Obnovit
+					Refresh
 				</button>
 			</header>
 
@@ -257,32 +257,32 @@ function McpAppSurface() {
 
 			<Show
 				when={data()}
-				fallback={<div class="text-xs text-slate-500">Načítám stav koordinátoru...</div>}
+				fallback={<div class="text-xs text-slate-500">Loading coordinator state...</div>}
 			>
 				{(ov) => (
 					<div class="space-y-4">
 						<div class="grid grid-cols-4 gap-2 text-xs">
 							<div class="border border-slate-200 rounded-md p-2.5">
-								<div class="text-slate-500">Agenti</div>
+								<div class="text-slate-500">Agents</div>
 								<div class="mt-0.5 text-base font-semibold font-mono tabular-nums">
 									{ov().backends.filter((a) => a.breaker.status !== 'open').length}/
 									{ov().backends.length}
 								</div>
 							</div>
 							<div class="border border-slate-200 rounded-md p-2.5">
-								<div class="text-slate-500">Čekající diffy</div>
+								<div class="text-slate-500">Pending diffs</div>
 								<div class="mt-0.5 text-base font-semibold font-mono tabular-nums">
 									{ov().pendingApprovals.length}
 								</div>
 							</div>
 							<div class="border border-slate-200 rounded-md p-2.5">
-								<div class="text-slate-500">Paměť</div>
+								<div class="text-slate-500">Memory</div>
 								<div class="mt-0.5 text-base font-semibold font-mono tabular-nums">
 									{ov().memoriesCount}
 								</div>
 							</div>
 							<div class="border border-slate-200 rounded-md p-2.5">
-								<div class="text-slate-500">Checkpointy</div>
+								<div class="text-slate-500">Checkpoints</div>
 								<div class="mt-0.5 text-base font-semibold font-mono tabular-nums">
 									{ov().checkpointsCount}
 								</div>
@@ -297,7 +297,7 @@ function McpAppSurface() {
 								when={ov().pendingApprovals.length > 0}
 								fallback={
 									<div class="p-3 text-xs text-slate-500 border border-slate-200 rounded-md">
-										Žádné patche nečekají na schválení. Spusť izolovaný úkol v roli implementer pro
+										No patches awaiting approval. Run an isolated task in the implementer role for
 										hunk review.
 									</div>
 								}
@@ -332,7 +332,7 @@ function McpAppSurface() {
 																)}
 															</Show>
 															<Show when={task.pending?.networkPolicy}>
-																{(np) => <span class="text-slate-500">Síť: {np().mode}</span>}
+																{(np) => <span class="text-slate-500">Network: {np().mode}</span>}
 															</Show>
 															<span class="text-slate-500">{task.contextId}</span>
 														</div>
@@ -343,7 +343,7 @@ function McpAppSurface() {
 															role="alert"
 															class="p-2 text-xs bg-amber-50 border border-amber-200 rounded text-amber-900"
 														>
-															Kolize worktree ({conflicts().length}):{' '}
+															Worktree conflict ({conflicts().length}):{' '}
 															{conflicts()
 																.map((c) => c.overlappingFiles.join(', '))
 																.join(' | ')}
@@ -412,8 +412,8 @@ function McpAppSurface() {
 																	[task.id]: e.currentTarget.value,
 																}))
 															}
-															placeholder="Připomínka k revizi..."
-															aria-label="Připomínka k revizi patche"
+															placeholder="Revision feedback..."
+															aria-label="Patch revision feedback"
 															class="flex-1 h-8 px-2.5 text-xs bg-white border border-slate-300 rounded text-slate-900"
 														/>
 														<button
@@ -422,7 +422,7 @@ function McpAppSurface() {
 															onClick={() => handlePatch(task.id, 'revise')}
 															class="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
 														>
-															Revidovat
+															Revise
 														</button>
 													</div>
 
@@ -434,8 +434,8 @@ function McpAppSurface() {
 															class="px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded cursor-pointer"
 														>
 															{totalHunks() > 0
-																? `Schválit vybrané (${selected().length}/${totalHunks()})`
-																: 'Schválit patch'}
+																? `Approve selected (${selected().length}/${totalHunks()})`
+																: 'Approve patch'}
 														</button>
 														<button
 															type="button"
@@ -443,7 +443,7 @@ function McpAppSurface() {
 															onClick={() => handlePatch(task.id, 'reject')}
 															class="px-3 py-1.5 text-xs font-medium text-red-700 border border-red-300 hover:bg-red-50 rounded cursor-pointer"
 														>
-															Zahodit
+															Reject
 														</button>
 													</div>
 												</div>
@@ -455,7 +455,7 @@ function McpAppSurface() {
 						</div>
 
 						<div>
-							<h2 class="text-xs font-semibold text-slate-700 mb-1.5">Poslední události</h2>
+							<h2 class="text-xs font-semibold text-slate-700 mb-1.5">Recent Events</h2>
 							<div class="border border-slate-200 rounded-md divide-y divide-slate-100 text-xs">
 								<For each={ov().events.slice(0, 5)}>
 									{(ev) => (

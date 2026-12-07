@@ -38,7 +38,7 @@ test('Fallback strategy automatically fails over on simulated quota limit and em
 			cfg,
 			{
 				role: 'architect',
-				prompt: 'Navrhni sdílenou vrstvu paměti',
+				prompt: 'Design a shared memory layer',
 				contextId: 'ctx-fallback-test',
 				sourceHarness: 'claude-code',
 				simulateLimitAgents: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot'],
@@ -73,7 +73,7 @@ test('Implementer role with isolation generates unified diff for human-in-the-lo
 			cfg,
 			{
 				role: 'implementer',
-				prompt: 'Přidej kontrolu prahu kvóty',
+				prompt: 'Add a quota threshold check',
 				contextId: 'ctx-implementer-diff',
 				sourceHarness: 'opencode',
 				isolate: true,
@@ -112,7 +112,7 @@ test('Race and council strategies complete reliably via resilient fallback layer
 			cfg,
 			{
 				role: 'reviewer',
-				prompt: 'Zhodnoť bezpečnost sandboxu',
+				prompt: 'Evaluate sandbox security',
 				contextId: 'ctx-council-test',
 				simulateLimitAgents: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
 			},
@@ -120,7 +120,7 @@ test('Race and council strategies complete reliably via resilient fallback layer
 			s,
 		);
 		assert.equal(councilRes.ok, true);
-		assert.ok(councilRes.text.includes('Syntéza Rady agentů'));
+		assert.ok(councilRes.text.includes('Review panel synthesis completed:'));
 	} finally {
 		s.close();
 	}

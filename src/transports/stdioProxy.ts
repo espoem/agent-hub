@@ -88,7 +88,7 @@ export async function forwardMcpJsonRpcToDaemon(
 	if (!res.ok) {
 		const id = payload.id;
 		if (id !== undefined && id !== null) {
-			let errMsg = `HTTP ${res.status} z centrálního Agent Hub daemona`;
+			let errMsg = `HTTP ${res.status} from central Agent Hub daemon`;
 			try {
 				const parsed = JSON.parse(rawText) as { error?: string | { message?: string } };
 				if (typeof parsed.error === 'string') errMsg = parsed.error;
@@ -149,7 +149,7 @@ export function startMcpStdioBridge(
 				writeJsonLine(output, {
 					jsonrpc: '2.0',
 					id: null,
-					error: { code: -32700, message: 'Neplatný JSON-RPC vstup.' },
+					error: { code: -32700, message: 'Invalid JSON-RPC input.' },
 				});
 				return;
 			}
@@ -175,7 +175,7 @@ export function startMcpStdioBridge(
 							id: msg.id,
 							error: {
 								code: -32603,
-								message: `Chyba komunikace s centrálním Agent Hub daemonem (${daemonBaseUrl}): ${toErrorMessage(err)}`,
+								message: `Communication error with central Agent Hub daemon (${daemonBaseUrl}): ${toErrorMessage(err)}`,
 							},
 						});
 					}

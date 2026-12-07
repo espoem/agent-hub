@@ -110,12 +110,12 @@ export const debugLog = debuglog('agent-hub');
 export function loadConfig(configPath: string = getDefaultConfigPath()): HubConfig {
 	const raw: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-		throw new Error(`Neplatná konfigurace agentů v "${configPath}": očekáván JSON objekt.`);
+		throw new Error(`Invalid agent configuration in "${configPath}": expected a JSON object.`);
 	}
 	const rawObj = raw as Record<string, unknown>;
 	if ('roles' in rawObj || 'agents' in rawObj) {
 		throw new Error(
-			`Neplatná konfigurace agentů v "${configPath}": legacy klíče "roles"/"agents" již nejsou podporovány, použijte "roleProfiles" a "backends".`,
+			`Invalid agent configuration in "${configPath}": legacy keys "roles"/"agents" are no longer supported; use "roleProfiles" and "backends".`,
 		);
 	}
 	if (
@@ -124,12 +124,12 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		|| Array.isArray(rawObj.roleProfiles)
 	) {
 		throw new Error(
-			`Neplatná konfigurace agentů v "${configPath}": chybí nebo je neplatný objekt "roleProfiles".`,
+			`Invalid agent configuration in "${configPath}": missing or invalid "roleProfiles" object.`,
 		);
 	}
 	if (!rawObj.backends || typeof rawObj.backends !== 'object' || Array.isArray(rawObj.backends)) {
 		throw new Error(
-			`Neplatná konfigurace agentů v "${configPath}": chybí nebo je neplatný objekt "backends".`,
+			`Invalid agent configuration in "${configPath}": missing or invalid "backends" object.`,
 		);
 	}
 	const parsed = rawObj as Partial<HubConfig>;
@@ -879,7 +879,7 @@ export class HubStore {
 		};
 	}
 
-	// --- Unified Event Log (with IDEA-05 DLP Guard & IDEA-20 SHA-256 Hash-Chain) ---
+	// --- Unified Event Log (with DLP Guard & SHA-256 Hash-Chain) ---
 
 	appendEvent(input: AppendEventInput): UnifiedEvent {
 		return this.runInTransaction(() => {
@@ -1056,7 +1056,7 @@ export class HubStore {
 		}));
 	}
 
-	// --- Unified Memory (with IDEA-05 DLP Guard & IDEA-27 Batch Import) ---
+	// --- Unified Memory (with DLP Guard & Batch Import) ---
 
 	addMemory(input: AddMemoryInput): MemoryEntry & { dlpRedactedCount?: number } {
 		return this.runInTransaction(() => {
@@ -1161,8 +1161,8 @@ export class HubStore {
 				severity: dlpRedactedCount > 0 ? 'warn' : 'info',
 				message:
 					dlpRedactedCount > 0
-						? `DLP guard redigoval ${dlpRedactedCount} tajemství při zápisu paměti: ${entry.title}`
-						: `Uloženo do jednotné paměti (${entry.scope}/${entry.kind}): ${entry.title}`,
+						? `DLP guard redacted ${dlpRedactedCount} secret(s) on memory write: ${entry.title}`
+						: `Saved to unified memory (${entry.scope}/${entry.kind}): ${entry.title}`,
 				metadata: {
 					memoryId: entry.id,
 					tags: entry.tags,
@@ -1216,7 +1216,7 @@ export class HubStore {
 				harness: 'ui',
 				eventType: 'memory.bundle_imported',
 				severity: 'success',
-				message: `Importován šifrovaný .ahub balíček: ${imported} nových záznamů (${skippedDuplicates} duplicit přeskočeno).`,
+				message: `Imported encrypted .ahub bundle: ${imported} new entries (${skippedDuplicates} duplicates skipped).`,
 				metadata: { imported, skippedDuplicates },
 			});
 
@@ -1288,7 +1288,7 @@ export class HubStore {
 	}
 
 	/**
-	 * IDEA-03: Hybrid FTS5 (BM25) + Local Vector Cosine Similarity search over unified memory.
+	 * Hybrid FTS5 (BM25) + Local Vector Cosine Similarity search over unified memory.
 	 */
 	hybridSearchMemories(
 		query: string,
@@ -1377,7 +1377,7 @@ export class HubStore {
 	}
 
 	/**
-	 * IDEA-18: Explicit memory staleness sweep (TTL expiration + git diff changes on bound files).
+	 * Explicit memory staleness sweep (TTL expiration + git diff changes on bound files).
 	 */
 	detectStaleMemories(
 		repoDir: string = process.cwd(),
@@ -1395,16 +1395,16 @@ export class HubStore {
 		for (const mem of all) {
 			let reason: string | null = null;
 			if (mem.expiresAt && Date.parse(mem.expiresAt) <= nowMs) {
-				reason = `Vypršelo TTL (${mem.expiresAt.slice(0, 16)}).`;
+				reason = `TTL expired (${mem.expiresAt.slice(0, 16)}).`;
 			} else if (mem.boundFiles.length > 0) {
 				const missing = mem.boundFiles.filter((f) => !existsSync(resolve(repoDir, f)));
 				if (missing.length > 0) {
-					reason = `Navázané soubory již neexistují: ${missing.join(', ')}`;
+					reason = `Bound files no longer exist: ${missing.join(', ')}`;
 				} else if (mem.boundCommit) {
 					const changedSince = getChangedFilesSinceCommit(repoDir, mem.boundCommit);
 					const hit = mem.boundFiles.filter((f) => changedSince.has(f));
 					if (hit.length > 0) {
-						reason = `Navázané soubory se změnily od commitu ${mem.boundCommit}: ${hit.join(', ')}`;
+						reason = `Bound files changed since commit ${mem.boundCommit}: ${hit.join(', ')}`;
 					}
 				}
 			}
@@ -1419,7 +1419,7 @@ export class HubStore {
 						harness: 'ui',
 						eventType: 'memory.stale_detected',
 						severity: 'warn',
-						message: `Paměť "${mem.title}" označena jako zastaralá: ${reason}`,
+						message: `Memory "${mem.title}" marked stale: ${reason}`,
 						metadata: { memoryId: mem.id, version: mem.version, reason },
 					});
 				}
@@ -1430,7 +1430,7 @@ export class HubStore {
 	}
 
 	/**
-	 * IDEA-18: Revalidates a memory entry, bumps its explicit version, refreshes TTL & bound commit.
+	 * Revalidates a memory entry, bumps its explicit version, refreshes TTL & bound commit.
 	 */
 	revalidateMemory(
 		id: string,
@@ -1488,7 +1488,7 @@ export class HubStore {
 				harness: 'ui',
 				eventType: 'memory.revalidated',
 				severity: 'success',
-				message: `Paměť "${prev.title}" revalidována na verzi v${nextVersion}.`,
+				message: `Memory "${prev.title}" revalidated to v${nextVersion}.`,
 				metadata: { memoryId: id, version: nextVersion },
 			});
 
@@ -1524,7 +1524,7 @@ export class HubStore {
 		});
 	}
 
-	// --- Cross-Harness Handoff Capsules (with IDEA-05 DLP & IDEA-06 Semantic Compaction) ---
+	// --- Cross-Harness Handoff Capsules (with DLP & Semantic Compaction) ---
 
 	createHandoffCapsule(input: {
 		contextId: string;
@@ -1558,10 +1558,10 @@ export class HubStore {
 			safeNote ? `Operator Note: ${safeNote}` : '',
 			'',
 			'--- Shared Unified Memory ---',
-			memLines.length > 0 ? memLines.join('\n') : '(žádné paměťové záznamy)',
+			memLines.length > 0 ? memLines.join('\n') : '(no memory entries)',
 			'',
 			'--- Recent Cross-Harness Conversation Turns ---',
-			turnLines.length > 0 ? turnLines.join('\n') : '(nové vlákno)',
+			turnLines.length > 0 ? turnLines.join('\n') : '(new thread)',
 			'=== END HANDOFF CAPSULE ===',
 		]
 			.filter((l) => l !== '')
@@ -1591,10 +1591,10 @@ export class HubStore {
 		}
 
 		const summary = [
-			`Přenos kontextu "${input.contextId}" z harnessu ${input.fromHarness} -> ${input.toHarness}.`,
-			`Důvod: ${safeReason}.`,
-			safeNote ? `Poznámka: ${safeNote}` : '',
-			`Přibaleno ${memories.length} záznamů z paměti a ${turns.length} kroků (${compacted ? `komprese -${savedTokensPercent} %, ~${estimatedTokens} tokenů` : `~${estimatedTokens} tokenů`}).`,
+			`Context transfer "${input.contextId}" from harness ${input.fromHarness} -> ${input.toHarness}.`,
+			`Reason: ${safeReason}.`,
+			safeNote ? `Note: ${safeNote}` : '',
+			`Bundled ${memories.length} memory entries and ${turns.length} turns (${compacted ? `compacted -${savedTokensPercent}%, ~${estimatedTokens} tokens` : `~${estimatedTokens} tokens`}).`,
 		]
 			.filter(Boolean)
 			.join(' ');
@@ -1625,7 +1625,7 @@ export class HubStore {
 			harness: input.toHarness,
 			eventType: 'harness.handoff',
 			severity: 'warn',
-			message: `Handoff ${input.fromHarness} -> ${input.toHarness} (${safeReason}${compacted ? ` · komprese -${savedTokensPercent} %` : ''})`,
+			message: `Handoff ${input.fromHarness} -> ${input.toHarness} (${safeReason}${compacted ? ` · compacted -${savedTokensPercent}%` : ''})`,
 			metadata: {
 				handoffId: id,
 				fromHarness: input.fromHarness,
@@ -1678,7 +1678,7 @@ export class HubStore {
 		}));
 	}
 
-	// --- IDEA-10: FinOps Budgets & Cost Caps ---
+	// --- FinOps Budgets & Cost Caps ---
 
 	seedDefaultBudgetsIfEmpty(): void {
 		const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM finops_budgets').get() as
@@ -1753,7 +1753,7 @@ export class HubStore {
 			harness: input.harness,
 			eventType: 'finops.budget_updated',
 			severity: 'info',
-			message: `Aktualizován FinOps strop pro ${input.harness}: denní $${input.dailyLimitUsd.toFixed(2)}, týdenní $${input.weeklyLimitUsd.toFixed(2)}`,
+			message: `Updated FinOps budget cap for ${input.harness}: daily $${input.dailyLimitUsd.toFixed(2)}, weekly $${input.weeklyLimitUsd.toFixed(2)}`,
 			metadata: {
 				harness: input.harness,
 				dailyLimitUsd: input.dailyLimitUsd,
@@ -1818,7 +1818,7 @@ export class HubStore {
 		});
 	}
 
-	// --- IDEA-21: Semantic Cache for Read-Only Scout Queries ---
+	// --- Semantic Cache for Read-Only Scout Queries ---
 
 	getScoutCache(
 		cacheKey: string,
@@ -1882,7 +1882,7 @@ export class HubStore {
 			harness: 'ui',
 			eventType: 'cache.scout_cleared',
 			severity: 'info',
-			message: `Vyčištěna sémantická cache role scout (${Number(res.changes)} položek).`,
+			message: `Cleared scout semantic cache (${Number(res.changes)} entries).`,
 		});
 		return Number(res.changes);
 	}
@@ -1965,7 +1965,7 @@ export class HubStore {
 						? Math.max(computed, opts.cooldownMs)
 						: computed;
 				openUntil = now + cooldown;
-				debugLog('Circuit OPEN pro %s na %ds (trip #%d)', key, Math.round(cooldown / 1000), trips);
+				debugLog('Circuit OPEN for %s for %ds (trip #%d)', key, Math.round(cooldown / 1000), trips);
 			}
 
 			this.db
@@ -1987,7 +1987,7 @@ export class HubStore {
 					agentId: key.split('::')[0],
 					eventType: 'breaker.open',
 					severity: 'error',
-					message: `Circuit breaker OPEN pro "${key}" na ${Math.round(cooldown / 1000)}s (${String(errorText).slice(0, 120)})`,
+					message: `Circuit breaker OPEN for "${key}" for ${Math.round(cooldown / 1000)}s (${String(errorText).slice(0, 120)})`,
 					metadata: { key, trips, cooldownSec: Math.round(cooldown / 1000) },
 				});
 			}
@@ -1998,7 +1998,7 @@ export class HubStore {
 
 	tripBreaker(
 		key: string,
-		reason = 'Ručně otevřený circuit breaker (test fallbacku)',
+		reason = 'Manually tripped circuit breaker (fallback test)',
 		cooldownSec = 180,
 	): void {
 		const now = Date.now();
@@ -2020,7 +2020,7 @@ export class HubStore {
 			agentId: key.split('::')[0],
 			eventType: 'breaker.manual_trip',
 			severity: 'warn',
-			message: `Ručně otevřen circuit breaker "${key}" na ${cooldownSec}s: ${reason}`,
+			message: `Manually tripped circuit breaker "${key}" for ${cooldownSec}s: ${reason}`,
 			metadata: { key, cooldownSec },
 		});
 	}
@@ -2032,17 +2032,17 @@ export class HubStore {
 				harness: 'ui',
 				eventType: 'breaker.reset',
 				severity: 'success',
-				message: 'Všechny circuit breakery byly resetovány.',
+				message: 'All circuit breakers have been reset.',
 			});
-			return 'Všechny circuit breakery byly resetovány.';
+			return 'All circuit breakers have been reset.';
 		}
 		const res = this.db
 			.prepare('DELETE FROM breakers WHERE key = ? OR key LIKE ?')
 			.run(target, `${target}::%`);
 		const msg =
 			Number(res.changes) > 0
-				? `Resetováno ${res.changes} záznamů pro "${target}".`
-				: `Pro "${target}" nebyl aktivní žádný záznam.`;
+				? `Reset ${res.changes} breaker record(s) for "${target}".`
+				: `No active breaker record found for "${target}".`;
 		this.appendEvent({
 			harness: 'ui',
 			agentId: target,
@@ -2183,7 +2183,7 @@ export class HubStore {
 				agentId: turn.agentId ?? null,
 				eventType: 'dlp.session_redacted',
 				severity: 'warn',
-				message: `DLP guard redigoval ${dlp.totalRedacted} tajemství v historii konverzace (${contextId}).`,
+				message: `DLP guard redacted ${dlp.totalRedacted} secret(s) in conversation history (${contextId}).`,
 				metadata: { rules: dlp.matches.map((m) => m.rule) },
 				extraDlpRedactions: dlp.totalRedacted,
 			});
@@ -2299,7 +2299,7 @@ export class HubStore {
 				agentId: record.handledBy ?? null,
 				eventType: 'dlp.task_redacted',
 				severity: 'warn',
-				message: `DLP guard redigoval ${totalRedacted} tajemství při ukládání úkolu ${record.id.slice(0, 12)}.`,
+				message: `DLP guard redacted ${totalRedacted} secret(s) while saving task ${record.id.slice(0, 12)}.`,
 				extraDlpRedactions: totalRedacted,
 			});
 		}
@@ -2345,7 +2345,7 @@ export class HubStore {
 		};
 	}
 
-	// --- IDEA-12: Recent Telemetry Samples for Adaptive EWMA Ranking ---
+	// --- Recent Telemetry Samples for Adaptive EWMA Ranking ---
 
 	getRecentTelemetrySamples(windowMinutes = 60): TelemetrySample[] {
 		const cutoff = Date.now() - windowMinutes * 60_000;
@@ -2363,7 +2363,7 @@ export class HubStore {
 		}));
 	}
 
-	// --- IDEA-02: Immutable Checkpoints & Cross-Harness Replay ---
+	// --- Immutable Checkpoints & Cross-Harness Replay ---
 
 	createCheckpoint(input: {
 		contextId: string;
@@ -2386,7 +2386,7 @@ export class HubStore {
 		const changedFiles = input.changedFiles ?? pausedTask?.pending?.changedFiles ?? [];
 		const gitHead = getGitHeadShort(input.repoDir ?? process.cwd());
 		const safeNote = redactSecrets(
-			input.note?.trim() || 'Snapshot stavu pro přenos mezi harnessy',
+			input.note?.trim() || 'State snapshot for cross-harness transfer',
 		).redacted;
 
 		this.db
@@ -2412,7 +2412,7 @@ export class HubStore {
 			harness: input.sourceHarness,
 			eventType: 'checkpoint.created',
 			severity: 'info',
-			message: `Vytvořen neměnný checkpoint ${id} (cursor #${eventCursorId}, ${memories.length} pamětí${changedFiles.length ? `, ${changedFiles.length} změn` : ''}).`,
+			message: `Created immutable checkpoint ${id} (cursor #${eventCursorId}, ${memories.length} memories${changedFiles.length ? `, ${changedFiles.length} changes` : ''}).`,
 			metadata: { checkpointId: id, eventCursorId, memoryCount: memories.length, changedFiles },
 		});
 
@@ -2466,7 +2466,7 @@ export class HubStore {
 		return this.runInTransaction(() => {
 			const checkpoint = this.getCheckpoint(id);
 			if (!checkpoint) {
-				throw new Error(`Checkpoint "${id}" nebyl nalezen.`);
+				throw new Error(`Checkpoint "${id}" not found.`);
 			}
 
 			const existing = this.queryMemories({ limit: 200 });
@@ -2508,16 +2508,16 @@ export class HubStore {
 				'=== AGENT HUB CHECKPOINT REPLAY ===',
 				`Checkpoint: ${checkpoint.id} (${checkpoint.createdAt})`,
 				`Context: ${checkpoint.contextId} | ${checkpoint.sourceHarness} -> ${targetHarness}`,
-				`Event Cursor: #${checkpoint.eventCursorId} (nových událostí po snapshotu: ${eventsSinceCursor})`,
+				`Event Cursor: #${checkpoint.eventCursorId} (events since snapshot: ${eventsSinceCursor})`,
 				checkpoint.gitHead ? `Git HEAD: ${checkpoint.gitHead}` : '',
-				`Poznámka: ${checkpoint.note}`,
+				`Note: ${checkpoint.note}`,
 				'',
-				`Obnovené paměti (${checkpoint.memorySnapshot.length}):`,
+				`Restored memories (${checkpoint.memorySnapshot.length}):`,
 				...checkpoint.memorySnapshot
 					.slice(0, 8)
 					.map((m) => `- [${m.scope}/${m.kind}] ${m.title}: ${m.content.slice(0, 180)}`),
 				checkpoint.gitPatch
-					? `\nPřiložený git patch (${checkpoint.changedFiles.join(', ')}):\n${checkpoint.gitPatch.slice(0, 1400)}`
+					? `\nAttached git patch (${checkpoint.changedFiles.join(', ')}):\n${checkpoint.gitPatch.slice(0, 1400)}`
 					: '',
 				'=== END CHECKPOINT REPLAY ===',
 			]
@@ -2529,7 +2529,7 @@ export class HubStore {
 				harness: targetHarness,
 				eventType: 'checkpoint.replayed',
 				severity: 'success',
-				message: `Checkpoint ${checkpoint.id} přehrán do harnessu ${targetHarness} (obnoveno ${restoredMemories} pamětí, cursor #${checkpoint.eventCursorId}).`,
+				message: `Replayed checkpoint ${checkpoint.id} into harness ${targetHarness} (restored ${restoredMemories} memories, cursor #${checkpoint.eventCursorId}).`,
 				metadata: {
 					checkpointId: checkpoint.id,
 					fromHarness: checkpoint.sourceHarness,
@@ -2550,7 +2550,7 @@ export class HubStore {
 		});
 	}
 
-	// --- IDEA-07: Routing Policy DSL Persistence ---
+	// --- Routing Policy DSL Persistence ---
 
 	seedDefaultPoliciesIfEmpty(): void {
 		const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM routing_policies').get() as
@@ -2604,7 +2604,7 @@ export class HubStore {
 			harness: 'ui',
 			eventType: 'policy.updated',
 			severity: 'info',
-			message: `Uloženo routing pravidlo "${full.name}" (priorita ${full.priority}, role ${full.targetRole ?? 'výchozí'}).`,
+			message: `Saved routing policy "${full.name}" (priority ${full.priority}, role ${full.targetRole ?? 'default'}).`,
 			metadata: { policyId: full.id, fileGlobs: full.fileGlobs },
 		});
 		return full;
@@ -2615,7 +2615,7 @@ export class HubStore {
 		return Number(res.changes) > 0;
 	}
 
-	// --- IDEA-26: Autonomous Scheduled Jobs (Cron & Git Hooks) ---
+	// --- Autonomous Scheduled Jobs (Cron & Git Hooks) ---
 
 	seedDefaultScheduledJobsIfEmpty(): void {
 		const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM scheduled_jobs').get() as
@@ -2629,23 +2629,23 @@ export class HubStore {
 		> = [
 			{
 				id: 'job-nightly-audit',
-				name: 'Noční audit paměti a závislostí',
+				name: 'Nightly memory & dependency audit',
 				triggerType: 'cron',
 				cronExpr: '0 2 * * *',
 				gitHook: null,
 				role: 'scout',
-				prompt: 'Zkontroluj zastaralé záznamy v jednotné paměti a shrň stav projektu.',
+				prompt: 'Check stale entries in unified memory and summarize project status.',
 				enabled: false,
 				nextRunAt: computeNextCronRun('0 2 * * *'),
 			},
 			{
 				id: 'job-prepush-reviewer',
-				name: 'Pre-push bezpečnostní review',
+				name: 'Pre-push security review',
 				triggerType: 'git-hook',
 				cronExpr: null,
 				gitHook: 'pre-push',
 				role: 'reviewer',
-				prompt: 'Zhodnoť bezpečnostní dopady změn před odesláním commitu.',
+				prompt: 'Assess security impact of pending changes before pushing commits.',
 				enabled: false,
 				nextRunAt: null,
 			},
@@ -2756,7 +2756,7 @@ export class HubStore {
 
 		const saved = this.getScheduledJob(id);
 		if (!saved) {
-			throw new Error(`Plánovaná úloha "${id}" nebyla uložena.`);
+			throw new Error(`Scheduled job "${id}" could not be saved.`);
 		}
 		return saved;
 	}
@@ -2796,12 +2796,12 @@ export class HubStore {
 			harness: 'ui',
 			eventType: status === 'ok' ? 'scheduler.job_completed' : 'scheduler.job_failed',
 			severity: status === 'ok' ? 'success' : 'error',
-			message: `Plánovaná úloha ${id} dokončena (${status}).`,
+			message: `Scheduled job ${id} completed (${status}).`,
 			metadata: { jobId: id, nextRunAt },
 		});
 	}
 
-	// --- IDEA-25: Shadow A/B Benchmark Persistence ---
+	// --- Shadow A/B Benchmark Persistence ---
 
 	saveBenchmark(result: ShadowBenchmarkResult): ShadowBenchmarkResult {
 		this.db
@@ -2822,7 +2822,7 @@ export class HubStore {
 			harness: 'ui',
 			eventType: 'benchmark.completed',
 			severity: 'info',
-			message: `Shadow A/B benchmark (${result.branchA.agentId} vs ${result.branchB.agentId}): vítěz ${result.winner}.`,
+			message: `Shadow A/B benchmark (${result.branchA.agentId} vs ${result.branchB.agentId}): winner ${result.winner}.`,
 			metadata: {
 				benchmarkId: result.id,
 				winner: result.winner,
@@ -2847,9 +2847,9 @@ export class HubStore {
 		const runtime = getRuntimeContext();
 		const lines: string[] = [
 			`SQLite DB: ${this.dbPath}`,
-			`Node.js: ${process.version} | Self agent: ${runtime.selfAgent || '(nenastaveno)'} | Depth: ${runtime.depth}/${cfgDoc.defaults.maxDepth}`,
+			`Node.js: ${process.version} | Self agent: ${runtime.selfAgent || '(not set)'} | Depth: ${runtime.depth}/${cfgDoc.defaults.maxDepth}`,
 			'',
-			'Role a strategie:',
+			'Roles and strategies:',
 			...Object.entries(cfgDoc.roleProfiles).map(([r, c]) => {
 				const strat = c.strategy ?? 'fallback';
 				const targets =
@@ -2862,21 +2862,21 @@ export class HubStore {
 				return `- ${r} [${strat}${flags ? `/${flags}` : ''}]: ${targets}`;
 			}),
 			'',
-			'Kvóty (klouzavé okno):',
+			'Quotas (rolling window):',
 		];
 
 		for (const [id, cfg] of Object.entries(cfgDoc.backends)) {
 			if (!cfg.quota) continue;
 			const q = this.checkQuota(id, cfg.quota);
 			lines.push(
-				`- ${id} (${cfg.harness}): ${q.used}/${q.max} za ${q.windowMinutes}m${q.allowed ? '' : ' [VYČERPÁNO]'}`,
+				`- ${id} (${cfg.harness}): ${q.used}/${q.max} in ${q.windowMinutes}m${q.allowed ? '' : ' [EXHAUSTED]'}`,
 			);
 		}
 
-		lines.push('', 'Circuit breakery:');
+		lines.push('', 'Circuit breakers:');
 		const breakers = this.listBreakers();
 		if (breakers.length === 0) {
-			lines.push('- Všechny agenty a modely jsou zdravé (CLOSED).');
+			lines.push('- All agents and models are healthy (CLOSED).');
 		} else {
 			for (const b of breakers) {
 				const st =
@@ -2884,15 +2884,15 @@ export class HubStore {
 						? `OPEN (${Math.ceil((b.open_until - now) / 1000)}s)`
 						: b.open_until > 0
 							? 'HALF-OPEN'
-							: 'CLOSED (s chybou)';
+							: 'CLOSED (with error)';
 				lines.push(`- ${b.key}: ${st} | trips=${b.trips} | last="${b.last_error}"`);
 			}
 		}
 
-		lines.push('', 'Telemetrie (posledních 24 h):');
+		lines.push('', 'Telemetry (last 24h):');
 		const stats = this.getTelemetrySummary(24);
 		if (stats.length === 0) {
-			lines.push('- Zatím žádná volání.');
+			lines.push('- No calls recorded yet.');
 		} else {
 			for (const s of stats) {
 				const rate = s.total > 0 ? Math.round((s.ok_count / s.total) * 100) : 0;
@@ -2909,10 +2909,7 @@ export class HubStore {
 		const evtCount = Number(
 			(this.db.prepare('SELECT COUNT(*) AS cnt FROM events').get() as { cnt?: number })?.cnt ?? 0,
 		);
-		lines.push(
-			'',
-			`Jednotná paměť: ${memCount} záznamů | Jednotný log událostí: ${evtCount} událostí`,
-		);
+		lines.push('', `Unified memory: ${memCount} entries | Unified event log: ${evtCount} events`);
 
 		return lines.join('\n');
 	}
@@ -2937,10 +2934,10 @@ export class HubStore {
 			contextId: ctxAuth,
 			sourceHarness: 'claude-code',
 			sourceAgent: 'claude-sub',
-			title: 'Jednotný protokol MCP + A2A + ACP nad jedním SQLite WAL jádrem',
+			title: 'Unified MCP + A2A + ACP protocol over a single SQLite WAL core',
 			content:
-				'Všechny transporty (MCP Streamable HTTP/stdio, A2A HTTP+SSE, ACP stdio) sdílí jednu SQLite databázi v režimu WAL, aby kvóty, breakery a kontexty byly okamžitě konzistentní napříč procesy.',
-			tags: ['architektura', 'sqlite', 'wal'],
+				'All transports (MCP Streamable HTTP/stdio, A2A HTTP+SSE, ACP stdio) share one SQLite database in WAL mode so quotas, breakers, and contexts stay immediately consistent across processes.',
+			tags: ['architecture', 'sqlite', 'wal'],
 			pinned: true,
 			confidence: 0.98,
 		});
@@ -2951,9 +2948,9 @@ export class HubStore {
 			contextId: ctxAuth,
 			sourceHarness: 'antigravity',
 			sourceAgent: 'antigravity',
-			title: 'Zákaz Reactu — frontend výhradně v SolidJS 2.x + TypeScript',
+			title: 'No React — frontend exclusively in SolidJS 2.x + TypeScript',
 			content:
-				'Veškeré UI i MCP App kontrolní panely používají solid-js 2.x, @solidjs/web a @solidjs/vite-plugin s jemnozrnnou reaktivitou bez Virtual DOM.',
+				'All UI and MCP App control panels use solid-js 2.x, @solidjs/web, and @solidjs/vite-plugin with fine-grained reactivity and no Virtual DOM.',
 			tags: ['solidjs', 'frontend', 'mcp-app'],
 			pinned: true,
 			confidence: 1.0,
@@ -2965,9 +2962,9 @@ export class HubStore {
 			contextId: ctxAuth,
 			sourceHarness: 'opencode',
 			sourceAgent: 'opencode-go',
-			title: 'Stav migrace OAuth middleware při přechodu z Claude Code na OpenCode',
+			title: 'OAuth middleware migration state on handoff from Claude Code to OpenCode',
 			content:
-				'Claude Code dokončil návrh rozhraní TokenVerifier a dosáhl 5h kvóty. OpenCode převzal implementaci v izolovaném git worktree a připravil diff s jednotkovými testy.',
+				'Claude Code completed the TokenVerifier interface design and reached its 5h quota. OpenCode resumed implementation in an isolated git worktree and prepared a diff with unit tests.',
 			tags: ['handoff', 'auth', 'worktree'],
 			pinned: false,
 			confidence: 0.92,
@@ -2979,9 +2976,9 @@ export class HubStore {
 			contextId: ctxSearch,
 			sourceHarness: 'pi',
 			sourceAgent: 'pi',
-			title: 'Povinný INPUT_REQUIRED gate pro všechny write operace role implementer',
+			title: 'Mandatory INPUT_REQUIRED gate for all implementer write operations',
 			content:
-				'Každý zápis do kódu musí projít přes git worktree + Seatbelt/bwrap sandbox a vrátit unified diff ke schválení před aplikací přes git apply.',
+				'Every code write must go through a git worktree + Seatbelt/bwrap sandbox and return a unified diff for approval before applying via git apply.',
 			tags: ['sandbox', 'security', 'diff'],
 			pinned: false,
 			confidence: 0.95,
@@ -2991,20 +2988,20 @@ export class HubStore {
 		this.appendUnifiedTurn(ctxAuth, {
 			role: 'user',
 			content:
-				'Navrhni přechod na sdílenou paměť a automatický fallback mezi claude-code, antigravity a opencode.',
+				'Design a transition to shared memory and automatic fallback across claude-code, antigravity, and opencode.',
 			harness: 'claude-code',
 		});
 		this.appendUnifiedTurn(ctxAuth, {
 			role: 'assistant',
 			content:
-				'Navrhl jsem vrstvený router s WAL SQLite storem, klouzavými kvótami a přenosnou handoff kapslí.',
+				'Designed a layered router with a WAL SQLite store, rolling quotas, and portable handoff capsules.',
 			harness: 'claude-code',
 			agentId: 'claude-sub',
 		});
 		this.appendUnifiedTurn(ctxAuth, {
 			role: 'user',
 			content:
-				'Pokračuj v implementaci v izolovaném worktree, i když primární agent narazí na limit.',
+				'Continue implementation in an isolated worktree even if the primary agent hits a limit.',
 			harness: 'opencode',
 		});
 
@@ -3056,8 +3053,8 @@ export class HubStore {
 			contextId: ctxAuth,
 			fromHarness: 'claude-code',
 			toHarness: 'opencode',
-			reason: 'Klouzavý limit claude-sub (25/25 za 300m) — automatický fallback vrstvy',
-			note: 'Zachovat izolaci git worktree a vyžadovat schválení diffu.',
+			reason: 'Rolling limit on claude-sub (25/25 in 300m) — automatic layer fallback',
+			note: 'Keep git worktree isolation and require diff approval.',
 		});
 
 		// Seed a realistic completed task and a pending INPUT_REQUIRED task
@@ -3086,9 +3083,9 @@ export class HubStore {
 			sourceHarness: 'opencode',
 			handledBy: 'opencode-go',
 			outputText:
-				'Implementován práh 85 % pro prediktivní pre-handoff před vyčerpáním kvóty agenta. Změna byla vytvořena v izolovaném worktree a čeká na schválení.',
+				'Implemented 85% predictive pre-handoff threshold before agent quota exhaustion. Change created in isolated worktree and awaiting approval.',
 			diffText: sampleDiff,
-			statusText: 'Čeká na ruční schválení patche (1 změněný soubor).',
+			statusText: 'Awaiting manual patch approval (1 changed file).',
 			pending: {
 				workDir: '/tmp/agent-hub-ws/demo-virtual',
 				repoDir: process.cwd(),
@@ -3099,7 +3096,7 @@ export class HubStore {
 				req: {
 					taskId: 'task-seed-review',
 					role: 'implementer',
-					prompt: 'Přidej prediktivní pre-handoff práh 85 % do rateGuard.ts',
+					prompt: 'Add 85% predictive pre-handoff threshold to rateGuard.ts',
 					contextId: ctxAuth,
 					sourceHarness: 'opencode',
 					isolate: true,
@@ -3110,12 +3107,12 @@ export class HubStore {
 				{
 					messageId: 'm-seed-1',
 					role: 'user',
-					text: 'Přidej prediktivní pre-handoff práh 85 % do rateGuard.ts',
+					text: 'Add 85% predictive pre-handoff threshold to rateGuard.ts',
 				},
 				{
 					messageId: 'm-seed-2',
 					role: 'agent',
-					text: 'Diff připraven v izolovaném worktree a čeká na schválení.',
+					text: 'Diff prepared in isolated worktree and awaiting approval.',
 				},
 			],
 			updatedAt: new Date().toISOString(),
@@ -3129,13 +3126,13 @@ export class HubStore {
 			eventType: 'sandbox.diff_ready',
 			severity: 'warn',
 			message:
-				'Izolovaný patch připraven ke schválení (TASK_STATE_INPUT_REQUIRED): M src/middleware/rateGuard.ts',
+				'Isolated patch ready for approval (TASK_STATE_INPUT_REQUIRED): M src/middleware/rateGuard.ts',
 			durationMs: 2640,
 			metadata: { changedFiles: ['M src/middleware/rateGuard.ts'], mode: 'worktree' },
 		});
 	}
 
-	// --- IDEA-29: Configurable Sandbox Runtime (srt, microsandbox, docker, podman, seatbelt, bwrap) ---
+	// --- Configurable Sandbox Runtime (srt, microsandbox, docker, podman, seatbelt, bwrap) ---
 
 	getSandboxConfig(fallback?: Partial<SandboxRuntimeConfig> | null): SandboxRuntimeConfig {
 		const row = this.db
@@ -3165,7 +3162,7 @@ export class HubStore {
 			harness: 'ui',
 			eventType: 'sandbox.config_updated',
 			severity: 'info',
-			message: `Konfigurace sandboxu uložena: výchozí režim "${normalized.defaultMode}", pořadí auto [${normalized.autoPreference.join(' -> ')}].`,
+			message: `Sandbox configuration saved: default mode "${normalized.defaultMode}", auto preference [${normalized.autoPreference.join(' -> ')}].`,
 			metadata: {
 				defaultMode: normalized.defaultMode,
 				srtEnabled: normalized.srt.enabled,
@@ -3210,14 +3207,14 @@ export class HubStore {
 			severity: 'info',
 			message:
 				mode === 'cross-harness-official-cli'
-					? 'Režim ToS koordinace přepnut na "cross-harness-official-cli" (oficiální CLI napříč harnessy + per-vendor FIFO fronta).'
-					: 'Režim ToS koordinace přepnut na "strict-api-only" (paralelní race/council/DAG vyžadují API klíč nebo lokální vrstvu).',
+					? 'ToS coordination mode switched to "cross-harness-official-cli" (official CLIs across harnesses + per-vendor FIFO queue).'
+					: 'ToS coordination mode switched to "strict-api-only" (parallel race/council/DAG require an API key or local layer).',
 			metadata: { mode },
 		});
 		return mode;
 	}
 
-	// --- IDEA-17: Hierarchical DAG Orchestrator Runs ---
+	// --- Hierarchical DAG Orchestrator Runs ---
 
 	saveDagRun(run: DagRunRecord): DagRunRecord {
 		this.db
@@ -3248,7 +3245,7 @@ export class HubStore {
 		return row ? safeJsonParse<DagRunRecord | null>(row.result_json, null) : null;
 	}
 
-	// --- IDEA-28: A2A Federation Peers ---
+	// --- A2A Federation Peers ---
 
 	#mapFederationPeerRow(r: Record<string, unknown>): FederationPeerRecord {
 		return {
@@ -3335,13 +3332,13 @@ export class HubStore {
 			harness: 'a2a',
 			eventType: 'federation.peer_saved',
 			severity: 'info',
-			message: `Uložen federovaný A2A peer "${input.name.trim()}" (${input.url.trim()}, auth: ${input.authMode}).`,
+			message: `Saved federated A2A peer "${input.name.trim()}" (${input.url.trim()}, auth: ${input.authMode}).`,
 			metadata: { peerId: id, roles, authMode: input.authMode, enabled },
 		});
 
 		const saved = this.getFederationPeer(id);
 		if (!saved) {
-			throw new Error(`Nepodařilo se načíst uložený A2A peer "${id}".`);
+			throw new Error(`Failed to load saved A2A peer "${id}".`);
 		}
 		return saved;
 	}
@@ -3353,7 +3350,7 @@ export class HubStore {
 				harness: 'a2a',
 				eventType: 'federation.peer_deleted',
 				severity: 'warn',
-				message: `Odstraněn federovaný A2A peer "${id}".`,
+				message: `Removed federated A2A peer "${id}".`,
 				metadata: { peerId: id },
 			});
 			return true;
@@ -3505,7 +3502,7 @@ export class HubStore {
 				agentId: record.agentId,
 				eventType: 'dlp.worker_run_redacted',
 				severity: 'warn',
-				message: `DLP guard redigoval ${totalRedactions} tajemství v worker_run ${record.id.slice(0, 12)}.`,
+				message: `DLP guard redacted ${totalRedactions} secret(s) in worker_run ${record.id.slice(0, 12)}.`,
 				extraDlpRedactions: totalRedactions,
 			});
 		}
@@ -3584,7 +3581,7 @@ export class HubStore {
 				agentId: existing.agent_id,
 				eventType: 'dlp.worker_run_redacted',
 				severity: 'warn',
-				message: `DLP guard redigoval ${newRedactions} tajemství ve výstupu worker_run ${id.slice(0, 12)}.`,
+				message: `DLP guard redacted ${newRedactions} secret(s) in worker_run ${id.slice(0, 12)} output.`,
 				extraDlpRedactions: newRedactions,
 			});
 		}
@@ -4163,7 +4160,7 @@ export class HubStore {
 					? `OPEN (${Math.ceil((b.open_until - now) / 1000)}s)`
 					: b.open_until > 0
 						? 'HALF-OPEN'
-						: 'CLOSED (s chybou)',
+						: 'CLOSED (with error)',
 			trips: b.trips,
 			lastError: b.last_error,
 		}));

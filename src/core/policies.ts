@@ -14,7 +14,7 @@ import type {
 	SandboxNetworkPolicy,
 } from './types';
 
-// --- IDEA-07: Routing Policy DSL ---
+// --- Routing Policy DSL ---
 
 export const SandboxNetworkPolicySchema = z.object({
 	mode: z.enum(['deny-all', 'localhost-only', 'allowlist', 'unrestricted']),
@@ -23,7 +23,7 @@ export const SandboxNetworkPolicySchema = z.object({
 			z
 				.string()
 				.trim()
-				.regex(/^[a-z0-9.-]+$/i, 'Povolené domény smí obsahovat jen platný hostname.'),
+				.regex(/^[a-z0-9.-]+$/i, 'Allowed hosts may only contain valid hostnames.'),
 		)
 		.max(20)
 		.optional(),
@@ -50,7 +50,7 @@ export const RoutingPolicyRuleSchema = z.object({
 export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = [
 	{
 		id: 'policy-auth-security',
-		name: 'Citlivé bezpečnostní a auth soubory',
+		name: 'Sensitive security and auth files',
 		enabled: true,
 		priority: 10,
 		fileGlobs: ['**/auth/**', '**/security/**', '**/*secret*', '**/*token*'],
@@ -66,7 +66,7 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 	},
 	{
 		id: 'policy-core-code',
-		name: 'Jádro systému (src/core/**)',
+		name: 'Core system (src/core/**)',
 		enabled: true,
 		priority: 30,
 		fileGlobs: ['src/core/**', 'src/transports/**', 'server.ts'],
@@ -76,15 +76,15 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		runGate: true,
 		sandbox: 'auto',
 		networkPolicy: { mode: 'localhost-only' },
-		reason: 'Zásahy do jádra probíhají v izolovaném git worktree s povinným lint/test gate.',
+		reason: 'Core changes run in an isolated git worktree with a mandatory lint/test gate.',
 	},
 	{
 		id: 'policy-readonly-docs',
-		name: 'Read-only průzkum a dokumentace',
+		name: 'Read-only exploration and documentation',
 		enabled: true,
 		priority: 50,
 		fileGlobs: ['**/*.md', 'docs/**'],
-		promptPattern: '(shrň|zmapuj|vysvětli|najdi|audituj|overview)',
+		promptPattern: '(summarize|map|explain|find|audit|overview)',
 		targetRole: 'scout',
 		isolate: false,
 		requireApproval: false,
@@ -92,7 +92,7 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		sandbox: 'auto',
 		networkPolicy: { mode: 'deny-all' },
 		reason:
-			'Read-only dotazy směrujeme přes rychlou roli scout s nulovým síťovým přístupem v sandboxu.',
+			'Read-only queries are routed to the fast scout role with zero network access in the sandbox.',
 	},
 ];
 
@@ -351,9 +351,9 @@ export function evaluateRoutingPolicy(
 
 	const reasons: string[] = [];
 	if (matched) {
-		reasons.push(`Pravidlo "${matched.name}": ${matched.reason}`);
+		reasons.push(`Rule "${matched.name}": ${matched.reason}`);
 	} else {
-		reasons.push(`Výchozí politika role "${effectiveRole}" (síť: ${networkPolicy.mode}).`);
+		reasons.push(`Default policy for role "${effectiveRole}" (network: ${networkPolicy.mode}).`);
 	}
 
 	const preRisk = evaluateHighRiskTriggers({
@@ -375,7 +375,7 @@ export function evaluateRoutingPolicy(
 	};
 }
 
-// --- IDEA-12: Adaptive Fallback Ordering (EWMA Success + TTFT + Remaining Quota) ---
+// --- Adaptive Fallback Ordering (EWMA Success + TTFT + Remaining Quota) ---
 
 export interface TelemetrySample {
 	agentId: string;
@@ -419,10 +419,12 @@ export function rankAgentsAdaptive(
 
 		let medianTtftMs: number | null = null;
 		if (ttfts.length > 0) {
-			ttfts.sort((a, b) => a - b);
-			const mid = Math.floor(ttfts.length / 2);
+			const sortedTtfts = ttfts.toSorted((a, b) => a - b);
+			const mid = Math.floor(sortedTtfts.length / 2);
 			medianTtftMs =
-				ttfts.length % 2 === 0 ? Math.round((ttfts[mid - 1] + ttfts[mid]) / 2) : ttfts[mid];
+				sortedTtfts.length % 2 === 0
+					? Math.round((sortedTtfts[mid - 1] + sortedTtfts[mid]) / 2)
+					: sortedTtfts[mid];
 		}
 
 		// Fast TTFT (<=200ms) -> ~1.0, slow TTFT (>=5000ms) -> ~0.15
@@ -463,7 +465,7 @@ export function rankAgentsAdaptive(
 	};
 }
 
-// --- IDEA-03: Deterministic Local Embedding Vectors for Hybrid FTS5 + Cosine Search ---
+// --- Deterministic Local Embedding Vectors for Hybrid FTS5 + Cosine Search ---
 
 const EMBEDDING_DIM = 96;
 

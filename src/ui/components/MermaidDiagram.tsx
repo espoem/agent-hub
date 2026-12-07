@@ -71,7 +71,7 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 					if (cancelled || !hostEl) return;
 					const ok = mountSafeSvg(hostEl, svg, title);
 					if (!ok) {
-						setRenderError('Nepodařilo se bezpečně zpracovat vygenerovaný SVG diagram.');
+						setRenderError('Failed to safely parse the generated SVG diagram.');
 					}
 					setRendering(false);
 				})
@@ -105,14 +105,14 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 					onClick={() => setShowSource((prev) => !prev)}
 					class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors whitespace-nowrap cursor-pointer"
 				>
-					{showSource() ? 'Skrýt Mermaid zdroj' : 'Zobrazit Mermaid zdroj'}
+					{showSource() ? 'Hide Mermaid source' : 'Show Mermaid source'}
 				</button>
 				<button
 					type="button"
 					onClick={() => void handleCopy()}
 					class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors whitespace-nowrap cursor-pointer"
 				>
-					{copied() ? 'Zkopírováno' : 'Kopírovat Mermaid'}
+					{copied() ? 'Copied' : 'Copy Mermaid'}
 				</button>
 			</div>
 
@@ -122,7 +122,7 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 						role="alert"
 						class="p-3 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md"
 					>
-						Chyba vykreslení diagramu ({props.title}): {err()}
+						Diagram render error ({props.title}): {err()}
 					</div>
 				)}
 			</Show>
@@ -132,7 +132,7 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 				class="w-full overflow-x-auto bg-slate-50/70 border border-slate-200 rounded-md p-4 min-h-40 flex items-center justify-center"
 			>
 				<Show when={rendering()}>
-					<span class="text-xs text-slate-500">Vykreslování Mermaid diagramu…</span>
+					<span class="text-xs text-slate-500">Rendering Mermaid diagram…</span>
 				</Show>
 				<div
 					ref={(el) => {

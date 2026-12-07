@@ -15,7 +15,7 @@ const mergeConfigJson = createDefu((obj, key, value) => {
 	}
 });
 
-// --- IDEA-08: Automated Config Sync for 6+ Harnesses ---
+// --- Automated Config Sync for 6+ Harnesses ---
 
 export interface HarnessSyncPlanItem {
 	harnessId: string;
@@ -129,7 +129,7 @@ export function applyHarnessSync(
 	return { written, unchanged, plan };
 }
 
-// --- IDEA-16: Canonical Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions) ---
+// --- Canonical Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions) ---
 
 export interface InstructionTarget {
 	id: 'agents-md' | 'claude-md' | 'copilot-md' | 'opencode-md';
@@ -164,31 +164,28 @@ export function buildProjectInstructions(
 	});
 
 	const body = [
-		'<!-- Generated from Agent Hub Unified Memory (IDEA-16) -->',
+		'<!-- Generated from Agent Hub Unified Memory -->',
 		'',
-		'## Architektonická omezení a pravidla',
-		formatMemorySectionList(constraints, 'Žádná explicitní omezení zatím nebyla zaznamenána.'),
+		'## Architectural Constraints & Rules',
+		formatMemorySectionList(constraints, 'No explicit constraints recorded yet.'),
 		'',
-		'## Klíčová rozhodnutí projektu',
-		formatMemorySectionList(
-			decisions,
-			'Žádná architektonická rozhodnutí zatím nebyla zaznamenána.',
-		),
+		'## Key Project Decisions',
+		formatMemorySectionList(decisions, 'No architectural decisions recorded yet.'),
 		'',
-		'## Ověřené vzory a fakta',
-		formatMemorySectionList(patterns.slice(0, 8), 'Zatím bez záznamů.'),
+		'## Verified Patterns & Facts',
+		formatMemorySectionList(patterns.slice(0, 8), 'No entries yet.'),
 		'',
-		'## Role a fallback řetězce Agent Hubu',
+		'## Agent Hub Roles & Fallback Chains',
 		...roleLines,
 		'',
-		'## Cross-Harness Handoff protokol',
-		'- Při dosažení 85 % kvóty nebo přepínání harnessu zavolej MCP nástroj `session_handoff` nebo `memory_write`.',
-		'- Veškeré zápisy do kódu role `implementer` musí projít přes izolovaný `git worktree` a lidské schválení (`review_patch`).',
+		'## Cross-Harness Handoff Protocol',
+		'- When reaching 85% quota or switching harnesses, call the `session_handoff` or `memory_write` MCP tool.',
+		'- All code writes by the `implementer` role must go through an isolated `git worktree` and human approval (`review_patch`).',
 		'',
-		'## Pravidla souladu s ToS (ochrana účtů a podporovaná rozhraní)',
-		'- Nikdy neextrahuj ani neproxyuj OAuth tokeny spotřebitelských předplatných (Claude Pro/Max, Antigravity, Copilot, OpenCode Go) a nepoužívej Antigravity jako raw model proxy pro cizí agentní smyčku.',
-		'- Uživatelem spuštěná koordinace napříč odlišnými oficiálními CLI binárkami (vč. neupraveného `agy -p` jako subagenta dle aktualizované Clause 6) běží s max 1 souběžným voláním / vendor přes FIFO frontu; bezobslužné cron úlohy a git hooky směruj na API klíče nebo `local-llm`.',
-		'- U Google Antigravity preferuj výchozího agenta s `AGENTS.md` / `SKILL.md` (příznak `--agent` od v1.5.17 čerpá ~4× kvóty); při chybě 401/403 respektuj 30m ochranný lockout a nepoužívej `force=true`.',
+		'## ToS Compliance Rules (Account Protection & Supported Interfaces)',
+		'- Never extract or proxy OAuth tokens from consumer subscriptions (Claude Pro/Max, Antigravity, Copilot, OpenCode Go), and never use Antigravity as a raw model proxy for external agent loops.',
+		'- User-initiated coordination across distinct official CLI binaries (including unmodified `agy -p` as a subagent per updated Clause 6) runs with at most 1 concurrent call per vendor via a FIFO queue; route unattended cron jobs and git hooks to API keys or `local-llm`.',
+		'- For Google Antigravity, prefer the default agent with `AGENTS.md` / `SKILL.md` (the `--agent` flag since v1.5.17 consumes ~4x quota); on 401/403 errors, respect the 30m protective lockout and do not pass `force=true`.',
 	].join('\n');
 
 	const specs: Array<{
@@ -200,17 +197,17 @@ export function buildProjectInstructions(
 	}> = [
 		{
 			id: 'agents-md',
-			label: 'AGENTS.md (OpenCode / Pi / Antigravity / Univerzální)',
+			label: 'AGENTS.md (OpenCode / Pi / Antigravity / Universal)',
 			targetFile: 'AGENTS.md',
 			harness: 'opencode / pi / antigravity',
-			header: '# AGENTS.md — Kanonické instrukce projektu (Agent Hub)\n',
+			header: '# AGENTS.md — Canonical Project Instructions (Agent Hub)\n',
 		},
 		{
 			id: 'claude-md',
 			label: 'CLAUDE.md (Claude Code)',
 			targetFile: 'CLAUDE.md',
 			harness: 'claude-code',
-			header: '# CLAUDE.md — Instrukce pro Claude Code (Agent Hub)\n',
+			header: '# CLAUDE.md — Claude Code Instructions (Agent Hub)\n',
 		},
 		{
 			id: 'copilot-md',
@@ -273,7 +270,7 @@ export function applyProjectInstructionsSync(
 	return { written, unchanged, targets };
 }
 
-// --- IDEA-23: Active Health Probe for CLI Binaries, Warm Daemons, Local LLM & HALF-OPEN Breakers ---
+// --- Active Health Probe for CLI Binaries, Warm Daemons, Local LLM & HALF-OPEN Breakers ---
 
 export interface HealthProbeItem {
 	agentId: string;
@@ -316,7 +313,7 @@ export async function runActiveHealthProbes(
 				kind: 'simulator',
 				status: 'healthy',
 				latencyMs: Math.max(1, Date.now() - t0),
-				detail: 'Vestavěná odolná simulační vrstva připravena v paměti Node.js.',
+				detail: 'Built-in resilient simulation layer ready in Node.js memory.',
 			});
 			continue;
 		}
@@ -330,8 +327,8 @@ export async function runActiveHealthProbes(
 				status: hasKey ? 'healthy' : 'degraded',
 				latencyMs: Math.max(1, Date.now() - t0),
 				detail: hasKey
-					? `OPENROUTER_API_KEY nakonfigurován (${a.models?.length ?? 0} bezplatných modelů v řetězci).`
-					: 'OPENROUTER_API_KEY není nastaven — při delegaci se použije automatický fallback.',
+					? `OPENROUTER_API_KEY configured (${a.models?.length ?? 0} free models in chain).`
+					: 'OPENROUTER_API_KEY is not set — automatic fallback will be used during delegation.',
 			});
 			continue;
 		}
@@ -355,8 +352,8 @@ export async function runActiveHealthProbes(
 				status: ping.ok ? 'healthy' : 'unavailable',
 				latencyMs: Math.max(1, Date.now() - t0),
 				detail: ping.ok
-					? `Lokální OpenAI-kompatibilní server odpovídá na ${base}/models (HTTP ${ping.status}).`
-					: `Lokální LLM (${base}) neběží — spusť Ollama / LM Studio nebo llama.cpp server.`,
+					? `Local OpenAI-compatible server responding at ${base}/models (HTTP ${ping.status}).`
+					: `Local LLM (${base}) is not running — start Ollama, LM Studio, or llama.cpp server.`,
 				breakerRecovered: recovered,
 			});
 			continue;
@@ -369,8 +366,8 @@ export async function runActiveHealthProbes(
 		if (a.warm?.healthUrl) {
 			const warmPing = await pingLocalUrl(a.warm.healthUrl, 900);
 			warmNote = warmPing.ok
-				? ` | Warm démon běží (${a.warm.healthUrl})`
-				: ` | Warm démon neaktivní (${a.warm.healthUrl})`;
+				? ` | Warm daemon running (${a.warm.healthUrl})`
+				: ` | Warm daemon inactive (${a.warm.healthUrl})`;
 		}
 		let recovered = false;
 		if (binFound && brState === 'half-open') {
@@ -384,8 +381,8 @@ export async function runActiveHealthProbes(
 			status: binFound ? 'healthy' : 'unavailable',
 			latencyMs: Math.max(1, Date.now() - t0),
 			detail: binFound
-				? `Binárka "${a.cmd}" nalezena (${binPath})${warmNote}`
-				: `Binárka "${a.cmd}" není v PATH tohoto prostředí${warmNote} — vrstva automaticky přepne na fallback.`,
+				? `Binary "${a.cmd}" found (${binPath})${warmNote}`
+				: `Binary "${a.cmd}" not found in PATH${warmNote} — automatically falling back.`,
 			breakerRecovered: recovered,
 		});
 	}
@@ -396,12 +393,12 @@ export async function runActiveHealthProbes(
 	};
 }
 
-// --- IDEA-24: Reusable Prompt & Workflow Templates Library (MCP Prompts) ---
+// --- Reusable Prompt & Workflow Templates Library (MCP Prompts) ---
 
 export interface PromptTemplate {
 	id: string;
 	title: string;
-	category: 'Audit' | 'Migrace' | 'Review' | 'Handoff' | 'Refaktoring';
+	category: 'Audit' | 'Migration' | 'Review' | 'Handoff' | 'Refactoring';
 	recommendedRole: 'architect' | 'implementer' | 'scout' | 'reviewer';
 	description: string;
 	arguments: Array<{ name: string; label: string; placeholder: string; required: boolean }>;
@@ -411,60 +408,60 @@ export interface PromptTemplate {
 export const PROMPT_TEMPLATES: PromptTemplate[] = [
 	{
 		id: 'security-audit',
-		title: 'Bezpečnostní audit modulu',
+		title: 'Module Security Audit',
 		category: 'Audit',
 		recommendedRole: 'reviewer',
 		description:
-			'Víceagentní bezpečnostní revize vstupů, SQL dotazů, cest na disku, autentizace a práce s tajemstvími.',
+			'Multi-agent security review of inputs, SQL queries, filesystem paths, authentication, and secret handling.',
 		arguments: [
 			{
 				name: 'target_area',
-				label: 'Cílová oblast / modul',
+				label: 'Target area / module',
 				placeholder: 'src/transports/a2aHttp.ts',
 				required: true,
 			},
 			{
 				name: 'threat_focus',
-				label: 'Hlavní riziko',
-				placeholder: 'validace vstupů, SSRF, únik klíčů',
+				label: 'Primary threat focus',
+				placeholder: 'input validation, SSRF, key leakage',
 				required: false,
 			},
 		],
 		render: (args) =>
 			[
-				`Proveď důkladný bezpečnostní audit oblasti: ${args.target_area || 'celý projekt'}.`,
-				args.threat_focus ? `Zaměř se primárně na: ${args.threat_focus}.` : '',
-				'Zkontroluj: (1) parametrizaci SQL dotazů, (2) ochranu proti path traversal, (3) práci s tajemstvími a DLP redakci, (4) validaci externích URL a (5) autorizaci mutačních endpointů.',
-				'Výstup strukturuj podle závažnosti (Kritické / Vysoké / Střední) s konkrétním návrhem opravy.',
+				`Perform a thorough security audit of: ${args.target_area || 'the entire project'}.`,
+				args.threat_focus ? `Focus primarily on: ${args.threat_focus}.` : '',
+				'Check: (1) SQL query parameterization, (2) path traversal protection, (3) secret handling and DLP redaction, (4) external URL validation, and (5) authorization on mutating endpoints.',
+				'Structure output by severity (Critical / High / Medium) with concrete remediation steps.',
 			]
 				.filter(Boolean)
 				.join('\n'),
 	},
 	{
 		id: 'migration-plan',
-		title: 'Architektonický plán migrace',
-		category: 'Migrace',
+		title: 'Architectural Migration Plan',
+		category: 'Migration',
 		recommendedRole: 'architect',
 		description:
-			'Postupný plán refaktoringu nebo přechodu bez výpadku s definovanými fallbacky a rollback body.',
+			'Phased zero-downtime refactoring or migration plan with defined fallbacks and rollback points.',
 		arguments: [
 			{
 				name: 'from_state',
-				label: 'Výchozí stav',
-				placeholder: 'jednovláknová lokální paměť',
+				label: 'Initial state',
+				placeholder: 'single-threaded local storage',
 				required: true,
 			},
 			{
 				name: 'to_state',
-				label: 'Cílový stav',
-				placeholder: 'SQLite WAL + FTS5 + šifrovaný export',
+				label: 'Target state',
+				placeholder: 'SQLite WAL + FTS5 + encrypted export',
 				required: true,
 			},
 		],
 		render: (args) =>
 			[
-				`Navrhni fázovaný plán migrace z "${args.from_state || 'stávajícího stavu'}" na "${args.to_state || 'cílovou architekturu'}".`,
-				'Pro každou fázi uveď: změněné kontrakty, ověřovací testy (node:test), metriku úspěchu a rollback postup.',
+				`Design a phased migration plan from "${args.from_state || 'current state'}" to "${args.to_state || 'target architecture'}".`,
+				'For each phase specify: changed contracts, verification tests (node:test), success criteria, and rollback procedure.',
 			].join('\n'),
 	},
 	{
@@ -473,62 +470,62 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
 		category: 'Review',
 		recommendedRole: 'reviewer',
 		description:
-			'Rychlé review diffu optikou architektury, výkonu, typové bezpečnosti a zpětné kompatibility.',
+			'Fast diff review focusing on architecture, performance, type safety, and backwards compatibility.',
 		arguments: [
 			{
 				name: 'scope',
-				label: 'Popis změny / PR',
-				placeholder: 'Přidání FinOps rozpočtů a hash-chain auditu',
+				label: 'Change / PR summary',
+				placeholder: 'Add FinOps budgets and hash-chain audit',
 				required: true,
 			},
 		],
 		render: (args) =>
 			[
-				`Proveď detailní code review pro změnu: ${args.scope || 'poslední patch v repozitáři'}.`,
-				'Ověř: typovou bezpečnost TypeScriptu, edge-case chyby, dopad na výkon a čistotu veřejných rozhraní.',
-				'Uveď konkrétní doporučení rozdělená na Blokery před mergem vs. Volitelná vylepšení.',
+				`Perform a detailed code review for change: ${args.scope || 'latest patch in repository'}.`,
+				'Verify: TypeScript type safety, edge-case bugs, performance impact, and public interface cleanliness.',
+				'Split concrete recommendations into Merge Blockers vs. Optional Improvements.',
 			].join('\n'),
 	},
 	{
 		id: 'solidjs-refactor',
-		title: 'Optimalizace reaktivity SolidJS 2.x',
-		category: 'Refaktoring',
+		title: 'SolidJS 2.x Reactivity Optimization',
+		category: 'Refactoring',
 		recommendedRole: 'implementer',
 		description:
-			'Kontrola a refaktoring SolidJS 2.x komponent (keyed For, tracking scope v Show, nulová zbytečná re-tvorba DOM).',
+			'Inspect and refactor SolidJS 2.x components (keyed For, Show tracking scope, zero redundant DOM recreation).',
 		arguments: [
 			{
 				name: 'component_path',
-				label: 'Cesta ke komponentě',
+				label: 'Component path',
 				placeholder: 'src/ui/components/AgentsView.tsx',
 				required: true,
 			},
 		],
 		render: (args) =>
 			[
-				`Zreviduj a zoptimalizuj SolidJS 2.x komponentu "${args.component_path || 'src/ui/App.tsx'}".`,
-				'Zajisti: správné použití keyed u <For>, žádné netrackované čtení signálů uvnitř <Show>, přístupnost nativních HTML prvků a nulové závislosti na Reactu.',
+				`Review and optimize SolidJS 2.x component "${args.component_path || 'src/ui/App.tsx'}".`,
+				'Ensure: proper keyed usage on <For>, no untracked signal reads inside <Show>, accessible native HTML elements, and zero React dependencies.',
 			].join('\n'),
 	},
 	{
 		id: 'incident-postmortem',
-		title: 'Analýza výpadku a fallback řetězce',
+		title: 'Outage & Fallback Chain Postmortem',
 		category: 'Audit',
 		recommendedRole: 'scout',
 		description:
-			'Rychlý průzkum příčiny otevřených circuit breakerů, vyčerpaných kvót a doporučení pro úpravu agents.json.',
+			'Rapid root-cause investigation of tripped circuit breakers, exhausted quotas, and agents.json tuning recommendations.',
 		arguments: [
 			{
 				name: 'incident_summary',
-				label: 'Popis incidentu',
-				placeholder: 'Opakovaný 429 limit na claude-sub ve špičce',
+				label: 'Incident summary',
+				placeholder: 'Repeated 429 rate limits on claude-sub during peak load',
 				required: true,
 			},
 		],
 		render: (args) =>
 			[
-				`Analyzuj příčinu a navrhni prevenci pro incident: ${args.incident_summary || 'vyčerpání primární kvóty'}.`,
-				'Vyhodnoť nastavení klouzavých kvót, 85 % pre-handoff prahu, cooldownů circuit breakeru a pořadí záložních vrstev včetně lokálního LLM.',
+				`Analyze the root cause and propose prevention steps for incident: ${args.incident_summary || 'primary quota exhaustion'}.`,
+				'Evaluate rolling quota thresholds, 85% pre-handoff threshold, circuit breaker cooldowns, and fallback layer ordering including local LLM.',
 			].join('\n'),
 	},
 ];

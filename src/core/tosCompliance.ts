@@ -153,18 +153,18 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'high',
 		defaultBillingMode: 'consumer-subscription',
 		policySummary:
-			'Anthropic vyžaduje, aby OAuth předplatné (Pro/Max) používala výhradně neupravená oficiální binárka claude. V režimu multi-harness koordinace hub volá oficiální binárku nejvýše 1× souběžně s FIFO frontou a lidským rozestupem; bezobslužné cron/git-hook smyčky bez ANTHROPIC_API_KEY zůstávají zakázány.',
+			'Anthropic requires OAuth subscriptions (Pro/Max) to be used exclusively through the unmodified official claude binary. In multi-harness coordination mode, the hub invokes the official binary at most 1x concurrently via a FIFO queue with human-paced delays; unattended cron/git-hook loops without ANTHROPIC_API_KEY remain prohibited.',
 		officialAccessRule:
-			'Neupravená oficiální binárka claude -p (max 1 souběžné volání přes FIFO frontu pro uživatelem spuštěné dotazy vč. cross-harness council/race/DAG), nebo ANTHROPIC_API_KEY pro bezobslužný cron.',
+			'Unmodified official claude -p binary (max 1 concurrent call via FIFO queue for user-initiated queries including cross-harness council/race/DAG), or ANTHROPIC_API_KEY for unattended cron.',
 		prohibitedPatterns: [
-			'Extrakce nebo proxy OAuth tokenů z Claude Pro/Max do třetích stran či vlastních HTTP klientů',
-			'Bezobslužné cron smyčky, git hooky nebo duplicitní paralelní volání stejného předplatného bez ANTHROPIC_API_KEY',
-			'Odstraňování proměnné CLAUDECODE za účelem obejití ochrany proti rekurzivnímu spouštění',
-			'Obcházení kvót a circuit breakeru přes force=true po chybách 401/403/429',
+			'Extracting or proxying Claude Pro/Max OAuth tokens into third-party or custom HTTP clients',
+			'Unattended cron loops, git hooks, or duplicate parallel calls on the same subscription without ANTHROPIC_API_KEY',
+			'Unsetting CLAUDECODE to bypass recursive execution protection',
+			'Bypassing quotas and circuit breakers with force=true after 401/403/429 errors',
 		],
 		safeAlternatives: [
-			'Využívat oficiální binárku claude přes per-vendor FIFO frontu (max 1 souběžný běh / účet) v kombinaci s dalšími oficiálními harnessy',
-			'Nastavit ANTHROPIC_API_KEY (Console API) pro bezobslužný cron nebo použít local-llm (Ollama)',
+			'Use the official claude binary via the per-vendor FIFO queue (max 1 concurrent run / account) alongside other official harnesses',
+			'Set ANTHROPIC_API_KEY (Console API) for unattended cron or use local-llm (Ollama)',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -186,18 +186,18 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'medium',
 		defaultBillingMode: 'consumer-subscription',
 		policySummary:
-			'Aktualizované Google Antigravity Additional Terms (Clause 6) výslovně povolují neupravenou oficiální binárku agy přes podporovaná rozhraní (headless agy -p, volání jako subagent z jiného harnessu, ACP UI wrapper, MCP/MCP Apps). Zakázána zůstává extrakce OAuth tokenů, použití jako raw model proxy a sdílení/pooling účtů. Případné pozastavení se týká výhradně přístupu k Antigravity (s oficiálním odvoláním) bez dopadu na širší Google účet (Gmail/Drive/Photos).',
+			'Updated Google Antigravity Additional Terms (Clause 6) explicitly permit the unmodified official agy binary via supported interfaces (headless agy -p, subagent calls from another harness, ACP UI wrapper, MCP/MCP Apps). Extracting OAuth tokens, repurposing as a raw model proxy, and account sharing/pooling remain prohibited. Any suspension applies solely to Antigravity access (with official appeal) without affecting the broader Google account (Gmail/Drive/Photos).',
 		officialAccessRule:
-			'Výhradně neupravená oficiální binárka agy -p přes podporovaná rozhraní (subagent, ACP, MCP Apps) s FIFO frontou (max 1 souběžné volání / účet, 5h okno kvóty pro Pro/Ultra); pro bezobslužný cron použít GEMINI_API_KEY / Vertex AI.',
+			'Exclusively unmodified official agy -p binary via supported interfaces (subagent, ACP, MCP Apps) with FIFO queue (max 1 concurrent call / account, 5h quota window for Pro/Ultra); use GEMINI_API_KEY / Vertex AI for unattended cron.',
 		prohibitedPatterns: [
-			'Extrakce nebo přeposílání OAuth tokenů a oprávnění Antigravity do neoficiálních klientů či shimů mimo oficiální runtime',
-			'Úprava/obcházení runtime nebo využití Antigravity harnessu jako raw model proxy pro externí agentní smyčku',
-			'Sdílení, pooling či přeprodej individuálních oprávnění mezi více uživateli nebo rotace více Google účtů',
-			'Bezobslužné cron smyčky, git hooky na spotřebitelském plánu a opakované pokusy po 403 Permission Denied (neobcházet přes force=true)',
+			'Extracting or forwarding Antigravity OAuth tokens and credentials into unofficial clients or shims outside the official runtime',
+			'Modifying/bypassing the runtime or using the Antigravity harness as a raw model proxy for an external agent loop',
+			'Sharing, pooling, or reselling individual entitlements across multiple users or rotating multiple Google accounts',
+			'Unattended cron loops, git hooks on a consumer plan, and retries after 403 Permission Denied (do not bypass via force=true)',
 		],
 		safeAlternatives: [
-			'Volat neupravené agy -p jako subagenta přes per-vendor FIFO frontu (max 1 souběžný běh) s jinými oficiálními harnessy; namísto --agent (~4× spotřeba kvóty od v1.5.17) preferovat AGENTS.md / SKILL.md',
-			'Pro bezobslužný cron použít GEMINI_API_KEY (Google AI Studio) / Vertex AI nebo local-llm; v nastavení Antigravity lze vypnout telemetrii a omezit čerpání kreditů (useAiCredits: false)',
+			'Invoke unmodified agy -p as a subagent via per-vendor FIFO queue (max 1 concurrent run) alongside other official harnesses; prefer AGENTS.md / SKILL.md over --agent (~4x quota consumption since v1.5.17)',
+			'Use GEMINI_API_KEY (Google AI Studio) / Vertex AI or local-llm for unattended cron; telemetry can be disabled and credit consumption capped in Antigravity settings (useAiCredits: false)',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -219,17 +219,17 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'medium',
 		defaultBillingMode: 'consumer-subscription',
 		policySummary:
-			'OpenCode Go má klouzavé limity (20 % rozpočtu za 5 h, 50 % týdně) a vyžaduje standardní coding-agent vzorce se stabilním session ID. Hub serializuje souběžná sezení do FIFO fronty (1 běh / vendor) a binduje warm démona výhradně na 127.0.0.1.',
+			'OpenCode Go enforces rolling limits (20% budget per 5h, 50% weekly) and requires standard coding-agent patterns with a stable session ID. The hub serializes concurrent sessions into a FIFO queue (1 run / vendor) and binds the warm daemon strictly to 127.0.0.1.',
 		officialAccessRule:
-			'Oficiální opencode CLI s lokálním opencode serve --hostname 127.0.0.1, --session a FIFO frontou; pro bezobslužný cron přepnout na OpenCode Zen nebo BYOK.',
+			'Official opencode CLI with local opencode serve --hostname 127.0.0.1, --session, and FIFO queue; switch to OpenCode Zen or BYOK for unattended cron.',
 		prohibitedPatterns: [
-			'Bindování opencode serve na veřejné rozhraní (0.0.0.0) a sdílení osobního Go předplatného',
-			'Bezobslužný cron nebo duplicitní souběžné volání stejného Go předplatného bez API klíče',
-			'Používání neoficiálních OAuth pluginů třetích stran (Claude/Antigravity/Copilot) uvnitř OpenCode',
+			'Binding opencode serve to a public interface (0.0.0.0) or sharing a personal Go subscription',
+			'Unattended cron or duplicate concurrent calls on the same Go subscription without an API key',
+			'Using unofficial third-party OAuth plugins (Claude/Antigravity/Copilot) inside OpenCode',
 		],
 		safeAlternatives: [
-			'Spouštět opencode paralelně s jinými oficiálními harnessy (1 běh / vendor přes FIFO frontu)',
-			'OpenCode Zen / Console (pay-as-you-go) nebo local-llm (Ollama) pro bezobslužný cron',
+			'Run opencode in parallel with other official harnesses (1 run / vendor via FIFO queue)',
+			'OpenCode Zen / Console (pay-as-you-go) or local-llm (Ollama) for unattended cron',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -251,16 +251,16 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'medium',
 		defaultBillingMode: 'api-key-byok',
 		policySummary:
-			'Pi je open-source (MIT) bez vlastního ban systému, ale podléhá podmínkám nadřazeného poskytovatele modelu. Hub jej serializuje přes FIFO frontu a pro bezobslužný cron vyžaduje oficiální BYOK API klíč místo spotřebitelského OAuth.',
+			'Pi is open-source (MIT) with no built-in ban system, but remains subject to the upstream model provider terms. The hub serializes it through a FIFO queue and requires an official BYOK API key instead of consumer OAuth for unattended cron.',
 		officialAccessRule:
-			'Oficiální pi --print s FIFO frontou (1 souběžný běh bez BYOK klíče) a s oficiálním API klíčem (BYOK) pro bezobslužnou automatizaci.',
+			'Official pi --print with FIFO queue (1 concurrent run without a BYOK key) and an official API key (BYOK) for unattended automation.',
 		prohibitedPatterns: [
-			'Používání spotřebitelského OAuth přihlášení v Pi pro bezobslužný cron nebo git hooky',
-			'Souběžné burst volání na stejném účtu bez nastaveného API klíče (BYOK)',
+			'Using consumer OAuth login in Pi for unattended cron or git hooks',
+			'Concurrent burst calls on the same account without a configured API key (BYOK)',
 		],
 		safeAlternatives: [
-			'Nastavit explicitní API klíč (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY nebo OPENROUTER_API_KEY)',
-			'Pro nulové riziko použít local-llm přes lokální Ollama endpoint',
+			'Configure an explicit API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)',
+			'Use local-llm via a local Ollama endpoint for zero account risk',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -287,18 +287,18 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'high',
 		defaultBillingMode: 'consumer-subscription',
 		policySummary:
-			'GitHub Acceptable Use Policy zakazuje „excessive automated bulk activity“. Hub spouští výhradně oficiální copilot CLI přes FIFO frontu (max 1 souběžné volání, rozestup 3s), blokuje bezobslužný cron a po 429 aplikuje dlouhý backoff.',
+			'GitHub Acceptable Use Policy prohibits "excessive automated bulk activity". The hub runs only the official copilot CLI via a FIFO queue (max 1 concurrent call, 3s spacing), blocks unattended cron, and applies long backoff after 429 responses.',
 		officialAccessRule:
-			'Pouze oficiální copilot CLI / VS Code MCP pro lidským tempem řízené dotazy (max 1 souběžný běh přes FIFO frontu) a s lidským schválením diffu.',
+			'Only official copilot CLI / VS Code MCP for human-paced requests (max 1 concurrent run via FIFO queue) with human diff approval.',
 		prohibitedPatterns: [
-			'Bezobslužné cron úlohy, git hooky nebo autonomní /yolo smyčky bez lidského schválení',
-			'Duplicitní paralelní burst volání přes jeden Copilot účet',
-			'Extrakce nebo proxy Copilot OAuth tokenu do neoficiálních nástrojů',
-			'Opakované dotazy po HTTP 429 (user_model_rate_limited) bez dlouhého backoffu',
+			'Unattended cron jobs, git hooks, or autonomous /yolo loops without human approval',
+			'Duplicate parallel burst calls across a single Copilot account',
+			'Extracting or proxying Copilot OAuth tokens into unofficial tools',
+			'Repeated requests after HTTP 429 (user_model_rate_limited) without long backoff',
 		],
 		safeAlternatives: [
-			'Využívat GitHub Copilot jako oddělený oficiální harness (např. syntéza rady nebo fallback) přes FIFO frontu',
-			'Automatizované cron úlohy směrovat na local-llm nebo placené API klíče',
+			'Use GitHub Copilot as a separate official harness (e.g. review synthesis or fallback) via the FIFO queue',
+			'Route automated cron jobs to local-llm or paid API keys',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -320,16 +320,16 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'medium',
 		defaultBillingMode: 'api-key-byok',
 		policySummary:
-			'Sourcegraph Amp CLI podléhá podmínkám Sourcegraph účtu a poskytovatelů modelů. Hub serializuje spouštění přes FIFO frontu (max 1 souběžný běh bez AMP_API_KEY) a blokuje bezobslužný cron na uživatelském OAuth přihlášení.',
+			'Sourcegraph Amp CLI is subject to Sourcegraph account and model provider terms. The hub serializes invocations via a FIFO queue (max 1 concurrent run without AMP_API_KEY) and blocks unattended cron on user OAuth login.',
 		officialAccessRule:
-			'Výhradně oficiální binárka amp přes FIFO frontu (max 1 souběžný běh); pro bezobslužný cron použít AMP_API_KEY nebo local-llm.',
+			'Exclusively official amp binary via FIFO queue (max 1 concurrent run); use AMP_API_KEY or local-llm for unattended cron.',
 		prohibitedPatterns: [
-			'Bezobslužné cron smyčky a git hooky bez explicitního AMP_API_KEY',
-			'Extrakce OAuth relace nebo neautorizované paralelní burst volání',
+			'Unattended cron loops and git hooks without an explicit AMP_API_KEY',
+			'Extracting OAuth sessions or unauthorized parallel burst calls',
 		],
 		safeAlternatives: [
-			'Nastavit AMP_API_KEY pro automatizované běhy',
-			'Použít local-llm (Ollama) nebo jiný API-key harness pro bezobslužné úlohy',
+			'Set AMP_API_KEY for automated runs',
+			'Use local-llm (Ollama) or another API-key harness for unattended tasks',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -351,16 +351,16 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'medium',
 		defaultBillingMode: 'consumer-subscription',
 		policySummary:
-			'OpenAI Codex CLI při přihlášení přes ChatGPT předplatné podléhá limitům účtu a pravidlům proti automatizovanému zneužití. Hub spouští výhradně oficiální binárku codex přes FIFO frontu (max 1 souběžné volání, rozestup 2s) a pro bezobslužný cron vyžaduje OPENAI_API_KEY.',
+			'OpenAI Codex CLI signed in via a ChatGPT subscription is subject to account limits and anti-abuse rules. The hub invokes only the official codex binary via a FIFO queue (max 1 concurrent call, 2s spacing) and requires OPENAI_API_KEY for unattended cron.',
 		officialAccessRule:
-			'Oficiální codex CLI přes per-vendor FIFO frontu pro interaktivní dotazy; pro bezobslužný cron a paralelní běhy nastavit OPENAI_API_KEY.',
+			'Official codex CLI via per-vendor FIFO queue for interactive queries; set OPENAI_API_KEY for unattended cron and parallel runs.',
 		prohibitedPatterns: [
-			'Bezobslužné cron úlohy nebo git hooky přes ChatGPT OAuth předplatné bez OPENAI_API_KEY',
-			'Extrakce OAuth tokenů z ~/.codex nebo duplicitní paralelní volání',
+			'Unattended cron jobs or git hooks over a ChatGPT OAuth subscription without OPENAI_API_KEY',
+			'Extracting OAuth tokens from ~/.codex or duplicate parallel calls',
 		],
 		safeAlternatives: [
-			'Nastavit OPENAI_API_KEY (platform.openai.com) pro bezobslužné úlohy',
-			'Použít local-llm (Ollama) pro offline automatizaci',
+			'Set OPENAI_API_KEY (platform.openai.com) for unattended tasks',
+			'Use local-llm (Ollama) for offline automation',
 		],
 		guardrails: {
 			allowUnattendedCron: false,
@@ -382,17 +382,17 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'low',
 		defaultBillingMode: 'free-api-tier',
 		policySummary:
-			'OpenRouter `:free` modely mají globální limit 20 RPM a 50 RPD (1 000 RPD při kreditu >= $10). Neúspěšné požadavky se do denního limitu započítávají; rotace více účtů/klíčů k obcházení limitů je zakázána.',
+			'OpenRouter `:free` models enforce a global 20 RPM and 50 RPD limit (1,000 RPD with >= $10 credit). Failed requests count toward the daily limit; rotating multiple accounts or keys to bypass limits is prohibited.',
 		officialAccessRule:
-			'Jeden legitimní OPENROUTER_API_KEY s hlavičkami HTTP-Referer a X-Title, dodržování Retry-After a okamžité ukončení řetězce při globálním free-tier 429.',
+			'Single legitimate OPENROUTER_API_KEY with HTTP-Referer and X-Title headers, honoring Retry-After and immediately aborting the chain on global free-tier 429.',
 		prohibitedPatterns: [
-			'Rotace více OpenRouter účtů nebo API klíčů za účelem obejití 20 RPM / 50 RPD limitu',
-			'Kaskádové zkoušení dalších `:free` modelů po globální gateway 429 chybě (pálí denní kvótu)',
-			'Ignorování hlaviček Retry-After / X-RateLimit-Reset nebo překračování 20 RPM',
+			'Rotating multiple OpenRouter accounts or API keys to bypass the 20 RPM / 50 RPD limit',
+			'Cascading through additional `:free` models after a global gateway 429 error (burns daily quota)',
+			'Ignoring Retry-After / X-RateLimit-Reset headers or exceeding 20 RPM',
 		],
 		safeAlternatives: [
-			'Nabití $10 kreditu odemkne 1 000 RPD pro `:free` modely',
-			'Při vyčerpání denního limitu automatický fallback na local-llm',
+			'Adding $10 credit unlocks 1,000 RPD for `:free` models',
+			'Automatic fallback to local-llm when the daily limit is exhausted',
 		],
 		guardrails: {
 			allowUnattendedCron: true,
@@ -410,17 +410,17 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 	'local-llm': {
 		harness: 'local-llm',
 		name: 'Local LLM (Ollama / LM Studio)',
-		vendor: 'Lokální host (127.0.0.1)',
+		vendor: 'Local host (127.0.0.1)',
 		riskLevel: 'none',
 		defaultBillingMode: 'local-offline',
 		policySummary:
-			'100% lokální běh na loopback rozhraní (SSRF ochrana) bez cloudového účtu. Nulové riziko banu účtu; vhodné pro bezobslužný cron, git hooky, race, council i A/B benchmarky.',
+			'100% local execution over loopback (SSRF-protected) without a cloud account. Zero account ban risk; suitable for unattended cron, git hooks, race, council, and A/B benchmarks.',
 		officialAccessRule:
-			'Lokální OpenAI-kompatibilní endpoint (`127.0.0.1` / `localhost`); při komerční distribuci dodržet licenci konkrétních vah modelu (Apache-2.0 / Llama Community License).',
+			'Local OpenAI-compatible endpoint (`127.0.0.1` / `localhost`); comply with specific model weight licenses (Apache-2.0 / Llama Community License) for commercial distribution.',
 		prohibitedPatterns: [
-			'Směřování LOCAL_LLM_BASE_URL na vzdálené neověřené proxy servery (blokováno SSRF guardem)',
+			'Pointing LOCAL_LLM_BASE_URL to remote unverified proxy servers (blocked by SSRF guard)',
 		],
-		safeAlternatives: ['Výchozí bezpečná cílová vrstva pro všechny automatizované úlohy'],
+		safeAlternatives: ['Default safe target layer for all automated tasks'],
 		guardrails: {
 			allowUnattendedCron: true,
 			allowGitHookTrigger: true,
@@ -437,14 +437,14 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 	'hub-simulator': {
 		harness: 'hub-simulator',
 		name: 'Hub Simulator',
-		vendor: 'Lokální jádro Agent Hubu',
+		vendor: 'Local Agent Hub Core',
 		riskLevel: 'none',
 		defaultBillingMode: 'local-offline',
 		policySummary:
-			'Deterministický lokální simulátor v paměti Node.js bez síťových volání. Nulové riziko porušení ToS.',
-		officialAccessRule: 'Vestavěná offline záložní a testovací vrstva.',
+			'Deterministic local simulator in Node.js memory with zero network calls. Zero ToS violation risk.',
+		officialAccessRule: 'Built-in offline fallback and testing layer.',
 		prohibitedPatterns: [],
-		safeAlternatives: ['Bezpečné testování fallbacků, handoffu, cronu i diff review'],
+		safeAlternatives: ['Safe testing of fallbacks, handoff, cron, and diff review'],
 		guardrails: {
 			allowUnattendedCron: true,
 			allowGitHookTrigger: true,
@@ -465,10 +465,10 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		riskLevel: 'none',
 		defaultBillingMode: 'protocol',
 		policySummary:
-			'Otevřený lokální JSON-RPC protokol mezi editorem a hubem. Nevyužívá vlastní cloud účet; všechny delegované úlohy dědí ToS guardraily cílových harnessů.',
-		officialAccessRule: 'Lokální stdio transport (`--acp`) s lidským schválením zápisů.',
+			'Open local JSON-RPC protocol between the editor and hub. Uses no cloud account of its own; all delegated tasks inherit target harness ToS guardrails.',
+		officialAccessRule: 'Local stdio transport (`--acp`) with human approval for writes.',
 		prohibitedPatterns: [],
-		safeAlternatives: ['Standardní bezpečné napojení editorů na Agent Hub'],
+		safeAlternatives: ['Standard safe editor integration with Agent Hub'],
 		guardrails: PROTOCOL_DEFAULT_GUARDRAILS,
 	},
 	mcp: {
@@ -477,8 +477,8 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		vendor: 'Model Context Protocol',
 		riskLevel: 'none',
 		defaultBillingMode: 'protocol',
-		policySummary: 'Otevřený protokol pro nástroje a paměť; podléhá ToS cílových agentů.',
-		officialAccessRule: 'Streamable HTTP `/mcp` nebo lokální `--mcp` stdio.',
+		policySummary: 'Open protocol for tools and memory; subject to target agent ToS.',
+		officialAccessRule: 'Streamable HTTP `/mcp` or local `--mcp` stdio.',
 		prohibitedPatterns: [],
 		safeAlternatives: [],
 		guardrails: PROTOCOL_DEFAULT_GUARDRAILS,
@@ -489,8 +489,8 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		vendor: 'Agent2Agent Protocol',
 		riskLevel: 'none',
 		defaultBillingMode: 'protocol',
-		policySummary: 'Otevřený protokol pro předávání úloh; podléhá ToS cílových agentů.',
-		officialAccessRule: 'HTTP + SSE `/a2a` s Bearer autentizací.',
+		policySummary: 'Open task-delegation protocol; subject to target agent ToS.',
+		officialAccessRule: 'HTTP + SSE `/a2a` with Bearer authentication.',
 		prohibitedPatterns: [],
 		safeAlternatives: [],
 		guardrails: PROTOCOL_DEFAULT_GUARDRAILS,
@@ -501,8 +501,8 @@ export const HARNESS_TOS_POLICIES: Record<HarnessId, HarnessTosPolicy> = {
 		vendor: 'Local Agent Hub',
 		riskLevel: 'none',
 		defaultBillingMode: 'protocol',
-		policySummary: 'Lokální ovládací rozhraní; podléhá ToS cílových agentů.',
-		officialAccessRule: 'Lokální SolidJS rozhraní.',
+		policySummary: 'Local control interface; subject to target agent ToS.',
+		officialAccessRule: 'Local SolidJS interface.',
 		prohibitedPatterns: [],
 		safeAlternatives: [],
 		guardrails: PROTOCOL_DEFAULT_GUARDRAILS,
@@ -576,35 +576,35 @@ export function detectAntigravityClause6Violation(
 	if (cfg.type !== 'cli') {
 		return {
 			message:
-				'Google Antigravity (Clause 6) vyžaduje spouštění neupravené oficiální CLI binárky agy — použití typu mimo CLI jako raw model proxy je zakázáno.',
+				'Google Antigravity (Clause 6) requires invoking the unmodified official agy CLI binary — non-CLI raw model proxy usage is prohibited.',
 			remediation:
-				'Nastav type: "cli" a cmd: "agy" v config/agents.json (nebo použij oficiální Gemini API).',
+				'Set type: "cli" and cmd: "agy" in config/agents.json (or use the official Gemini API).',
 		};
 	}
 
 	if (!isOfficialAntigravityBinary(cfg.cmd)) {
 		return {
-			message: `Google Antigravity (Clause 6) povoluje výhradně neupravenou oficiální binárku "agy" (nalezeno cmd="${cfg.cmd ?? ''}") — neoficiální wrappery a shimy jsou zakázány.`,
+			message: `Google Antigravity (Clause 6) permits only the unmodified official "agy" binary (found cmd="${cfg.cmd ?? ''}") — unofficial wrappers and shims are prohibited.`,
 			remediation:
-				'Změň cmd na oficiální binárku "agy" (nebo její plnou cestu končící na /agy) v config/agents.json.',
+				'Change cmd to the official "agy" binary (or its full path ending in /agy) in config/agents.json.',
 		};
 	}
 
 	const badEnvKeys = Object.keys(cfg.env ?? {}).filter((k) => ANTIGRAVITY_FORBIDDEN_ENV_RE.test(k));
 	if (badEnvKeys.length > 0) {
 		return {
-			message: `Konfigurace Antigravity obsahuje zakázané OAuth/proxy proměnné (${badEnvKeys.join(', ')}) — Clause 6 zakazuje extrakci OAuth tokenů a raw model proxy.`,
+			message: `Antigravity configuration contains forbidden OAuth/proxy env vars (${badEnvKeys.join(', ')}) — Clause 6 prohibits OAuth token extraction and raw model proxies.`,
 			remediation:
-				'Odstraň vlastní OAuth/proxy proměnné a ponech autentizaci výhradně na oficiální binárce agy.',
+				'Remove custom OAuth/proxy env vars and leave authentication exclusively to the official agy binary.',
 		};
 	}
 
 	const badArgs = (cfg.args ?? []).filter((arg) => ANTIGRAVITY_FORBIDDEN_ARG_RE.test(arg));
 	if (badArgs.length > 0) {
 		return {
-			message: `Konfigurace Antigravity obsahuje nepovolené proxy/token argumenty (${badArgs.join(', ')}) v rozporu s Clause 6.`,
+			message: `Antigravity configuration contains disallowed proxy/token arguments (${badArgs.join(', ')}) violating Clause 6.`,
 			remediation:
-				'Používej pouze oficiální podporované přepínače (např. agy -p "{prompt}" --output-format text).',
+				'Use only officially supported flags (e.g. agy -p "{prompt}" --output-format text).',
 		};
 	}
 
@@ -679,8 +679,8 @@ export function evaluateAgentTosGuard(
 			allowed: false,
 			code: 'nested_claude_session',
 			billingDetected,
-			reason: `ToS guard blokuje rekurzivní spuštění "${agentId}" uvnitř aktivní relace CLAUDECODE bez ANTHROPIC_API_KEY.`,
-			recommendation: 'Použij jiný harness ve fallback řetězci nebo nastav ANTHROPIC_API_KEY.',
+			reason: `ToS guard blocks recursive execution of "${agentId}" inside an active CLAUDECODE session without ANTHROPIC_API_KEY.`,
+			recommendation: 'Use another harness in the fallback chain or set ANTHROPIC_API_KEY.',
 		};
 	}
 
@@ -696,7 +696,7 @@ export function evaluateAgentTosGuard(
 			allowed: false,
 			code: 'unattended_cron_prohibited',
 			billingDetected,
-			reason: `ToS guard: bezobslužný cron nesmí volat "${agentId}" (${policy.name}) na spotřebitelském předplatném — hrozí pozastavení účtu.`,
+			reason: `ToS guard: unattended cron must not invoke "${agentId}" (${policy.name}) on a consumer subscription — risk of account suspension.`,
 			recommendation: policy.safeAlternatives[1] ?? policy.safeAlternatives[0],
 		};
 	}
@@ -706,7 +706,7 @@ export function evaluateAgentTosGuard(
 			allowed: false,
 			code: 'git_hook_prohibited',
 			billingDetected,
-			reason: `ToS guard: automatický git-hook nesmí volat "${agentId}" (${policy.name}) bez API klíče — přepínám na bezpečný fallback.`,
+			reason: `ToS guard: automated git-hook must not invoke "${agentId}" (${policy.name}) without an API key — switching to safe fallback.`,
 			recommendation: policy.safeAlternatives[1] ?? policy.safeAlternatives[0],
 		};
 	}
@@ -720,9 +720,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'parallel_race_prohibited',
 				billingDetected,
-				reason: `ToS guard (strict-api-only): spekulativní hedged race je zakázán pro "${agentId}" (${policy.name}) na předplatném.`,
+				reason: `ToS guard (strict-api-only): speculative hedged race is prohibited for "${agentId}" (${policy.name}) on a subscription.`,
 				recommendation:
-					'Přepni ToS režim na "cross-harness-official-cli" nebo nastav oficiální API klíč.',
+					'Switch ToS mode to "cross-harness-official-cli" or configure an official API key.',
 			};
 		}
 
@@ -731,9 +731,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'council_fanout_prohibited',
 				billingDetected,
-				reason: `ToS guard (strict-api-only): paralelní council fan-out je zakázán pro "${agentId}" (${policy.name}) bez API klíče.`,
+				reason: `ToS guard (strict-api-only): parallel review panel fan-out is prohibited for "${agentId}" (${policy.name}) without an API key.`,
 				recommendation:
-					'Přepni ToS režim na "cross-harness-official-cli" nebo nastav oficiální API klíč.',
+					'Switch ToS mode to "cross-harness-official-cli" or configure an official API key.',
 			};
 		}
 
@@ -742,9 +742,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'dag_fanout_prohibited',
 				billingDetected,
-				reason: `ToS guard (strict-api-only): paralelní DAG vlna je zakázána pro "${agentId}" (${policy.name}) na spotřebitelském předplatném bez API klíče.`,
+				reason: `ToS guard (strict-api-only): parallel DAG wave is prohibited for "${agentId}" (${policy.name}) on a consumer subscription without an API key.`,
 				recommendation:
-					'Přepni ToS režim na "cross-harness-official-cli" nebo nastav oficiální API klíč.',
+					'Switch ToS mode to "cross-harness-official-cli" or configure an official API key.',
 			};
 		}
 
@@ -753,9 +753,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'shadow_benchmark_prohibited',
 				billingDetected,
-				reason: `ToS guard (strict-api-only): paralelní Shadow A/B benchmark je zakázán pro "${agentId}" (${policy.name}) na spotřebitelském předplatném.`,
+				reason: `ToS guard (strict-api-only): parallel Shadow A/B benchmark is prohibited for "${agentId}" (${policy.name}) on a consumer subscription.`,
 				recommendation:
-					'Přepni ToS režim na "cross-harness-official-cli" nebo použij local-llm / API klíč.',
+					'Switch ToS mode to "cross-harness-official-cli" or use local-llm / an API key.',
 			};
 		}
 	}
@@ -771,9 +771,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'concurrency_limit',
 				billingDetected,
-				reason: `ToS guard: dosažen limit souběžných volání (${effectiveMaxConcurrency}) pro "${agentId}" (${policy.name}) — vyžaduje zařazení do FIFO fronty nebo fallback.`,
+				reason: `ToS guard: concurrency limit (${effectiveMaxConcurrency}) reached for "${agentId}" (${policy.name}) — requires FIFO queuing or fallback.`,
 				recommendation:
-					'Požadavek zařaď do per-harness FIFO fronty nebo využij jiný volný harness.',
+					'Enqueue the request into the per-harness FIFO queue or use another available harness.',
 			};
 		}
 
@@ -788,8 +788,9 @@ export function evaluateAgentTosGuard(
 				allowed: false,
 				code: 'min_interval_pacing',
 				billingDetected,
-				reason: `ToS guard: ochrana tempa pro "${agentId}" vyžaduje rozestup alespoň ${g.minIntervalMs}ms (zbývá ${waitMs}ms).`,
-				recommendation: 'Per-harness FIFO fronta rozestup automaticky dodrží bez selhání úlohy.',
+				reason: `ToS guard: pacing guard for "${agentId}" requires at least ${g.minIntervalMs}ms spacing (${waitMs}ms remaining).`,
+				recommendation:
+					'The per-harness FIFO queue enforces spacing automatically without failing the task.',
 			};
 		}
 	}
@@ -820,14 +821,14 @@ export function classifyProviderError(
 	if (statusCode === 401 || statusCode === 403 || TOS_OR_AUTH_LOCKOUT_RE.test(text)) {
 		const antigravityNote =
 			harness === 'antigravity'
-				? ' Dle aktualizované Clause 6 se případné pozastavení týká pouze přístupu k Antigravity/Gemini CLI (bez dopadu na širší Google účet — Gmail/Drive/Photos); před odvoláním ověř oprávnění na myaccount.google.com/permissions.'
+				? ' Per updated Clause 6, any suspension affects only Antigravity/Gemini CLI access (not the broader Google account — Gmail/Drive/Photos); verify permissions at myaccount.google.com/permissions before appealing.'
 				: '';
 		return {
 			category: 'tos_or_auth_lockout',
 			abortRemainingChain: true,
 			immediateTrip: true,
 			recommendedCooldownMs: 1_800_000, // 30 min protective lockout
-			reason: `Ochranný ToS/Auth lockout pro ${harness} (HTTP ${statusCode ?? 'CLI'}): zastavuji opakované pokusy na 30 min.${antigravityNote}`,
+			reason: `Protective ToS/Auth lockout for ${harness} (HTTP ${statusCode ?? 'CLI'}): halting retries for 30m.${antigravityNote}`,
 		};
 	}
 
@@ -837,7 +838,7 @@ export function classifyProviderError(
 			abortRemainingChain: true,
 			immediateTrip: true,
 			recommendedCooldownMs: 900_000, // 15 min cooldown
-			reason: `Globální kvóta / kredit pro ${harness} vyčerpána — ukončuji řetězec bez pálení dalších neúspěšných pokusů.`,
+			reason: `Global quota / credits exhausted for ${harness} — aborting fallback chain without burning further failing calls.`,
 		};
 	}
 
@@ -851,7 +852,7 @@ export function classifyProviderError(
 			abortRemainingChain: false,
 			immediateTrip: true,
 			recommendedCooldownMs: 180_000, // 3 min default unless Retry-After specifies more
-			reason: `Rate-limit / dočasné přetížení pro ${harness}.`,
+			reason: `Rate-limit / temporary overload for ${harness}.`,
 		};
 	}
 
@@ -860,7 +861,7 @@ export function classifyProviderError(
 		abortRemainingChain: false,
 		immediateTrip: false,
 		recommendedCooldownMs: 60_000,
-		reason: 'Přechodná chyba volání.',
+		reason: 'Transient invocation error.',
 	};
 }
 
@@ -945,8 +946,8 @@ export function auditHubConfigTosCompliance(
 					scope: `agent:${agentId}`,
 					harness: harnessId,
 					message:
-						'Konfigurace odstraňuje proměnnou CLAUDECODE (unsetEnv), čímž obchází vestavěnou ochranu Anthropicu proti rekurzivnímu spuštění.',
-					remediation: 'Odstraň "CLAUDECODE" z unsetEnv v config/agents.json.',
+						'Configuration unsets CLAUDECODE (unsetEnv), bypassing Anthropic built-in recursive execution guard.',
+					remediation: 'Remove "CLAUDECODE" from unsetEnv in config/agents.json.',
 				});
 			}
 
@@ -969,9 +970,9 @@ export function auditHubConfigTosCompliance(
 						scope: `agent:${agentId}`,
 						harness: harnessId,
 						message:
-							'Konfigurace Antigravity předává příznak --agent, který od agy v1.5.17+ spotřebovává přibližně 4× více kvóty (5h i týdenní) než výchozí agent.',
+							'Antigravity configuration passes --agent, which consumes roughly 4x more quota (both 5h and weekly) than the default agent since agy v1.5.17+.',
 						remediation:
-							'Pro efektivní čerpání kvóty přesuň projektové instrukce do AGENTS.md / SKILL.md a spouštěj výchozího agenta (agy -p) bez --agent.',
+							'For efficient quota usage, move project instructions into AGENTS.md / SKILL.md and invoke the default agent (agy -p) without --agent.',
 					});
 				}
 			}
@@ -986,8 +987,8 @@ export function auditHubConfigTosCompliance(
 						scope: `agent:${agentId}`,
 						harness: harnessId,
 						message:
-							'Warm démon `opencode serve` nemá explicitní bind na 127.0.0.1 — hrozí nechtěné vystavení osobního Go předplatného v síti.',
-						remediation: 'Přidej "--hostname", "127.0.0.1" do warm.args v config/agents.json.',
+							'Warm daemon `opencode serve` lacks an explicit bind to 127.0.0.1 — risking unintended network exposure of a personal Go subscription.',
+						remediation: 'Add "--hostname", "127.0.0.1" to warm.args in config/agents.json.',
 					});
 				}
 			}
@@ -999,9 +1000,9 @@ export function auditHubConfigTosCompliance(
 					scope: `agent:${agentId}`,
 					harness: harnessId,
 					message:
-						'OpenRouter :free agent nemá nastavenou lokální kvótu (maxCalls/windowMinutes) pro ochranu limitu 50 RPD / 20 RPM.',
+						'OpenRouter :free agent has no local quota cap (maxCalls/windowMinutes) configured to protect the 50 RPD / 20 RPM limit.',
 					remediation:
-						'Nastav quota (např. maxCalls: 45, windowMinutes: 1440) v config/agents.json.',
+						'Configure quota (e.g. maxCalls: 45, windowMinutes: 1440) in config/agents.json.',
 				});
 			}
 
@@ -1019,8 +1020,8 @@ export function auditHubConfigTosCompliance(
 							severity: 'fail',
 							scope: `role:${roleName}`,
 							harness: harnessId,
-							message: `Agent "${agentId}" (předplatné ${policy.name}) je v roli "${roleName}" se strategií race (zakázáno v režimu strict-api-only).`,
-							remediation: `Přepni na režim "cross-harness-official-cli", odeber "${agentId}" z role "${roleName}", nebo aktivuj API klíč.`,
+							message: `Agent "${agentId}" (subscription ${policy.name}) is in role "${roleName}" with race strategy (prohibited in strict-api-only mode).`,
+							remediation: `Switch to "cross-harness-official-cli" mode, remove "${agentId}" from role "${roleName}", or configure an API key.`,
 						});
 					}
 
@@ -1034,8 +1035,8 @@ export function auditHubConfigTosCompliance(
 							severity: 'fail',
 							scope: `role:${roleName}`,
 							harness: harnessId,
-							message: `Agent "${agentId}" (předplatné ${policy.name}) je v paralelních členech role "${roleName}" (zakázáno v režimu strict-api-only).`,
-							remediation: `Přepni na režim "cross-harness-official-cli", přesuň "${agentId}" do fallbacku, nebo aktivuj API klíč.`,
+							message: `Agent "${agentId}" (subscription ${policy.name}) is in parallel members of role "${roleName}" (prohibited in strict-api-only mode).`,
+							remediation: `Switch to "cross-harness-official-cli" mode, move "${agentId}" to fallback, or configure an API key.`,
 						});
 					}
 				} else if (isSubscription) {
@@ -1050,9 +1051,9 @@ export function auditHubConfigTosCompliance(
 							severity: 'warn',
 							scope: `role:${roleName}`,
 							harness: harnessId,
-							message: `Role "${roleName}" (race) má hedgeDelayMs=0 s předplatným "${agentId}" — oba harnessy startují vždy současně.`,
+							message: `Role "${roleName}" (race) has hedgeDelayMs=0 with subscription "${agentId}" — both harnesses always start simultaneously.`,
 							remediation:
-								'Nastav hedgeDelayMs >= 3000 ms, aby druhý harness startoval jen při zpoždění primárního.',
+								'Set hedgeDelayMs >= 3000 ms so the secondary harness only starts when the primary lags.',
 						});
 					}
 				}
@@ -1065,9 +1066,9 @@ export function auditHubConfigTosCompliance(
 					scope: `agent:${agentId}`,
 					harness: harnessId,
 					message:
-						'V prostředí není detekován žádný BYOK API klíč pro Pi Agent — bezobslužný cron a git hooky zůstávají z bezpečnostních důvodů blokovány (FIFO fronta hlídá max 1 souběžný běh).',
+						'No BYOK API key detected in environment for Pi Agent — unattended cron and git hooks remain blocked for safety (FIFO queue enforces max 1 concurrent run).',
 					remediation:
-						'Pokud chceš Pi používat v bezobslužném cronu, nastav oficiální API klíč (např. ANTHROPIC_API_KEY, OPENAI_API_KEY nebo OPENROUTER_API_KEY).',
+						'To use Pi in unattended cron, configure an official API key (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY).',
 				});
 			}
 		}
@@ -1093,8 +1094,8 @@ export function auditHubConfigTosCompliance(
 					severity: 'fail',
 					scope: `role:${roleName}`,
 					harness: harnessId,
-					message: `Role "${roleName}" (${roleCfg.strategy}) obsahuje ${sameVendorSubs.length} agentů téhož předplatného ${policy.name} (${sameVendorSubs.join(', ')}) — souběžný fan-out na stejného vendora je zakázán.`,
-					remediation: `Ponech v roli "${roleName}" nejvýše 1 agenta pro harness "${harnessId}" a ostatní pozice obsaď jinými oficiálními harnessy.`,
+					message: `Role "${roleName}" (${roleCfg.strategy}) contains ${sameVendorSubs.length} agents on the same ${policy.name} subscription (${sameVendorSubs.join(', ')}) — concurrent fan-out to the same vendor is prohibited.`,
+					remediation: `Keep at most 1 agent for harness "${harnessId}" in role "${roleName}" and assign other slots to distinct official harnesses.`,
 				});
 			}
 		}
@@ -1107,12 +1108,12 @@ export function auditHubConfigTosCompliance(
 				harness: harnessId,
 				message:
 					policy.riskLevel === 'none'
-						? 'Lokální / otevřený protokol bez rizika blokace cloudového účtu.'
+						? 'Local / open protocol with zero cloud account ban risk.'
 						: harnessId === 'antigravity' && coordinationMode === 'cross-harness-official-cli'
-							? 'V souladu s aktualizovanou Clause 6: neupravené oficiální agy -p přes podporované rozhraní (subagent/ACP/MCP) chráněné FIFO frontou, 5h oknem kvóty a izolovaným 30m lockoutem při 403.'
+							? 'Compliant with updated Clause 6: unmodified official agy -p via supported interfaces (subagent/ACP/MCP) guarded by FIFO queue, 5h quota window, and isolated 30m lockout on 403.'
 							: coordinationMode === 'cross-harness-official-cli'
-								? 'Oficiální CLI binárka chráněna per-vendor FIFO frontou (max 1 souběžné volání + lidský rozestup), blokace bezobslužného cronu bez API klíče.'
-								: 'Přísný režim strict-api-only: konfigurace a runtime guardraily vyžadují API klíč pro všechny paralelní a automatizované režimy.',
+								? 'Official CLI binary protected by per-vendor FIFO queue (max 1 concurrent call + human-paced spacing); unattended cron blocked without API key.'
+								: 'Strict strict-api-only mode: configuration and runtime guardrails require an API key for all parallel and automated modes.',
 			});
 		}
 

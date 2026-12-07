@@ -40,7 +40,7 @@ if (existsSync('.env') && typeof process.loadEnvFile === 'function') {
 const major = Number(process.versions.node.split('.')[0]);
 if (major < 22) {
 	process.stderr.write(
-		`[agent-hub] Vyžadován Node.js >= 26 (minimálně 22.12 pro node:sqlite), běží ${process.version}\n`,
+		`[agent-hub] Node.js >= 26 required (minimum 22.12 for node:sqlite), running ${process.version}\n`,
 	);
 	process.exit(1);
 }
@@ -254,7 +254,7 @@ async function main(): Promise<void> {
 					status: p.status,
 				}));
 				process.stdout.write(
-					`${JSON.stringify({ mode: 'dry-run', hubUrl: baseUrl, hint: 'Přidej --write pro zápis', plan }, null, 2)}\n`,
+					`${JSON.stringify({ mode: 'dry-run', hubUrl: baseUrl, hint: 'Add --write to apply changes', plan }, null, 2)}\n`,
 				);
 			}
 			return shutdown(0);
@@ -274,7 +274,7 @@ async function main(): Promise<void> {
 					status: t.status,
 				}));
 				process.stdout.write(
-					`${JSON.stringify({ mode: 'dry-run', hint: 'Přidej --write pro zápis', targets }, null, 2)}\n`,
+					`${JSON.stringify({ mode: 'dry-run', hint: 'Add --write to apply changes', targets }, null, 2)}\n`,
 				);
 			}
 			return shutdown(0);
@@ -301,7 +301,7 @@ async function main(): Promise<void> {
 		case 'run-job': {
 			const job = opts.runJobId ? store.getScheduledJob(opts.runJobId) : null;
 			if (!job) {
-				process.stderr.write(`Plánovaná úloha "${opts.runJobId}" neexistuje.\n`);
+				process.stderr.write(`Scheduled job "${opts.runJobId}" does not exist.\n`);
 				return shutdown(1);
 			}
 			const scheduler = new CronScheduler(store, async (j) => {
@@ -326,7 +326,7 @@ async function main(): Promise<void> {
 			const found = all.find((h) => h.id === opts.exportHarness);
 			if (!found) {
 				process.stderr.write(
-					`Neznámý harness "${opts.exportHarness}". Dostupné: ${all.map((h) => h.id).join(', ')}\n`,
+					`Unknown harness "${opts.exportHarness}". Available: ${all.map((h) => h.id).join(', ')}\n`,
 				);
 				return shutdown(1);
 			}
@@ -342,7 +342,7 @@ async function main(): Promise<void> {
 			});
 			if (!lock.acquired) {
 				process.stderr.write(
-					`[agent-hub] Centrální HTTP daemon už běží (PID ${lock.existing.pid}, URL ${lock.existing.url}).\n`,
+					`[agent-hub] Central HTTP daemon is already running (PID ${lock.existing.pid}, URL ${lock.existing.url}).\n`,
 				);
 				return shutdown(0);
 			}
@@ -372,7 +372,7 @@ async function main(): Promise<void> {
 			app.post('/mcp', async (req, res) => {
 				if (!verifyBearerToken(req)) {
 					res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
-					res.status(401).json({ error: 'Neautorizovaný přístup.' });
+					res.status(401).json({ error: 'Unauthorized.' });
 					return;
 				}
 				await handleMcpHttpRequest(req, res, baseUrl);
@@ -395,7 +395,7 @@ async function main(): Promise<void> {
 				);
 			});
 			server.on('error', (err) => {
-				process.stderr.write(`[agent-hub] Chyba HTTP serveru: ${toErrorMessage(err)}\n`);
+				process.stderr.write(`[agent-hub] HTTP server error: ${toErrorMessage(err)}\n`);
 				shutdown(1);
 			});
 			return;
@@ -434,6 +434,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-	process.stderr.write(`[agent-hub] Kritická chyba: ${toErrorMessage(err)}\n`);
+	process.stderr.write(`[agent-hub] Fatal error: ${toErrorMessage(err)}\n`);
 	shutdown(1);
 });

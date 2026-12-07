@@ -22,12 +22,11 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		vendor: 'Anthropic',
 		protocols: ['MCP Streamable HTTP', 'MCP Apps'],
 		cliBinary: 'claude',
-		configPath: '~/.claude.json nebo .mcp.json',
-		handoffSupport:
-			'Nativní --resume + přenos přes session_handoff MCP nástroj (sdílený HTTP daemon)',
+		configPath: '~/.claude.json or .mcp.json',
+		handoffSupport: 'Native --resume + transfer via session_handoff MCP tool (shared HTTP daemon)',
 		fallbackRole:
-			'Primární architect / synthesizer s fallbackem na Antigravity & OpenCode při 5h kvótě',
-		snippetLabel: '.mcp.json (Claude Code — jediný HTTP daemon)',
+			'Primary architect / synthesizer with fallback to Antigravity & OpenCode on 5h quota',
+		snippetLabel: '.mcp.json (Claude Code — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -55,11 +54,11 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 			'A2A HTTP+SSE',
 		],
 		cliBinary: 'agy',
-		configPath: '~/.gemini/antigravity/mcp_config.json nebo .agents/mcp_config.json',
+		configPath: '~/.gemini/antigravity/mcp_config.json or .agents/mcp_config.json',
 		handoffSupport:
-			'Podporovaná rozhraní dle Clause 6: headless agy -p (subagent), ACP, MCP Apps (inline, aux_pane, global) + sdílená SQLite paměť + A2A contextId',
-		fallbackRole: 'Dlouhý kontext & plánování; přebírá úkoly po vyčerpání Claude nebo OpenCode',
-		snippetLabel: 'mcp_config.json (Google Antigravity — jediný HTTP daemon + MCP Apps)',
+			'Supported interfaces per Clause 6: headless agy -p (subagent), ACP, MCP Apps (inline, aux_pane, global) + shared SQLite memory + A2A contextId',
+		fallbackRole: 'Long context & planning; takes over tasks after Claude or OpenCode exhaustion',
+		snippetLabel: 'mcp_config.json (Google Antigravity — single HTTP daemon + MCP Apps)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -81,9 +80,10 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		protocols: ['MCP Streamable HTTP', 'ACP Bridge', 'Warm Daemon'],
 		cliBinary: 'opencode',
 		configPath: 'opencode.json',
-		handoffSupport: 'Warm daemon (opencode serve --port 4096) + --session + sdílená paměť',
-		fallbackRole: 'Rychlý primární implementer ve worktree sandboxu a člen council/race strategií',
-		snippetLabel: 'opencode.json (OpenCode — jediný HTTP daemon)',
+		handoffSupport: 'Warm daemon (opencode serve --port 4096) + --session + shared memory',
+		fallbackRole:
+			'Fast primary implementer in worktree sandbox and member of council/race strategies',
+		snippetLabel: 'opencode.json (OpenCode — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -108,9 +108,9 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		protocols: ['MCP Streamable HTTP', 'CLI --continue'],
 		cliBinary: 'pi',
 		configPath: '~/.pi/agent/mcp.json',
-		handoffSupport: 'Bezproblémové pokračování přes --continue a přenosnou handoff kapsli',
-		fallbackRole: 'Lehká rychlá execution vrstva s vysokou kvótou pro nepřetržitou práci',
-		snippetLabel: '~/.pi/agent/mcp.json (Pi Agent — jediný HTTP daemon)',
+		handoffSupport: 'Seamless continuation via --continue and portable handoff capsule',
+		fallbackRole: 'Lightweight fast execution layer with high quota for continuous work',
+		snippetLabel: '~/.pi/agent/mcp.json (Pi Agent — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -134,8 +134,8 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		cliBinary: 'copilot',
 		configPath: '.vscode/mcp.json',
 		handoffSupport: 'MCP App inline control panel + memory_query / session_handoff',
-		fallbackRole: 'Sekundární enterprise fallback vrstva přímo v IDE a CLI',
-		snippetLabel: '.vscode/mcp.json (VS Code / GitHub Copilot — jediný HTTP daemon)',
+		fallbackRole: 'Secondary enterprise fallback layer directly in IDE and CLI',
+		snippetLabel: '.vscode/mcp.json (VS Code / GitHub Copilot — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -158,9 +158,9 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		protocols: ['MCP Streamable HTTP', 'CLI'],
 		cliBinary: 'amp',
 		configPath: '~/.config/amp/settings.json',
-		handoffSupport: 'MCP Streamable HTTP + sdílená SQLite paměť a session_handoff',
-		fallbackRole: 'Rychlá execution a review vrstva s tier_map (rush / smart / deep)',
-		snippetLabel: '~/.config/amp/settings.json (Amp — jediný HTTP daemon)',
+		handoffSupport: 'MCP Streamable HTTP + shared SQLite memory and session_handoff',
+		fallbackRole: 'Fast execution and review layer with tier_map (rush / smart / deep)',
+		snippetLabel: '~/.config/amp/settings.json (Amp — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -181,10 +181,10 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		vendor: 'OpenAI',
 		protocols: ['MCP Streamable HTTP', 'CLI'],
 		cliBinary: 'codex',
-		configPath: '~/.codex/config.toml nebo .codex/mcp.json',
-		handoffSupport: 'MCP Streamable HTTP + sdílená SQLite paměť a řízený effort_map',
-		fallbackRole: 'Specializovaná OpenAI execution a review vrstva s nastavitelným effortem',
-		snippetLabel: '.codex/mcp.json (OpenAI Codex CLI — jediný HTTP daemon)',
+		configPath: '~/.codex/config.toml or .codex/mcp.json',
+		handoffSupport: 'MCP Streamable HTTP + shared SQLite memory and managed effort_map',
+		fallbackRole: 'Specialized OpenAI execution and review layer with configurable effort',
+		snippetLabel: '.codex/mcp.json (OpenAI Codex CLI — single HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl) =>
 			JSON.stringify(
@@ -204,13 +204,14 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		id: 'acp',
 		name: 'ACP Editor (Zed / JetBrains / VS Code ACP)',
 		vendor: 'Agent Client Protocol v1',
-		protocols: ['ACP JSON-RPC 2.0 (tenký bridge -> HTTP daemon)', 'session/request_permission'],
+		protocols: ['ACP JSON-RPC 2.0 (thin bridge -> HTTP daemon)', 'session/request_permission'],
 		cliBinary: 'node',
 		configPath: 'settings.json (agent_servers)',
 		handoffSupport:
-			'Nativní přepínání rolí v editoru + tenký ACP klient napojený na jediný HTTP daemon a sdílenou FIFO frontu',
-		fallbackRole: 'Přímé obousměrné napojení IDE na běžící centrální daemon (s auto-startem)',
-		snippetLabel: 'Zed / ACP Client Konfigurace (tenký bridge na HTTP daemon)',
+			'Native role switching in editor + thin ACP client connected to the single HTTP daemon and shared FIFO queue',
+		fallbackRole:
+			'Direct bidirectional IDE connection to the running central daemon (with auto-start)',
+		snippetLabel: 'Zed / ACP Client Configuration (thin bridge to HTTP daemon)',
 		snippetLanguage: 'json',
 		generateSnippet: (hubUrl, hubCliPath) =>
 			JSON.stringify(

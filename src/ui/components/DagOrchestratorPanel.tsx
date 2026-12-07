@@ -9,7 +9,7 @@ interface DagOrchestratorPanelProps {
 
 export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 	const [objective, setObjective] = createSignal(
-		'Navrhni a ověř bezpečnou migraci sandbox backendu na srt a Microsandbox včetně integračních testů',
+		'Design and verify a safe sandbox backend migration to srt and Microsandbox including integration tests',
 	);
 	const [contextId, setContextId] = createSignal('ctx-dag-sandbox');
 	const [abortOnFailure, setAbortOnFailure] = createSignal(true);
@@ -25,10 +25,10 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 			const res = await validateDagApi({ objective: objective().trim() });
 			setPreviewPlan(res.plan);
 			setNotice(
-				`DAG validní (0 cyklů): ${res.plan.nodes.length} uzlů rozděleno do ${res.plan.waves.length} vln.`,
+				`DAG valid (0 cycles): ${res.plan.nodes.length} nodes split into ${res.plan.waves.length} waves.`,
 			);
 		} catch (err) {
-			setNotice(`Chyba validace DAG: ${toErrorMessage(err)}`);
+			setNotice(`DAG validation error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -46,11 +46,11 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 				abortOnFailure: abortOnFailure(),
 			});
 			setNotice(
-				`DAG ${res.run.id} dokončen (${res.run.status}, ${res.run.waves.length} vlny, ${res.run.totalDurationMs} ms).`,
+				`DAG ${res.run.id} completed (${res.run.status}, ${res.run.waves.length} waves, ${res.run.totalDurationMs} ms).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba spuštění DAG: ${toErrorMessage(err)}`);
+			setNotice(`DAG run error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -60,12 +60,10 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 		<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 			<div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
 				<div>
-					<h2 class="text-base font-semibold text-slate-900">
-						Hierarchický DAG orchestrátor (IDEA-17)
-					</h2>
+					<h2 class="text-base font-semibold text-slate-900">Hierarchical DAG Orchestrator</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Rada 7 (L-02): Plánovač -&gt; Paralelní vlny sub-úkolů (sdílený kontext a ToS
-						guardraily) -&gt; Finální integrátor s úklidem worktree při selhání.
+						Planner -&gt; Parallel sub-task waves (shared context &amp; ToS guardrails) -&gt; Final
+						integrator with worktree cleanup on failure.
 					</p>
 				</div>
 				<button
@@ -74,7 +72,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 					onClick={() => void handleValidate()}
 					class="h-8 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-50"
 				>
-					Ověřit topologii vln
+					Validate wave topology
 				</button>
 			</div>
 
@@ -89,7 +87,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 					<div class="grid grid-cols-1 lg:grid-cols-4 gap-3">
 						<div class="lg:col-span-3 space-y-1">
 							<label for="dag-objective" class="block text-xs font-medium text-slate-700">
-								Komplexní cíl pro rozklad do DAG vln
+								Complex objective to decompose into DAG waves
 							</label>
 							<input
 								id="dag-objective"
@@ -103,7 +101,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 
 						<div class="space-y-1">
 							<label for="dag-context" class="block text-xs font-medium text-slate-700">
-								Sdílené Context ID
+								Shared Context ID
 							</label>
 							<input
 								id="dag-context"
@@ -123,7 +121,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 								onChange={(e) => setAbortOnFailure(e.currentTarget.checked)}
 								class="rounded border-slate-300"
 							/>
-							Při selhání vlny přerušit zbývající vlny a uklidit worktree (rollback)
+							Abort remaining waves and clean up worktrees on wave failure (rollback)
 						</label>
 
 						<button
@@ -131,7 +129,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 							disabled={busy()}
 							class="h-9 px-4 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 cursor-pointer disabled:opacity-50"
 						>
-							{busy() ? 'Provádím vlny DAG...' : 'Spustit DAG orchestrátor'}
+							{busy() ? 'Running DAG waves...' : 'Run DAG Orchestrator'}
 						</button>
 					</div>
 				</form>
@@ -141,15 +139,15 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 					{(plan) => (
 						<div class="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-2 text-xs">
 							<div class="font-semibold text-slate-900">
-								Plánované vlny ({plan().waves.length}) · Integrátor:{' '}
-								<span class="font-mono text-blue-700">{plan().integratorNodeId ?? 'žádný'}</span>
+								Planned waves ({plan().waves.length}) · Integrator:{' '}
+								<span class="font-mono text-blue-700">{plan().integratorNodeId ?? 'none'}</span>
 							</div>
 							<div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
 								<For each={plan().waves}>
 									{(wave, idx) => (
 										<div class="bg-white border border-slate-200 rounded p-2.5 space-y-1">
 											<div class="font-mono text-[11px] text-slate-500">
-												Vlna {idx() + 1} ({wave.length > 1 ? 'paralelní' : 'sekvenční'})
+												Wave {idx() + 1} ({wave.length > 1 ? 'parallel' : 'sequential'})
 											</div>
 											<div class="font-mono text-xs text-slate-900">{wave.join(' + ')}</div>
 										</div>
@@ -163,7 +161,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 				{/* Persisted DAG Runs */}
 				<Show when={props.runs.length > 0}>
 					<div class="space-y-3">
-						<div class="text-xs font-medium text-slate-600">Poslední běhy DAG orchestrátoru</div>
+						<div class="text-xs font-medium text-slate-600">Recent DAG Orchestrator Runs</div>
 						<div class="space-y-2.5">
 							<For each={props.runs.slice(0, 5)} keyed={(r) => r.id}>
 								{(run) => (
@@ -183,7 +181,7 @@ export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 												>
 													{run().status}
 												</span>{' '}
-												· {run().waves.length} vlny · {run().totalDurationMs} ms
+												· {run().waves.length} waves · {run().totalDurationMs} ms
 											</div>
 										</div>
 

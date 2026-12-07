@@ -1247,12 +1247,12 @@ export interface CouncilIdea {
 	id: string;
 	title: string;
 	category:
-		| 'Handoff & Paměť'
+		| 'Handoff & Memory'
 		| 'Routing & Fallback'
-		| 'Bezpečnost & Sandbox'
-		| 'MCP & Harnessy'
-		| 'Observabilita & FinOps'
-		| 'Kolaborace & Workflow';
+		| 'Security & Sandbox'
+		| 'MCP & Harnesses'
+		| 'Observability & FinOps'
+		| 'Collaboration & Workflow';
 	description: string;
 	importance: number;
 	feasibility: number;
