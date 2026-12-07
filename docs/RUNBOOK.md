@@ -71,7 +71,16 @@ npm run hub -- --export-otlp > /tmp/agent-hub-otlp.json
 
 # 5. Verify harness configuration compliance against provider Terms of Service
 curl -sS http://localhost:3000/api/tos/audit
+
+# 6. Verify OS sandbox backend probes (pass --require-ci-backends when srt + msb are installed)
+npx tsx scripts/sandbox-smoke.ts
 ```
+
+### CI/CD, Security & Dependency Operations
+
+- **Tooling, Hooks & Workflows**: [`mise.toml`](../mise.toml) and [`mise.lock`](../mise.lock) pin `node`, `bun`, `hk`, `pkl`, `actionlint`, `shellcheck`, `zizmor`, `gitleaks`, `trivy`, and `srt`. [`hk.pkl`](../hk.pkl) configures `pre-commit` (`oxfmt`, `oxlint`, `tsc --noEmit`, `actionlint`, `zizmor`, `gitleaks git --staged`); activate locally with `mise install && mise exec -- hk install --mise`. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`), `verify` (`npm run lint && npm test && npm run build` plus a built-artifact `dist-server/server.mjs` `/api/health` and `dist-server/cli.mjs --stats` / `--verify-chain` smoke check on `ubuntu-latest` + `macos-latest`), and `sandbox-smoke` (`srt`, OS native `bwrap`/`seatbelt`, and SHA-256-verified `microsandbox`). [`.github/workflows/security.yml`](../.github/workflows/security.yml) runs CodeQL, PR `dependency-review`, `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)), and Trivy (`HIGH,CRITICAL`).
+- **Dependency & pin automation**: [`renovate.json5`](../renovate.json5) drives the Mend Renovate GitHub App (no PAT secret required) covering `bun.lock`, `mise.toml`/`mise.lock`, `hk.pkl`, pinned 40-char GitHub Action SHAs, `MSB_VERSION`, and `trivy`.
+- **Branch protection**: Enable required status checks (`Workflow lint`, `Verify (ubuntu-latest)`, `Verify (macos-latest)`) on `main` manually in GitHub repository settings after the first green CI run.
 
 ### Backup and Restore
 

@@ -1,0 +1,8 @@
+title = "agent-hub gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic DLP and redaction unit test fixtures in core test files"
+paths = ['''^src/core/(contextIsolation|reviewFixes|sFeatures)\.test\.ts$''']

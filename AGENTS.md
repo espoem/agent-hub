@@ -30,3 +30,4 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 - Type check: `npx tsc --noEmit` (via `npm run lint`)
 - Test: `npm test` (`tsx --test src/core/*.test.ts`)
 - Build: `npm run build` (`vite build && node scripts/build-backend.mjs`)
+- Pre-commit / workflow checks: `mise exec -- hk check --all`

@@ -11,3 +11,5 @@ data/*.sqlite*
 .aistudio/
 .scratch/
 daemon.lock
+mise.local.toml
+mise.*.local.toml
