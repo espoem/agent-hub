@@ -475,7 +475,7 @@ export async function dispatchAndPersistTask(
 			handledBy: result.handledBy ?? null,
 			outputText: cleanOutputText,
 			diffText: result.diff,
-			statusText: `Čeká na ruční schválení patche (${pending.changedFiles.length} změněných souborů${conflicts.length ? `, ${conflicts.length} kolizí` : ''}).`,
+			statusText: `Awaiting manual patch approval (${pending.changedFiles.length} changed files${conflicts.length ? `, ${conflicts.length} conflicts` : ''}).`,
 			pending,
 			history: [
 				{ messageId: randomUUID(), role: 'user', text: input.prompt },
@@ -505,7 +505,7 @@ export async function dispatchAndPersistTask(
 		handledBy: result.handledBy ?? null,
 		outputText: cleanOutputText,
 		diffText: result.diff ?? '',
-		statusText: result.ok ? 'Dokončeno' : cleanOutputText.slice(0, 180),
+		statusText: result.ok ? 'Completed' : cleanOutputText.slice(0, 180),
 		pending: null,
 		history: [
 			{ messageId: randomUUID(), role: 'user', text: input.prompt },
@@ -558,7 +558,7 @@ export async function reviewPendingTaskPatch(
 ): Promise<ReviewPatchOutput> {
 	const task = hubStore.getTask(taskId);
 	if (!task?.pending) {
-		throw new HttpError(404, 'Úkol nečeká na schválení patche.');
+		throw new HttpError(404, 'Task is not awaiting patch approval.');
 	}
 
 	const { action, actorHarness, feedback, selectedHunks } = input;
@@ -570,7 +570,7 @@ export async function reviewPendingTaskPatch(
 			try {
 				const built = buildSelectivePatch(task.pending.diff, selectedHunks);
 				patchToApply = built.patchText;
-				selectiveNote = ` (selektivně ${built.selectedCount}/${built.totalCount} hunků)`;
+				selectiveNote = ` (selectively ${built.selectedCount}/${built.totalCount} hunks)`;
 			} catch (err) {
 				throw new HttpError(400, toErrorMessage(err));
 			}
@@ -598,7 +598,7 @@ export async function reviewPendingTaskPatch(
 				agentId: task.handledBy,
 				eventType: 'patch.approved',
 				severity: applied.ok ? 'success' : 'error',
-				message: `Patch schválen pro úkol ${task.id.slice(0, 12)}: ${finalMsg}`,
+				message: `Patch approved for task ${task.id.slice(0, 12)}: ${finalMsg}`,
 				metadata: {
 					changedFiles: task.pending?.changedFiles ?? [],
 					selectedHunks: selectedHunks ?? null,
@@ -611,8 +611,8 @@ export async function reviewPendingTaskPatch(
 					contextId: task.contextId,
 					sourceHarness: actorHarness,
 					sourceAgent: task.handledBy,
-					title: `Schválený patch (${(task.pending?.changedFiles ?? []).join(', ')})`,
-					content: `Uživatel schválil a aplikoval izolovaný diff z úkolu "${task.id}"${selectiveNote}.`,
+					title: `Approved patch (${(task.pending?.changedFiles ?? []).join(', ')})`,
+					content: `User approved and applied isolated diff from task "${task.id}"${selectiveNote}.`,
 					tags: ['patch', 'approved', task.role ?? 'implementer'],
 				});
 			}
@@ -639,11 +639,11 @@ export async function reviewPendingTaskPatch(
 	if (action === 'reject') {
 		const rejectedFiles = task.pending.changedFiles;
 		cleanupWorkspace(task.pending);
-		const message = 'Patch zahozen a worktree uklizen.';
+		const message = 'Patch discarded and worktree cleaned up.';
 		const updated: TaskRecord = {
 			...task,
 			state: 'canceled',
-			statusText: 'Patch byl zamítnut a worktree uklizen.',
+			statusText: 'Patch was rejected and worktree cleaned up.',
 			pending: null,
 			updatedAt: new Date().toISOString(),
 		};
@@ -657,7 +657,7 @@ export async function reviewPendingTaskPatch(
 				agentId: task.handledBy,
 				eventType: 'patch.rejected',
 				severity: 'warn',
-				message: `Patch zamítnut pro úkol ${task.id.slice(0, 12)} a izolovaný workspace uklizen.`,
+				message: `Patch rejected for task ${task.id.slice(0, 12)} and isolated workspace cleaned up.`,
 			});
 		});
 
@@ -679,7 +679,7 @@ export async function reviewPendingTaskPatch(
 		cfg,
 		{
 			...task.pending.req,
-			prompt: feedback?.trim() || 'Uprav řešení dle připomínek.',
+			prompt: feedback?.trim() || 'Revise the solution based on the review feedback.',
 			existingWorkspace: task.pending,
 		},
 		hooks,
@@ -741,7 +741,7 @@ export async function reviewPendingTaskPatch(
 		conflicts,
 	};
 
-	const statusText = 'Revize dokončena — zkontroluj upravený diff.';
+	const statusText = 'Revision completed — review the updated diff.';
 	const updated: TaskRecord = {
 		...task,
 		state: 'input-required',
@@ -762,7 +762,7 @@ export async function reviewPendingTaskPatch(
 			agentId: updated.handledBy,
 			eventType: 'patch.revised',
 			severity: 'info',
-			message: `Revize patche dokončena pro úkol ${task.id.slice(0, 12)}.`,
+			message: `Patch revision completed for task ${task.id.slice(0, 12)}.`,
 			metadata: { changedFiles: nextPending.changedFiles, conflicts: conflicts.length },
 		});
 	});

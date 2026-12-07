@@ -256,7 +256,7 @@ test('Runtime cron execution skips consumer subscription harnesses with tos.bloc
 			cfg,
 			{
 				role: 'architect',
-				prompt: 'Noční revize architektury',
+				prompt: 'Nightly architecture review',
 				contextId: 'ctx-cron-tos',
 				sourceHarness: 'ui',
 				executionOrigin: 'cron',
@@ -350,5 +350,5 @@ test('Updated Google Antigravity Clause 6 enforces unmodified agy binary, blocks
 	const customAgentAudit = auditHubConfigTosCompliance(customAgentCfg, {});
 	const agyCustomRow = customAgentAudit.harnesses.find((h) => h.harness === 'antigravity');
 	assert.equal(agyCustomRow?.status, 'warning');
-	assert.ok(agyCustomRow?.findings.some((f) => f.severity === 'warn' && /4×/.test(f.message)));
+	assert.ok(agyCustomRow?.findings.some((f) => f.severity === 'warn' && /4[x×]/i.test(f.message)));
 });

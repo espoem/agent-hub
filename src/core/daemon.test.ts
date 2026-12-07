@@ -325,7 +325,7 @@ test('daemon health handshake detects legacy/mismatched apiVersion and rejects r
 				port: addr.port,
 				lockPath: join(dir, 'daemon.lock'),
 			}),
-			/Nesoulad API verze.*npm run hub -- --stop/,
+			/API version mismatch.*npm run hub -- --stop/,
 		);
 
 		// 2. Matching apiVersion passes handshake cleanly
@@ -365,9 +365,9 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
 					JSON.stringify({
 						defaults: { defaultRole: 'architect' },
 						roleProfiles: {
-							scout: { strategy: 'race', description: 'Průzkum' },
-							architect: { strategy: 'fallback', description: 'Návrh' },
-							implementer: { strategy: 'fallback', description: 'Kódování', isolate: true },
+							scout: { strategy: 'race', description: 'Exploration' },
+							architect: { strategy: 'fallback', description: 'Architecture' },
+							implementer: { strategy: 'fallback', description: 'Implementation', isolate: true },
 						},
 						backends: [{ id: 'claude-sub', breaker: { status: 'closed' } }],
 					}),
@@ -382,7 +382,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
 							id: 'task-acp-1',
 							state: 'input-required',
 							handledBy: 'claude-sub',
-							outputText: 'Hotový patch ze sdíleného daemona',
+							outputText: 'Ready patch from shared daemon',
 							diffText: '--- a/x.ts\n+++ b/x.ts\n',
 							pending: { changedFiles: ['x.ts'] },
 						},
@@ -394,7 +394,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
 				res.end(
 					JSON.stringify({
 						ok: true,
-						message: 'Patch aplikován centrálním daemonem.',
+						message: 'Patch applied by central daemon.',
 					}),
 				);
 				return;
@@ -436,7 +436,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
 							jsonrpc: '2.0',
 							id: 3,
 							method: 'session/prompt',
-							params: { sessionId, prompt: [{ type: 'text', text: '@implementer Přidej test' }] },
+							params: { sessionId, prompt: [{ type: 'text', text: '@implementer Add a test' }] },
 						})}\n`,
 					);
 				}
@@ -532,7 +532,7 @@ test('daemon health handshake detects legacy/mismatched apiVersion and rejects r
 				port: addr.port,
 				lockPath: join(dir, 'daemon.lock'),
 			}),
-			/Nesoulad API verze.*npm run hub -- --stop/,
+			/API version mismatch.*npm run hub -- --stop/,
 		);
 
 		// 2. Matching apiVersion passes handshake cleanly

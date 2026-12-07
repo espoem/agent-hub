@@ -48,12 +48,12 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 	{
 		id: 'system-context',
 		number: '01',
-		title: 'Celková architektura a vrstvy Agent Hubu',
-		subtitle: 'Klienti, transportní protokoly, orchestrační jádro, sandboxy a SQLite WAL',
+		title: 'Agent Hub System Architecture & Layers',
+		subtitle: 'Clients, transport protocols, orchestration core, sandboxes, and SQLite WAL',
 		description:
-			'Přehled všech vstupních bodů (AI harnessy, webové UI, MCP App widget), transportních protokolů, modulů v src/core a izolačních backendů.',
+			'Overview of all entry points (AI harnesses, Web UI, MCP App widget), transport protocols, src/core modules, and isolation backends.',
 		mermaid: `flowchart TB
-  subgraph Clients["Klientské harnessy a rozhraní"]
+  subgraph Clients["Client Harnesses & Interfaces"]
     CC["Claude Code"]
     AGY["Google Antigravity (+ MCP Apps)"]
     OC["OpenCode"]
@@ -63,31 +63,31 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     WEB["SolidJS 2.x Web UI"]
   end
 
-  subgraph Transports["Transportní vrstva (server.ts + src/transports)"]
+  subgraph Transports["Transport Layer (server.ts + src/transports)"]
     MCP["MCP Streamable HTTP (/mcp) & stdio"]
     A2A["A2A HTTP + SSE (/a2a, /.well-known/agent-card.json)"]
     ACP["ACP JSON-RPC stdio"]
     REST["REST API + Live SSE (/api/*)"]
   end
 
-  subgraph Core["Orchestrační jádro (src/core)"]
+  subgraph Core["Orchestration Core (src/core)"]
     TS["taskService + Routing Policy DSL"]
     TOS["ToS Compliance Guard"]
     RUN["Runner + EWMA + Circuit Breaker + Warm Pool"]
-    DAG["DAG Orchestrátor (Kahn + paralelní vlny)"]
-    FED["A2A Federace (HTTPS + authEnvVar)"]
-    MEM["Paměť (FTS5 + vektor + TTL + Handoff + .ahub)"]
-    FIN["FinOps rozpočty + Scout Cache + OTLP"]
+    DAG["DAG Orchestrator (Kahn + Parallel Waves)"]
+    FED["A2A Federation (HTTPS + authEnvVar)"]
+    MEM["Memory (FTS5 + Vector + TTL + Handoff + .ahub)"]
+    FIN["FinOps Budgets + Scout Cache + OTLP"]
     SEC["DLP Guard + SHA-256 Hash-Chain + Patch Gate"]
     SCH["Cron / Git Hook Scheduler + Plugin SDK"]
   end
 
-  subgraph Isolation["Izolace a Sandbox (src/core/sandbox.ts)"]
-    WT["Git Worktree (izolované větve)"]
+  subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
+    WT["Git Worktree (Isolated Branches)"]
     SB["Sandbox: srt · microsandbox · docker · podman · bwrap · seatbelt"]
   end
 
-  subgraph Storage["Perzistence (Node.js 26 node:sqlite)"]
+  subgraph Storage["Persistence (Node.js 26 node:sqlite)"]
     DB[("SQLite WAL (data/agent-hub.sqlite)")]
     CFG[("config/agents.json + plugins/")]
   end
@@ -96,7 +96,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   AGY -.->|"ext-apps widget"| REST
   ZED --> ACP
   WEB --> REST
-  Clients -.->|"vzdálené huby"| A2A
+  Clients -.->|"remote hubs"| A2A
 
   MCP & A2A & ACP & REST --> TS
   TS --> TOS --> RUN
@@ -108,21 +108,21 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   Core --> DB
   Core --> CFG`,
 		keyTakeaways: [
-			'Jediný lokální singleton daemon (lockfile daemon.lock s právy 0600, Node.js >= 26 + Express 5 + SQLite WAL) obsluhuje Web UI, MCP, MCP Apps i A2A; --mcp a --acp fungují jako tenké bridge klienty nad stejnou FIFO frontou.',
-			'Veškeré /api/* trasy (mimo /api/health), /mcp a /a2a jsou chráněny volitelným Bearer tokenem (AGENT_HUB_TOKEN), lokální server výchozím nastavením naslouchá jen na 127.0.0.1 a vstupy validuje Zod.',
-			'DLP redakce tajemství a kryptografický SHA-256 hash-chain se aplikují centrálně při zápisu do paměti a jednotného logu.',
+			'A single local singleton daemon (daemon.lock with 0600 permissions, Node.js >= 26 + Express 5 + SQLite WAL) serves the Web UI, MCP, MCP Apps, and A2A; --mcp and --acp act as thin bridge clients over the same FIFO queue.',
+			'All /api/* routes (except /api/health), /mcp, and /a2a are protected by an optional Bearer token (AGENT_HUB_TOKEN); the local server binds to 127.0.0.1 by default and validates inputs with Zod.',
+			'DLP secret redaction and the cryptographic SHA-256 hash chain are applied centrally on writes to memory and the unified event log.',
 		],
 	},
 	{
 		id: 'task-lifecycle-sequence',
 		number: '02',
-		title: 'Sekvence zpracování úkolu, fallbacku a lidského schválení',
-		subtitle: 'Od přijetí zadání po aplikaci vybraných hunků a auditní stopu',
+		title: 'Task Execution, Fallback & Human Approval Sequence',
+		subtitle: 'From dispatch through selective hunk application and audit trail',
 		description:
-			'Detailní tok jednoho úkolu od Routing Policy DSL a ToS kontroly přes Scout cache, prediktivní 85 % pre-handoff, izolaci v git worktree + sandboxu až po Test & Lint Gate a INPUT_REQUIRED.',
+			'End-to-end flow of a single task from Routing Policy DSL and ToS checks through Scout cache, predictive 85% pre-handoff, git worktree + sandbox isolation, Test & Lint Gate, and INPUT_REQUIRED.',
 		mermaid: `sequenceDiagram
   autonumber
-  participant U as Uživatel / Harness
+  participant U as User / Harness
   participant API as REST / MCP / A2A
   participant POL as Routing Policy & ToS Guard
   participant RUN as Runner (EWMA + Breaker)
@@ -131,134 +131,134 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   participant DB as SQLite WAL + Hash-Chain
 
   U->>API: dispatch(role, prompt, contextId, targetFiles)
-  API->>POL: Vyhodnotit pravidla DSL + ToS Compliance
-  alt Porušení ToS (např. cron/fanout na předplatném)
-    POL-->>API: Blokace + důvod (tos_blocked)
-    API-->>U: 400 / bezpečné zamítnutí bez volání CLI
-  else Povoleno
-    POL->>RUN: Efektivní role, izolace, síťová politika
-    RUN->>DB: Kontrola Scout Cache, FinOps rozpočtu a kvót (>= 85 % pre-handoff)
-    RUN->>DB: Načíst sdílenou paměť (FTS5 + hybrid) a handoff kapsli
-    RUN->>SB: Vytvořit izolovaný worktree + obalit příkaz (srt / msb / container)
-    SB-->>RUN: Výstup agenta + unified diff (při 429 -> breaker OPEN + fallback další agent)
-    opt Izolovaný zápis (role implementer / isolate=true)
-      RUN->>GATE: Spustit test & lint nad worktree + detekce worktree konfliktů
+  API->>POL: Evaluate DSL rules + ToS Compliance
+  alt ToS violation (e.g. cron/fanout on consumer subscription)
+    POL-->>API: Block + reason (tos_blocked)
+    API-->>U: 400 / safe rejection without CLI spawn
+  else Allowed
+    POL->>RUN: Effective role, isolation, network policy
+    RUN->>DB: Check Scout Cache, FinOps budget & quotas (>= 85% pre-handoff)
+    RUN->>DB: Load shared memory (FTS5 + hybrid) and handoff capsule
+    RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
+    SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
+    opt Isolated write (role implementer / isolate=true)
+      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts
       GATE-->>RUN: VerificationGateReport (pass/fail)
-      RUN->>DB: Uložit úkol ve stavu INPUT_REQUIRED (čeká na review)
-      API-->>U: Diff + Hunky (Web UI nebo MCP App widget)
+      RUN->>DB: Persist task in INPUT_REQUIRED state (awaiting review)
+      API-->>U: Diff + Hunks (Web UI or MCP App widget)
       U->>API: review(approve / revise / reject, selectedHunks)
-      API->>DB: Aplikovat schválené hunky + uklidit worktree + SHA-256 audit
+      API->>DB: Apply approved hunks + cleanup worktree + SHA-256 audit
     end
-    API-->>U: Dokončený výsledek + OTLP traceId
+    API-->>U: Completed result + OTLP traceId
   end`,
 		keyTakeaways: [
-			'Při dosažení 85 % klouzavého okna kvóty se automaticky vytvoří kompaktní handoff kapsle ještě před tvrdým rate-limitem.',
-			'Selhání primárního agenta (exit code / 429 / timeout) otevře circuit breaker a plynule přepne na dalšího zdravého agenta v EWMA pořadí.',
-			'Všechny zápisové změny v roli implementer projdou Test & Lint bránou a čekají na explicitní schválení celého diffu nebo vybraných hunků.',
+			'At 85% of a rolling quota window, a compact handoff capsule is automatically created before a hard rate limit hits.',
+			'Primary agent failures (non-zero exit code / 429 / timeout) open the circuit breaker and seamlessly fall back to the next healthy agent in EWMA order.',
+			'All write edits in the implementer role pass through the Test & Lint Gate and await explicit approval of the full diff or selected hunks.',
 		],
 	},
 	{
 		id: 'state-machines',
 		number: '03',
-		title: 'Stavové automaty úkolu a Circuit Breakeru',
-		subtitle: 'Explicitní stavy bez skrytých přechodů',
+		title: 'Task & Circuit Breaker State Machines',
+		subtitle: 'Explicit states without hidden transitions',
 		description:
-			'Každý úkol i každý agentní breaker má jednoznačný konečný stavový automat uložený v SQLite WAL — při restartu procesu se stav deterministicky obnoví.',
+			'Every task and every agent circuit breaker has a well-defined finite state machine persisted in SQLite WAL — process restarts recover state deterministically.',
 		mermaid: `stateDiagram-v2
-  state "Životní cyklus úkolu (TaskRecord)" as TaskSM {
+  state "Task Lifecycle (TaskRecord)" as TaskSM {
     [*] --> queued
-    queued --> running : Spuštění runneru
-    running --> completed : Read-only / bez schválení OK
-    running --> input_required : Izolovaný diff připraven (po Gate)
-    running --> failed : Všichni agenti v řetězci selhali
-    input_required --> completed : Schváleno (vše / vybrané hunky)
-    input_required --> running : Revize se zpětnou vazbou
-    input_required --> rejected : Zamítnuto + úklid worktree
+    queued --> running : Runner starts
+    running --> completed : Read-only / no approval required
+    running --> input_required : Isolated diff ready (post-Gate)
+    running --> failed : All agents in chain failed
+    input_required --> completed : Approved (all / selected hunks)
+    input_required --> running : Revision requested with feedback
+    input_required --> rejected : Rejected + worktree cleanup
     completed --> [*]
     rejected --> [*]
     failed --> [*]
   }
 
-  state "Circuit Breaker agenta" as BreakerSM {
+  state "Agent Circuit Breaker" as BreakerSM {
     [*] --> CLOSED
-    CLOSED --> OPEN : failures >= failureThreshold (nebo 429/quota)
-    OPEN --> HALF_OPEN : Uplynul exponenciální cooldown
-    HALF_OPEN --> CLOSED : Úspěšný požadavek nebo Active Health Probe
-    HALF_OPEN --> OPEN : Další selhání (2x cooldown až maxCooldownMs)
+    CLOSED --> OPEN : failures >= failureThreshold (or 429/quota)
+    OPEN --> HALF_OPEN : Exponential cooldown elapsed
+    HALF_OPEN --> CLOSED : Successful request or Active Health Probe
+    HALF_OPEN --> OPEN : Another failure (2x cooldown up to maxCooldownMs)
   }`,
 		keyTakeaways: [
-			'Neexistují žádné nezdokumentované stavy v paměti procesu — tabulky tasks a breakers v SQLite jsou jediným zdrojem pravdy.',
-			'Aktivní zdravotní sonda (/api/health-probe) umí bezpečně zotavit breakery ve stavu HALF_OPEN bez čekání na ostrý požadavek uživatele.',
+			'There are no undocumented in-memory states — the SQLite tasks and breakers tables are the single source of truth.',
+			'The active health probe (/api/health-probe) safely recovers HALF_OPEN breakers without waiting for a live user request.',
 		],
 	},
 	{
 		id: 'sandbox-architecture',
 		number: '04',
-		title: 'Konfigurovatelný Sandbox (srt, Microsandbox, kontejnery, OS)',
-		subtitle: 'Dynamická volba backendu, síťová karanténa a deterministický úklid',
+		title: 'Configurable Sandbox (srt, Microsandbox, Containers, OS)',
+		subtitle: 'Dynamic backend selection, network quarantine, and deterministic cleanup',
 		description:
-			'Rozhodovací tok při obalení CLI příkazu agenta. Podporuje Anthropic Sandbox Runtime (srt), hardwarové microVM Microsandbox (msb), rootless Docker/Podman, Linux Bubblewrap i macOS Seatbelt.',
+			'Decision flow when wrapping an agent CLI command. Supports Anthropic Sandbox Runtime (srt), hardware microVM Microsandbox (msb), rootless Docker/Podman, Linux Bubblewrap, and macOS Seatbelt.',
 		mermaid: `flowchart LR
-  REQ["Příkaz agenta + workDir + NetworkPolicy"] --> CFG["Načtení SandboxRuntimeConfig z SQLite"]
+  REQ["Agent command + workDir + NetworkPolicy"] --> CFG["Load SandboxRuntimeConfig from SQLite"]
   CFG --> MODE{"defaultMode / override"}
-  MODE -->|"auto"| PROBE["probeSandboxBackends() podle autoPreference"]
+  MODE -->|"auto"| PROBE["probeSandboxBackends() by autoPreference"]
   MODE -->|"srt"| SRT
   MODE -->|"microsandbox"| MSB
   MODE -->|"docker / podman"| CTR
   MODE -->|"bwrap"| BWRAP
   MODE -->|"seatbelt"| SBX
-  MODE -->|"none"| NONE["Přímé spuštění bez sandboxu (shell: false)"]
+  MODE -->|"none"| NONE["Direct spawn without sandbox (shell: false)"]
 
-  PROBE -->|"1. dostupný"| SRT["Anthropic srt"]
-  PROBE -->|"2. dostupný"| MSB["Microsandbox (msb)"]
-  PROBE -->|"3. dostupný"| BWRAP["Linux bwrap"]
-  PROBE -->|"4. dostupný"| SBX["macOS sandbox-exec"]
-  PROBE -->|"5./6. dostupný"| CTR["Docker / Podman"]
+  PROBE -->|"1. available"| SRT["Anthropic srt"]
+  PROBE -->|"2. available"| MSB["Microsandbox (msb)"]
+  PROBE -->|"3. available"| BWRAP["Linux bwrap"]
+  PROBE -->|"4. available"| SBX["macOS sandbox-exec"]
+  PROBE -->|"5./6. available"| CTR["Docker / Podman"]
 
-  SRT --> SRT_OUT["Dočasný srt-settings.json (allow/deny domény, denyRead ~/.ssh/.env) + cleanup() po exitu"]
-  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML náhled"]
+  SRT --> SRT_OUT["Temp srt-settings.json (allow/deny domains, denyRead ~/.ssh/.env) + cleanup() on exit"]
+  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML preview"]
   CTR --> CTR_OUT["--rm --cap-drop=ALL --read-only --security-opt no-new-privileges --network=none|bridge"]`,
 		keyTakeaways: [
-			'Každý backend validuje cesty binárek, názvy obrazů i domény pomocí přísných Zod/regex pravidel a spouští procesy bez shellu (shell: false).',
-			'Dočasný soubor srt-settings.json se vytváří s právy 0600 a v runner.ts se garantovaně maže při skončení procesu i při chybě spawnu.',
+			'Every backend validates binary paths, image names, and domains with strict Zod/regex rules and spawns processes without a shell (shell: false).',
+			'Temporary srt-settings.json files are created with 0600 permissions and deterministically deleted in runner.ts on process exit or spawn error.',
 		],
 	},
 	{
 		id: 'dag-federation',
 		number: '05',
-		title: 'Hierarchický DAG orchestrátor a A2A Multi-Hub Federace',
-		subtitle: 'Paralelní vlny s rollbackem + bezpečná delegace na vzdálené workery',
+		title: 'Hierarchical DAG Orchestrator & A2A Multi-Hub Federation',
+		subtitle: 'Parallel waves with rollback + secure delegation to remote workers',
 		description:
-			'Rozklad komplexního cíle na topologicky seřazené vlny (Kahnův algoritmus) a volitelná delegace vybraných rolí na vzdálený hub přes zabezpečený A2A protokol s lokálním fallbackem.',
+			'Decomposes complex objectives into topologically sorted waves (Kahn algorithm) and optionally delegates selected roles to a remote hub over secured A2A with local fallback.',
 		mermaid: `flowchart TB
-  OBJ["Komplexní zadání (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahnův topologický plánovač"]
-  KAHN -->|"Cyklus / neznámá závislost"| ERR["Zamítnutí 400 před spuštěním"]
-  KAHN -->|"Platný DAG"| W0["Vlna 0: Plánovač (architect / scout)"]
+  OBJ["Complex Objective (DAG Objective)"] --> KAHN["validateAndPlanDag(): Kahn Topological Planner"]
+  KAHN -->|"Cycle / unknown dependency"| ERR["Reject 400 before execution"]
+  KAHN -->|"Valid DAG"| W0["Wave 0: Planner (architect / scout)"]
   W0 --> W1
 
-  subgraph W1["Vlna 1: Paralelní podúkoly (ToS-safe kontrola fan-outu)"]
-    N1["Uzel A (např. backend / scout)"]
-    N2["Uzel B (např. testy / review)"]
+  subgraph W1["Wave 1: Parallel Sub-Tasks (ToS-safe fan-out check)"]
+    N1["Node A (e.g. backend / scout)"]
+    N2["Node B (e.g. tests / review)"]
   end
 
-  W1 -->|"Selhání + abortOnFailure=true"| RB["Rollback: úklid všech worktree vln + status=rolled-back"]
-  W1 -->|"Vše OK"| W2["Vlna 2: Integrátor (sloučení poznatků + sdílená paměť)"]
+  W1 -->|"Failure + abortOnFailure=true"| RB["Rollback: cleanup all wave worktrees + status=rolled-back"]
+  W1 -->|"All OK"| W2["Wave 2: Integrator (synthesize findings + shared memory)"]
 
-  N1 -.->|"Volitelná A2A federace"| FED{"assertSafeFederationUrl() HTTPS + bez cloud metadata"}
-  FED -->|"Bearer z process.env[authEnvVar]"| REM["Vzdálený Agent Hub (/a2a tasks/send)"]
-  REM -->|"Timeout / chyba"| LOC["Automatický lokální fallback (local runner)"]`,
+  N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrl() HTTPS + block cloud metadata"}
+  FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a tasks/send)"]
+  REM -->|"Timeout / error"| LOC["Automatic local fallback (local runner)"]`,
 		keyTakeaways: [
-			'Výchozí režim `cross-harness-official-cli` umožňuje koordinovat odlišné oficiální CLI harnessy paralelně (1 souběžné volání / vendor přes FIFO frontu); bezobslužný cron bez API klíče zůstává blokován a režim `strict-api-only` blokuje i `dag_fanout_prohibited`.',
-			'A2A federace nikdy neukládá tokeny do SQLite ani UI — ukládá jen název serverové proměnné prostředí (authEnvVar) a blokuje nešifrované HTTP mimo localhost.',
+			'The default `cross-harness-official-cli` mode coordinates distinct official CLI harnesses in parallel (1 concurrent call per vendor via FIFO queue); unattended cron without an API key stays blocked and `strict-api-only` also blocks `dag_fanout_prohibited`.',
+			'A2A federation never stores tokens in SQLite or the UI — it stores only the server environment variable name (authEnvVar) and blocks unencrypted HTTP outside localhost.',
 		],
 	},
 	{
 		id: 'data-model',
 		number: '06',
-		title: 'Datový model SQLite WAL (data/agent-hub.sqlite)',
-		subtitle: 'Perzistence úkolů, kryptografického logu, paměti FTS5, DAG a federace',
+		title: 'SQLite WAL Data Model (data/agent-hub.sqlite)',
+		subtitle: 'Persistence for tasks, cryptographic event log, FTS5 memory, DAG, and federation',
 		description:
-			'Relační schéma spravované vestavěným modulem node:sqlite v Node.js 26 v režimu WAL (Write-Ahead Logging) pro souběžné čtení z Web UI, MCP, A2A i CLI.',
+			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode for concurrent reads from Web UI, MCP, A2A, and CLI.',
 		mermaid: `erDiagram
   TASKS {
     text id PK
@@ -335,111 +335,112 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     text updated_at
   }
 
-  TASKS ||--o{ EVENTS : "generuje události (trace_id)"
-  MEMORIES ||--o{ HANDOFFS : "komprimuje do kapsle"
-  EVENTS ||--o{ CHECKPOINTS : "ukotvuje kurzor (event_seq)"
-  DAG_RUNS ||--o{ EVENTS : "loguje vlny a rollback"
-  FEDERATION_PEERS ||--o{ EVENTS : "loguje sondy a delegaci"`,
+  TASKS ||--o{ EVENTS : "emits events (trace_id)"
+  MEMORIES ||--o{ HANDOFFS : "compacts into capsule"
+  EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
+  DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"
+  FEDERATION_PEERS ||--o{ EVENTS : "logs probes and delegation"`,
 		keyTakeaways: [
-			'Tabulka events tvoří řetězený SHA-256 auditní log (prev_hash -> entry_hash), jehož neporušenost ověřuje /api/events/verify-chain.',
-			'Virtuální tabulka memories_fts (SQLite FTS5) kombinuje BM25 fulltext s lehkým vektorovým skóre (cosine similarity) bez externí databáze.',
+			'The events table forms a chained SHA-256 audit log (prev_hash -> entry_hash) whose integrity is verified by /api/events/verify-chain.',
+			'The memories_fts virtual table (SQLite FTS5) combines BM25 full-text search with lightweight vector cosine similarity without an external database.',
 		],
 	},
 ];
 
 export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> = [
 	{
-		title: 'Zero-Implicit-State disciplína',
+		title: 'Zero-Implicit-State Discipline',
 		detail:
-			'Stav úkolů, breakerů, kvót, politik, sandbox konfigurace, DAG běhů i federovaných peerů žije v SQLite WAL a v typovaných Zod schématech — žádné nezdokumentované globální cache.',
+			'State for tasks, breakers, quotas, policies, sandbox configuration, DAG runs, and federated peers lives in SQLite WAL and typed Zod schemas — no undocumented global caches.',
 	},
 	{
 		title: 'ToS-Safe by Default',
 		detail:
-			'Výchozí režim cross-harness-official-cli koordinuje odlišné neupravené oficiální CLI binárky (vč. agy -p jako subagenta dle aktualizované Clause 6) přes per-vendor FIFO frontu (max 1 souběžné volání / vendor), blokuje raw model proxy, OAuth shimy i bezobslužný cron bez API klíče.',
+			'The default cross-harness-official-cli mode coordinates distinct unmodified official CLI binaries (including agy -p as a subagent per updated Clause 6) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth shims, and unattended cron without an API key.',
 	},
 	{
-		title: 'Defense-in-Depth pro zápisy kódu',
+		title: 'Defense-in-Depth for Code Writes',
 		detail:
-			'Každý zápis role implementer kombinuje izolovaný git worktree, konfigurovatelný sandbox (srt / Microsandbox / container / OS), Test & Lint Gate, detekci konfliktů a povinné schválení člověkem.',
+			'Every implementer write combines an isolated git worktree, configurable sandbox (srt / Microsandbox / container / OS), Test & Lint Gate, conflict detection, and mandatory human approval.',
 	},
 	{
-		title: 'Standardní otevřené protokoly',
+		title: 'Standard Open Protocols',
 		detail:
-			'Hub exponuje moderní MCP Streamable HTTP + MCP Apps (ext-apps), A2A HTTP+SSE s /.well-known/agent-card.json, Zed ACP přes stdio i OpenTelemetry OTLP/JSON export.',
+			'The hub exposes modern MCP Streamable HTTP + MCP Apps (ext-apps), A2A HTTP+SSE with /.well-known/agent-card.json, Zed ACP over stdio, and OpenTelemetry OTLP/JSON export.',
 	},
 ];
 
 export const RUNBOOK_CHECKS: RunbookSection[] = [
 	{
 		id: 'startup',
-		title: 'Start, build a provozní ověření',
-		summary: 'Standardní příkazy pro vývojový i produkční běh na Node.js >= 26 (port 3000).',
+		title: 'Startup, Build & Operational Checks',
+		summary:
+			'Standard commands for development and production operation on Node.js >= 26 (port 3000).',
 		commands: [
 			{
-				label: 'Vývojový server (port 3000)',
+				label: 'Development server (port 3000)',
 				command: 'npm run dev',
-				note: 'Spustí Express 5 + Vite middleware + CronScheduler a načte .env přes nativní process.loadEnvFile.',
+				note: 'Starts Express 5 + Vite middleware + CronScheduler and loads .env via native process.loadEnvFile.',
 			},
 			{
-				label: 'Produkční build a singleton daemon (dist-server)',
+				label: 'Production build and singleton daemon (dist-server)',
 				command: 'npm run build && node dist-server/cli.mjs --start',
-				note: 'Zkompiluje UI do dist/ i backend do dist-server/ (bez potřeby tsx za běhu) a spustí jediný centrální daemon.',
+				note: 'Compiles the UI into dist/ and backend into dist-server/ (no runtime tsx needed) and starts the single central daemon.',
 			},
 			{
-				label: 'Kontrola kvality a unit testy',
+				label: 'Quality checks and unit tests',
 				command: 'npm run lint && npm test',
-				note: 'Ověří TypeScript (tsc --noEmit), Biome lint (0 chyb/varování) a kompletní sadu node:test testů.',
+				note: 'Verifies TypeScript (tsc --noEmit), linter/formatter checks, and the full node:test suite.',
 			},
 		],
 	},
 	{
 		id: 'health',
-		title: 'Rychlá diagnostika a zdravotní sondy',
+		title: 'Quick Diagnostics & Health Probes',
 		summary:
-			'Ověření živosti singleton daemona, dostupnosti binárek, sandboxů a integrity auditního logu.',
+			'Verify singleton daemon liveness, binary availability, sandbox readiness, and audit log integrity.',
 		commands: [
 			{
-				label: 'HTTP health check a stav singleton daemona',
+				label: 'HTTP health check and singleton daemon status',
 				command: 'curl -sS http://localhost:3000/api/health && node dist-server/cli.mjs --status',
-				note: 'Vrací ok: true, singleton PID, verzi Node.js a URI MCP App.',
+				note: 'Returns ok: true, singleton PID, Node.js version, and MCP App URI.',
 			},
 			{
-				label: 'Ověření SHA-256 hash-chainu',
+				label: 'Verify SHA-256 hash chain',
 				command: 'npm run hub -- --verify-chain',
-				note: 'Zkontroluje kryptografickou kontinuitu všech řádků v tabulce events.',
+				note: 'Checks cryptographic continuity across every row in the events table.',
 			},
 			{
-				label: 'Aktivní sonda agentů a warm démonů',
+				label: 'Active probe of agents and warm daemons',
 				command: 'npm run hub -- --health-probe',
-				note: 'Ověří CLI binárky, lokální LLM (127.0.0.1:11434) a případně zotaví HALF-OPEN breakery.',
+				note: 'Checks CLI binaries and local LLMs (127.0.0.1:11434) and recovers HALF-OPEN breakers.',
 			},
 			{
-				label: 'Export OTLP traceů a přehled statistik',
+				label: 'Export OTLP traces and stats summary',
 				command: 'npm run hub -- --stats && npm run hub -- --export-otlp > traces.otlp.json',
-				note: 'Rychlý snapshot telemetrie a standardní OpenTelemetry JSON pro Grafana Tempo / Jaeger.',
+				note: 'Quick telemetry snapshot and standard OpenTelemetry JSON for Grafana Tempo / Jaeger.',
 			},
 		],
 	},
 	{
 		id: 'maintenance',
-		title: 'Zálohování, rotace tokenů a údržba',
-		summary: 'Bezpečná údržba SQLite WAL databáze, šifrovaných záloh paměti a tajemství.',
+		title: 'Backups, Token Rotation & Maintenance',
+		summary: 'Safe maintenance of the SQLite WAL database, encrypted memory backups, and secrets.',
 		commands: [
 			{
-				label: 'Konzistentní online záloha SQLite',
+				label: 'Consistent online SQLite backup',
 				command: 'sqlite3 data/agent-hub.sqlite ".backup data/backup-$(date +%F).sqlite"',
-				note: 'Bezpečně zálohuje WAL databázi za běhu bez nutnosti zastavovat server.',
+				note: 'Safely backs up the live WAL database without stopping the server.',
 			},
 			{
-				label: 'Detekce zastaralých pamětí (TTL / git změny)',
+				label: 'Detect stale memories (TTL / git changes)',
 				command: 'npm run hub -- --detect-stale',
-				note: 'Označí paměťové záznamy vázané na změněné soubory nebo po vypršení TTL k revalidaci.',
+				note: 'Flags memory entries bound to modified files or past TTL for revalidation.',
 			},
 			{
-				label: 'Reset zaseknutého circuit breakeru',
+				label: 'Reset stuck circuit breakers',
 				command: 'npm run hub -- --reset-breaker all',
-				note: 'Ručně uzavře otevřené breakery po vyřešení výpadku externího poskytovatele.',
+				note: 'Manually closes open breakers after an external provider outage resolves.',
 			},
 		],
 	},
@@ -449,150 +450,150 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 	{
 		id: 'INC-01',
 		severity: 'P2',
-		title: 'Otevřený Circuit Breaker nebo 429 rate-limit bouře u primárního harnessu',
+		title: 'Open Circuit Breaker or 429 Rate-Limit Storm on Primary Harness',
 		symptoms: [
-			'Úlohy přeskakují primárního agenta (např. claude-sub) na záložní vrstvu.',
-			'V sekci Agenti a fallbacky svítí stav OPEN s odpočtem cooldownu nebo pre-handoff alert >= 85 %.',
+			'Tasks skip the primary agent (e.g., claude-sub) and route to a fallback tier.',
+			'Agents & Fallbacks displays OPEN state with a cooldown countdown or a pre-handoff alert >= 85%.',
 		],
 		diagnostics: [
-			'Zkontroluj /api/overview (pole agents[].breaker a agents[].quotaStatus) nebo spusť `npm run hub -- --stats`.',
-			'Ověř v Jednotném logu poslední chybu (429, Retry-After, timeout).',
+			'Inspect /api/overview (agents[].breaker and agents[].quotaStatus) or run `npm run hub -- --stats`.',
+			'Check the Unified Event Log for the latest failure (429, Retry-After, timeout).',
 		],
 		remediation: [
-			'Nech běžet automatický fallback (např. antigravity / opencode-go / local-llm) — handoff kapsle zachová kontext.',
-			'Po obnovení kvóty u poskytovatele spusť `POST /api/health-probe` nebo `npm run hub -- --reset-breaker <agentId>`.',
+			'Let automatic fallback handle traffic (e.g., antigravity / opencode-go / local-llm) — the handoff capsule preserves context.',
+			'Once provider quota recovers, run `POST /api/health-probe` or `npm run hub -- --reset-breaker <agentId>`.',
 		],
 		prevention:
-			'Udržuj preHandoffThreshold na 0.85 a nakonfigurovaný local-llm fallback (Ollama) pro offline kontinuitu.',
+			'Keep preHandoffThreshold at 0.85 and configure a local-llm fallback (Ollama) for offline continuity.',
 	},
 	{
 		id: 'INC-02',
 		severity: 'P2',
-		title: 'Úkol zamítnut ToS Compliance Guardem nebo Antigravity 403 (Clause 6 / FIFO)',
+		title: 'Task Rejected by ToS Compliance Guard or Antigravity 403 (Clause 6 / FIFO)',
 		symptoms: [
-			'Úkol vrátí chybu ToS guardu (unattended_cron_prohibited, unofficial_binary_or_proxy_prohibited, same_harness_fanout_prohibited či dag_fanout_prohibited v režimu strict-api-only).',
-			'Audit /api/tos/audit hlásí porušení kvůli neoficiální binárce/proxy pro Antigravity, duplicitnímu agentovi téhož vendora nebo varuje před --agent (~4× spotřeba kvóty).',
+			'Task fails with a ToS guard error (unattended_cron_prohibited, unofficial_binary_or_proxy_prohibited, same_harness_fanout_prohibited, or dag_fanout_prohibited in strict-api-only mode).',
+			'/api/tos/audit reports a violation for an unofficial binary/proxy for Antigravity, duplicate vendor agent, or warns about --agent (~4x quota burn).',
 		],
 		diagnostics: [
-			'Zavolej `GET /api/tos/audit` a `GET /api/queue` nebo otevři panel ToS a FIFO fronty v sekci Harnessy a MCP App.',
-			'Ověř aktivní režim (`cross-harness-official-cli` vs `strict-api-only`), neupravenou binárku `agy` a absenci OAuth/proxy proměnných.',
+			'Call `GET /api/tos/audit` and `GET /api/queue`, or open the ToS & FIFO Queue panel in Harnesses & MCP App.',
+			'Verify active mode (`cross-harness-official-cli` vs `strict-api-only`), unmodified `agy` binary, and absence of OAuth/proxy env vars.',
 		],
 		remediation: [
-			'Pro uživatelem spuštěný multi-harness council/race/DAG ponech režim `cross-harness-official-cli` (max 1 souběžný běh / vendor přes FIFO frontu); pro Antigravity preferuj výchozího agenta s `AGENTS.md` / `SKILL.md` místo `--agent` a zvaž `useAiCredits: false`.',
-			'Při 403 lockoutu u Antigravity nespouštěj retry: dle aktualizované Clause 6 je pozastavení izolované pouze na Antigravity/Gemini CLI (bez dopadu na Gmail/Drive/Photos); před odvoláním zkontroluj `myaccount.google.com/permissions`.',
-			'Pro bezobslužný cron a git hooky používej API klíče nebo lokální vrstvy (`local-llm`, `openrouter-free`), nikoli osobní předplatné.',
+			'For user-initiated multi-harness council/race/DAG runs, keep `cross-harness-official-cli` mode (max 1 concurrent run per vendor via FIFO queue); for Antigravity prefer the default agent with `AGENTS.md` / `SKILL.md` instead of `--agent` and consider `useAiCredits: false`.',
+			'On an Antigravity 403 lockout do not retry: per updated Clause 6, suspension is isolated to Antigravity/Gemini CLI (without affecting Gmail/Drive/Photos); inspect `myaccount.google.com/permissions` before appealing.',
+			'For unattended cron and git hooks, use API keys or local tiers (`local-llm`, `openrouter-free`) rather than personal subscriptions.',
 		],
 		prevention:
-			'Po každé editaci config/agents.json spusť testy (`npm test`) a ověř 0 kritických ToS nálezů.',
+			'After editing config/agents.json, run `npm test` and confirm zero critical ToS findings.',
 	},
 	{
 		id: 'INC-03',
 		severity: 'P1',
-		title: 'Selhání Sandbox backendu (srt / microsandbox / docker / bwrap nedostupný)',
+		title: 'Sandbox Backend Failure (srt / microsandbox / docker / bwrap Unavailable)',
 		symptoms: [
-			'Spuštění role implementer selže s chybou nedostupné binárky nebo síťového blokování uvnitř sandboxu.',
-			'Sonda sandboxů hlásí vybraný backend jako nedostupný.',
+			'Running the implementer role fails because the selected binary is missing or network access is blocked inside the sandbox.',
+			'The sandbox probe reports the selected backend as unavailable.',
 		],
 		diagnostics: [
-			'Otevři Agenti a fallbacky -> Konfigurátor Sandboxu a klikni na „Ověřit binárky“ (`POST /api/sandbox/probe`).',
-			'Použij „Náhled srt“ nebo „Náhled microsandbox“ (`POST /api/sandbox/preview`) ke kontrole vygenerovaného srt-settings.json / Sandboxfile.',
+			'Open Agents & Fallbacks -> Sandbox Configurator and click Probe Backends (`POST /api/sandbox/probe`).',
+			'Use Preview srt or Preview microsandbox (`POST /api/sandbox/preview`) to inspect generated srt-settings.json / Sandboxfile.',
 		],
 		remediation: [
-			'Přepni defaultMode na `auto` se správným pořadím `autoPreference`, aby hub bezpečně zvolil dostupný backend.',
-			'Pokud agent potřebuje stahovat balíčky, přidej konkrétní doménu do `srt.allowedDomains` (např. registry.npmjs.org) místo vypínání sandboxu.',
+			'Switch defaultMode to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.',
+			'If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., registry.npmjs.org) instead of disabling the sandbox.',
 		],
 		prevention:
-			'Na CI/produkčních serverech ověř instalaci `srt` (`@anthropic-ai/sandbox-runtime`) nebo `msb` (Microsandbox) v rámci provisioning skriptu.',
+			'Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) installation in CI/production provisioning scripts.',
 	},
 	{
 		id: 'INC-04',
 		severity: 'P1',
-		title: 'Narušený SHA-256 Hash-Chain auditního logu nebo neočekávaný DLP nález',
+		title: 'Broken SHA-256 Audit Hash-Chain or Unexpected DLP Detection',
 		symptoms: [
-			'Banner v Jednotném logu nebo `npm run hub -- --verify-chain` hlásí `valid: false` a konkrétní `brokenAtSeq`.',
-			'Vysoký nárůst `totalRedactedSecrets` v DLP souhrnu.',
+			'The Unified Event Log banner or `npm run hub -- --verify-chain` reports `valid: false` and a specific `brokenAtSeq`.',
+			'Sudden spike in `totalRedactedSecrets` in the DLP summary.',
 		],
 		diagnostics: [
-			'Zavolej `GET /api/events/verify-chain` pro zjištění přesného pořadového čísla narušeného řádku.',
-			'Prověř přístupová práva k `data/agent-hub.sqlite` a nedávné změny mimo proces serveru.',
+			'Call `GET /api/events/verify-chain` to pinpoint the exact sequence number of the broken row.',
+			'Audit permissions on `data/agent-hub.sqlite` and check for out-of-band modifications outside the server process.',
 		],
 		remediation: [
-			'Okamžitě vytvoř forenzní kopii souboru `data/agent-hub.sqlite` (+ `-wal`, `-shm`).',
-			'Pokud došlo k úniku tajemství v promptu, okamžitě rotuj dotyčný klíč u poskytovatele (DLP ho sice zamaskoval v DB, ale mohl projít vstupním logem klienta).',
+			'Immediately capture a forensic copy of `data/agent-hub.sqlite` (+ `-wal`, `-shm`).',
+			'If a secret leaked in a prompt, rotate the affected credential at the provider right away (DLP masked it in SQLite, but it may appear in client input logs).',
 		],
 		prevention:
-			'Nastav práva souboru DB na 0600, zapni `AGENT_HUB_TOKEN` a pravidelně zálohuj SQLite mimo pracovní adresář.',
+			'Set DB file permissions to 0600, enable `AGENT_HUB_TOKEN`, and back up SQLite outside the working directory regularly.',
 	},
 	{
 		id: 'INC-05',
 		severity: 'P2',
-		title: 'Rostoucí SQLite WAL soubor nebo zpomalení zápisů',
+		title: 'Growing SQLite WAL File or Slow Database Writes',
 		symptoms: [
-			'Soubor `data/agent-hub.sqlite-wal` přesahuje desítky MB nebo dotazy na `/api/overview` překračují 500 ms.',
+			'`data/agent-hub.sqlite-wal` grows beyond tens of MB or `/api/overview` queries exceed 500 ms.',
 		],
 		diagnostics: [
-			'Zkontroluj velikost souborů v `data/` (`ls -lh data/`) a počet běžících procesů držících otevřenou DB.',
+			'Check file sizes in `data/` (`ls -lh data/`) and count processes holding open handles to the database.',
 		],
 		remediation: [
-			'Ujisti se, že neběží duplicitní CLI proces s dlouhou otevřenou transakcí.',
-			'Spusť kontrolovaný WAL checkpoint: `sqlite3 data/agent-hub.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"` a poté `VACUUM;`.',
+			'Ensure no duplicate CLI process is holding a long-lived open transaction.',
+			'Run a controlled WAL checkpoint: `sqlite3 data/agent-hub.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"` followed by `VACUUM;`.',
 		],
 		prevention:
-			'Pravidelně spouštěj údržbu paměti (`--detect-stale`) a vyčisti starou Scout cache (`DELETE /api/cache/scout`).',
+			'Run memory maintenance (`--detect-stale`) regularly and clear old Scout cache entries (`DELETE /api/cache/scout`).',
 	},
 	{
 		id: 'INC-06',
 		severity: 'P2',
-		title: 'Merge konflikty nebo osiřelé git worktree po selhání DAG vlny',
+		title: 'Merge Conflicts or Orphaned Git Worktrees After a Failed DAG Wave',
 		symptoms: [
-			'Inspektor hunků hlásí překryv souborů mezi více čekajícími úkoly.',
-			'`git worktree list` zobrazuje dočasné adresáře po násilném zabití procesu (SIGKILL).',
+			'The hunk inspector warns about overlapping modified files across multiple pending tasks.',
+			'`git worktree list` shows stale temporary directories after a hard process kill (SIGKILL).',
 		],
 		diagnostics: [
-			'Spusť `git worktree list` a zkontroluj čekající úkoly ve stavu `input-required` přes `/api/overview`.',
+			'Run `git worktree list` and inspect tasks in `input-required` state via `/api/overview`.',
 		],
 		remediation: [
-			'V UI vyřeš konfliktní hunky selektivním schválením nebo zamítnutím staršího patche.',
-			'Osiřelé worktree po pádu procesu vyčisti příkazem `git worktree prune`.',
+			'Resolve conflicting hunks in the UI via selective approval or reject the older patch.',
+			'Clean up orphaned worktrees left by a crash using `git worktree prune`.',
 		],
 		prevention:
-			'Pro DAG běhy nech zapnutý `abortOnFailure: true`, který při selhání vlny uklízí všechny worktree automaticky.',
+			'Keep `abortOnFailure: true` enabled on DAG runs so wave failures clean up all temporary worktrees automatically.',
 	},
 	{
 		id: 'INC-07',
 		severity: 'P3',
-		title: 'Nedostupný federovaný A2A peer nebo chyba autentizace (401/timeout)',
+		title: 'Unreachable Federated A2A Peer or Auth Failure (401 / Timeout)',
 		symptoms: [
-			'Sonda peeru (`POST /api/federation/peers/:id/probe`) hlásí `unreachable` nebo HTTP 401.',
-			'Federované úkoly padají do lokálního fallbacku.',
+			'Peer probe (`POST /api/federation/peers/:id/probe`) reports `unreachable` or HTTP 401.',
+			'Federated tasks fall back to local execution.',
 		],
 		diagnostics: [
-			'Ověř, že vzdálený hub vrací `/.well-known/agent-card.json` a že je na serveru nastavena proměnná prostředí uvedená v `authEnvVar`.',
-			'Zkontroluj, zda URL používá HTTPS (mimo localhost/127.0.0.1 je HTTP záměrně blokováno).',
+			'Verify the remote hub serves `/.well-known/agent-card.json` and the server environment variable named in `authEnvVar` is set.',
+			'Confirm the peer URL uses HTTPS (plain HTTP is intentionally blocked outside localhost/127.0.0.1).',
 		],
 		remediation: [
-			'Doplň chybějící proměnnou prostředí v `.env` (např. `REMOTE_HUB_TOKEN=...`), restartuj server a znovu spusť A2A sondu.',
-			'Do vyřešení výpadku nech zapnutý `fallbackToLocal: true`, aby úkoly plynule zpracoval lokální hub.',
+			'Add the missing environment variable to `.env` (e.g., `REMOTE_HUB_TOKEN=...`), restart the server, and re-run the A2A probe.',
+			'Keep `fallbackToLocal: true` enabled during the outage so tasks seamlessly execute locally.',
 		],
 		prevention:
-			'Pravidelně ověřuj zdraví peerů před spuštěním distribuovaných úloh a rotuj sdílené tokeny po domluveném okně.',
+			'Probe peer health routinely before distributed runs and rotate shared tokens on a scheduled window.',
 	},
 	{
 		id: 'INC-08',
 		severity: 'P3',
-		title: 'Překročený FinOps rozpočet nebo zaseknutý warm démon (opencode serve)',
+		title: 'Exceeded FinOps Budget or Stuck Warm Daemon (opencode serve)',
 		symptoms: [
-			'FinOps panel hlásí tvrdý strop a přepnutí na free/lokální vrstvu, nebo `opencode` vrací chybu připojení na 127.0.0.1:4096.',
+			'FinOps panel reports a hard cap hit and switches to free/local tier, or `opencode` returns a connection error on 127.0.0.1:4096.',
 		],
 		diagnostics: [
-			'Zkontroluj FinOps rozpočty (`GET /api/finops/budgets`) a stav `warmPool` v `/api/overview`.',
+			'Inspect FinOps budgets (`GET /api/finops/budgets`) and `warmPool` status in `/api/overview`.',
 		],
 		remediation: [
-			'Pro dočasné navýšení limitu uprav denní/týdenní strop v sekci Agenti a fallbacky -> FinOps rozpočty.',
-			'Zaseknutý warm démon se při čistém restartu serveru (SIGINT/SIGTERM) sám ukončí; případně ověř port 4096 (`lsof -i :4096`).',
+			'To raise a limit temporarily, adjust the daily/weekly cap in Agents & Fallbacks -> FinOps Budgets.',
+			'A clean server restart (SIGINT/SIGTERM) terminates stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).',
 		],
 		prevention:
-			'Nastav konzervativní `softWarnRatio` (0.8) a ponech zapnutý `hardFallbackToFree`, aby rozpočet nikdy nečekaně nepřetekl.',
+			'Configure a conservative `softWarnRatio` (0.8) and keep `hardFallbackToFree` enabled so budgets never overrun unexpectedly.',
 	},
 ];
 
@@ -600,138 +601,138 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 	{
 		id: 'quick-start',
 		number: '01',
-		title: 'Rychlý start za 5 minut',
-		summary: 'Instalace závislostí, spuštění hubu na portu 3000 a odeslání prvního úkolu.',
+		title: '5-Minute Quick Start',
+		summary: 'Install dependencies, launch the hub on port 3000, and dispatch your first task.',
 		steps: [
 			{
-				heading: '1. Příprava prostředí',
+				heading: '1. Prepare the environment',
 				detail:
-					'Ujisti se, že máš Node.js >= 26 a git. Volitelně zkopíruj `.env.example` do `.env` a nastav `AGENT_HUB_TOKEN` (pro zabezpečení mutačních tras) nebo `OPENROUTER_API_KEY`.',
+					'Ensure Node.js >= 26 and git are installed. Optionally copy `.env.example` to `.env` and set `AGENT_HUB_TOKEN` (to protect mutation routes) or `OPENROUTER_API_KEY`.',
 				command: 'cp .env.example .env && npm install',
 			},
 			{
-				heading: '2. Spuštění Agent Hubu',
+				heading: '2. Start Agent Hub',
 				detail:
-					'Spusť server — automaticky inicializuje SQLite WAL databázi (`data/agent-hub.sqlite`) a otevře rozhraní na http://localhost:3000.',
+					'Start the server — it automatically initializes the SQLite WAL database (`data/agent-hub.sqlite`) and opens the UI at http://localhost:3000.',
 				command: 'npm run dev',
 			},
 			{
-				heading: '3. První úkol a test fallbacku',
+				heading: '3. Run your first task and test fallback',
 				detail:
-					'V záložce „Přehled a spuštění“ zvol roli (např. `scout` pro rychlý průzkum nebo `implementer` pro izolovaný diff), zadej prompt a klikni na Spustit úkol. Pro bezpečný nácvik fallbacku zaškrtni simulaci limitu primárního agenta.',
+					'In Overview & Dispatch, pick a role (e.g., `scout` for fast read-only exploration or `implementer` for an isolated diff), enter a prompt, and click Run Task. To safely exercise fallback, check the primary-limit simulation toggle.',
 			},
 		],
 		tips: [
-			'Bez nainstalovaných externích CLI binárek hub bezpečně přepne na vestavěný `local-simulator` nebo lokální `Ollama` (`local-llm`), takže všechny workflow fungují ihned.',
-			'Stav živých událostí se aktualizuje automaticky přes SSE stream bez nutnosti ručně obnovovat stránku.',
+			'Without external CLI binaries installed, the hub safely falls back to the built-in `local-simulator` or local `Ollama` (`local-llm`), so every workflow works out of the box.',
+			'Live events update automatically over SSE without manual page refreshes.',
 		],
 	},
 	{
 		id: 'harnesses-sync',
 		number: '02',
-		title: 'Připojení harnessů a MCP App widgetu',
+		title: 'Connecting Harnesses & the MCP App Widget',
 		summary:
-			'Jednotné napojení Claude Code, Google Antigravity, OpenCode, Pi Agent, Copilotu a Zedu.',
+			'Unified setup for Claude Code, Google Antigravity, OpenCode, Pi Agent, Copilot, and Zed.',
 		steps: [
 			{
-				heading: '1. Jednoklikový CLI Sync konfigurací (pouze agent-hub-http)',
+				heading: '1. One-click CLI config sync (agent-hub-http only)',
 				detail:
-					'V sekci „Harnessy a MCP App“ zkontroluj náhled generovaných konfigurací a klikni na Synchronizovat konfigurace, nebo spusť příkaz v terminálu. Všichni MCP klienti dostanou výhradně agent-hub-http (starší agent-hub-stdio se automaticky odmaže).',
+					'In Harnesses & MCP App, review the generated config preview and click Sync Configs, or run the CLI command. All MCP clients receive agent-hub-http exclusively (legacy agent-hub-stdio entries are removed automatically).',
 				command: 'npm run hub -- --sync-harnesses --write',
 			},
 			{
-				heading: '2. Google Antigravity & interaktivní MCP App',
+				heading: '2. Google Antigravity & interactive MCP App',
 				detail:
-					'Agent Hub registruje MCP App (`ui://agent-hub/diff-review`) přes `@modelcontextprotocol/ext-apps`. V Google Antigravity, Claude Code nebo MCP klientech se tak po dokončení role `implementer` vykreslí interaktivní diff & approval widget přímo v chatu.',
+					'Agent Hub registers the MCP App (`ui://agent-hub/diff-review`) via `@modelcontextprotocol/ext-apps`. Inside Google Antigravity, Claude Code, or compatible MCP clients, an interactive diff & approval widget renders directly in chat when an `implementer` task finishes.',
 			},
 			{
-				heading: '3. Jednotné instrukce projektu (AGENTS.md / CLAUDE.md)',
+				heading: '3. Shared project instructions (AGENTS.md / CLAUDE.md)',
 				detail:
-					'Připnuté záznamy v paměti hubu můžeš jedním krokem promítnout do `AGENTS.md`, `CLAUDE.md` i `.github/copilot-instructions.md`, aby všechny nástroje dodržovaly stejná pravidla repozitáře.',
+					'Project pinned hub memories into `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md` in one step so every tool follows identical repository rules.',
 				command: 'npm run hub -- --sync-instructions --write',
 			},
 		],
 		tips: [
-			'Panel „ToS Compliance Audit“ v sekci Harnessy hlídá, aby konfigurace neporušovala podmínky jednotlivých předplatných.',
+			'The ToS Compliance Audit panel in Harnesses & MCP App continuously checks that your configuration complies with each provider subscription terms.',
 		],
 	},
 	{
 		id: 'sandbox-srt-microsandbox',
 		number: '03',
-		title: 'Konfigurace Sandboxu (srt, Microsandbox, kontejnery)',
-		summary: 'Nastavení úrovně izolace pro spouštěné CLI agenty a náhled vygenerovaných pravidel.',
+		title: 'Configuring the Sandbox (srt, Microsandbox, Containers)',
+		summary: 'Set isolation levels for spawned CLI agents and preview generated policy files.',
 		steps: [
 			{
-				heading: '1. Výběr výchozího režimu a pořadí pro `auto`',
+				heading: '1. Choose default mode and `auto` preference order',
 				detail:
-					'Otevři „Agenti a fallbacky“ -> „Konfigurátor Sandboxu“. Zvol buď `auto` (vybere první dostupný backend podle tvého pořadí v `autoPreference`), nebo vynucený backend (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`).',
+					'Open Agents & Fallbacks -> Sandbox Configurator. Select `auto` (picks the first available backend in `autoPreference`) or pin a specific backend (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`).',
 			},
 			{
-				heading: '2. Nastavení Anthropic `srt` (síťová proxy + FS restrikce)',
+				heading: '2. Configure Anthropic `srt` (network proxy + FS restrictions)',
 				detail:
-					'Zadej povolené odchozí domény (`allowedDomains`, např. `registry.npmjs.org`, `github.com`) a chráněné cesty pro čtení/zápis (`denyRead`: `~/.ssh`, `~/.aws`, `.env`). Kliknutím na „Náhled srt“ ověříš přesný JSON soubor `srt-settings.json`.',
+					'Specify allowed outbound domains (`allowedDomains`, e.g., `registry.npmjs.org`, `github.com`) and protected paths (`denyRead`: `~/.ssh`, `~/.aws`, `.env`). Click Preview srt to inspect the exact `srt-settings.json`.',
 			},
 			{
-				heading: '3. Nastavení Microsandbox (`msb` microVM)',
+				heading: '3. Configure Microsandbox (`msb` microVM)',
 				detail:
-					'Vyber obraz (např. `node:26-trixie-slim`), počet CPU a limit RAM v MB. Tlačítko „Náhled microsandbox“ zobrazí výsledný `msb` příkaz i ekvivalentní `Sandboxfile` (YAML). Nezapomeň změny uložit do SQLite.',
+					'Select a container/VM image (e.g., `node:26-trixie-slim`), CPU count, and RAM limit in MB. Preview microsandbox shows the resulting `msb` command and equivalent `Sandboxfile` (YAML). Save changes to persist them in SQLite.',
 			},
 		],
 		tips: [
-			'Tlačítko „Ověřit binárky“ provede živou sondu v PATH a přesně ukáže, které sandbox backendy jsou na tvém stroji připraveny.',
+			'Click Probe Backends to check PATH live and see exactly which sandbox backends are ready on your machine.',
 		],
 	},
 	{
 		id: 'safe-coding-review',
 		number: '04',
-		title: 'Bezpečné úpravy kódu, Test & Lint Gate a Hunk Review',
-		summary: 'Human-in-the-loop pracovní postup zabraňující rozbitým nebo nechtěným změnám.',
+		title: 'Safe Code Edits, Test & Lint Gate & Hunk Review',
+		summary: 'Human-in-the-loop workflow that prevents broken or unintended changes.',
 		steps: [
 			{
-				heading: '1. Spuštění v izolovaném worktree',
+				heading: '1. Run in an isolated git worktree',
 				detail:
-					'Role `implementer` vždy pracuje ve vlastní dočasné git worktree větvi mimo tvůj hlavní pracovní strom. Souběžné úkoly se navzájem nepřepisují a hub automaticky hlídá překryv upravovaných souborů.',
+					'The `implementer` role always operates in a temporary git worktree branch separate from your working tree. Concurrent tasks cannot overwrite each other, and the hub automatically flags overlapping file edits.',
 			},
 			{
-				heading: '2. Automatická brána Test & Lint Gate',
+				heading: '2. Automated Test & Lint Gate',
 				detail:
-					'Před předáním k review hub spustí ověření nad worktree. Výsledek brány i případné konflikty uvidíš přímo na kartě čekajícího schválení.',
+					'Before handing off for review, the hub runs verification against the worktree. Gate results and any conflict warnings appear directly on the pending approval card.',
 			},
 			{
-				heading: '3. Selektivní schválení hunků, revize nebo zamítnutí',
+				heading: '3. Selective hunk approval, revision, or rejection',
 				detail:
-					'Rozbal čekající patch, vyber jen konkrétní hunky, které chceš přijmout, a klikni na „Schválit“. Případně zadej připomínku a zvol „Požádat o revizi“, nebo změnu čistě zahoď.',
+					'Expand a pending patch, select only the specific hunks you want to keep, and click Approve. Alternatively enter feedback and click Request Revision, or discard the change cleanly.',
 			},
 		],
 		tips: [
-			'Routing Policy DSL ti umožní nastavit automatická pravidla — např. jakákoli úprava souborů v `auth/**` si automaticky vynutí sandbox, gate a lidské schválení.',
+			'Routing Policy DSL lets you enforce automatic rules — for example, any edit under `auth/**` can automatically require a sandbox, verification gate, and human approval.',
 		],
 	},
 	{
 		id: 'dag-federation-memory',
 		number: '05',
-		title: 'DAG orchestrátor, A2A federace a přenosná paměť',
+		title: 'DAG Orchestrator, A2A Federation & Portable Memory',
 		summary:
-			'Rozklad velkých úkolů do vln, delegace na vzdálený stroj a šifrovaný přenos znalostí.',
+			'Break large objectives into waves, delegate to remote machines, and transfer encrypted knowledge.',
 		steps: [
 			{
-				heading: '1. Hierarchický DAG orchestrátor',
+				heading: '1. Hierarchical DAG Orchestrator',
 				detail:
-					'V sekci „Přehled a spuštění“ najdeš panel DAG orchestrátoru. Zadej cíl, klikni na „Ověřit vlny“ pro kontrolu acyklického plánu a pak spusť orchestraci. Při zapnutém `abortOnFailure` se při selhání vlny automaticky uklidí dočasné worktree.',
+					'In Overview & Dispatch, open the DAG Orchestrator panel. Enter an objective, click Validate Waves to verify an acyclic plan, and launch execution. With `abortOnFailure` enabled, wave failures clean up temporary worktrees automatically.',
 			},
 			{
-				heading: '2. A2A Multi-Hub federace',
+				heading: '2. A2A Multi-Hub Federation',
 				detail:
-					'V sekci „Agenti a fallbacky“ zaregistruj vzdálený hub (HTTPS URL + název proměnné prostředí s Bearer tokenem, např. `REMOTE_HUB_TOKEN`). Spusť „Sonda A2A“ pro ověření Agent Card a otestuj delegaci s automatickým lokálním fallbackem.',
+					'In Agents & Fallbacks, register a remote hub (HTTPS URL + Bearer token env-var name, e.g., `REMOTE_HUB_TOKEN`). Run Probe A2A to verify its Agent Card and test delegation with automatic local fallback.',
 			},
 			{
-				heading: '3. Paměť, Checkpoint & Replay a šifrovaný `.ahub` balíček',
+				heading: '3. Memory, Checkpoint & Replay, and encrypted `.ahub` bundle',
 				detail:
-					'V sekci „Paměť a handoff“ vyhledávej hybridním FTS5 + vektorovým vyhledávačem, vytvářej neměnné checkpointy pro přechod mezi harnessy a přenášej paměť mezi stroji pomocí AES-256-GCM šifrovaného `.ahub` exportu.',
+					'In Memory & Handoff, search with hybrid FTS5 + vector retrieval, create immutable checkpoints for cross-harness handoffs, and transfer memory across workstations with AES-256-GCM encrypted `.ahub` exports.',
 			},
 		],
 		tips: [
-			'Pokud pracuješ v týmu nebo na více strojích, nikdy neukládej tajemství do paměti — vestavěný DLP filtr je sice automaticky rediguje, ale citlivé klíče patří výhradně do proměnných prostředí.',
+			'Never store raw secrets in memory when working across teams or machines — the built-in DLP filter redacts them automatically, but sensitive keys belong strictly in environment variables.',
 		],
 	},
 ];
@@ -742,27 +743,27 @@ export function buildHubDocumentationBundle(): HubDocumentationBundle {
 		markdownFiles: [
 			{
 				path: 'docs/ARCHITECTURE.md',
-				title: 'Dokumentace architektury (6 Mermaid diagramů)',
+				title: 'Architecture Documentation (6 Mermaid Diagrams)',
 				description:
-					'Kompletní popis vrstev, transportů, orchestrace, sandboxu, DAG, A2A federace a SQLite WAL schématu.',
+					'Complete reference covering layers, transports, orchestration, sandboxing, DAG execution, A2A federation, and SQLite WAL schema.',
 			},
 			{
 				path: 'docs/RUNBOOK.md',
-				title: 'Provozní SRE Runbook (INC-01 až INC-08)',
+				title: 'Operational SRE Runbook',
 				description:
-					'Postupy nasazení, zdravotní sondy, zálohování SQLite WAL a 8 incidentních playbooků.',
+					'Deployment procedures, health probes, SQLite WAL backups, and 8 incident response playbooks.',
 			},
 			{
 				path: 'docs/USER_GUIDE.md',
-				title: 'Uživatelský návod',
+				title: 'User Guide',
 				description:
-					'Krok za krokem průvodce nastavením harnessů, sandboxu (srt/Microsandbox), review hunků, DAG i CLI.',
+					'Step-by-step guide to configuring harnesses, sandboxes (srt/Microsandbox), hunk review, DAG workflows, and the CLI.',
 			},
 			{
 				path: 'docs/THINK_TANK_ROUND_2.md',
-				title: 'Think Tank — Kolo 2 (30 produkčních nápadů)',
+				title: 'Think Tank — Round 2 (30 Production Proposals)',
 				description:
-					'30 nových produkčních nápadů (PROD-01 až PROD-30) hodnocených Radou 4 produkčních agentů.',
+					'30 production engineering proposals evaluated by a 4-agent production review panel.',
 			},
 		],
 		architectureDiagrams: ARCHITECTURE_DIAGRAMS,

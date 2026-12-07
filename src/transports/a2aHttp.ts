@@ -78,7 +78,7 @@ export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
 			r.strategy ?? 'fallback',
 			...(r.isolate ? ['isolated-write', 'human-in-the-loop'] : []),
 		],
-		examples: [`@${id} Analyzuj kód a navrhni řešení.`],
+		examples: [`@${id} Analyze the code and propose a solution.`],
 		inputModes: ['text/plain', 'application/json'],
 		outputModes: ['text/plain', 'application/json'],
 	}));
@@ -86,7 +86,7 @@ export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
 	skills.push({
 		id: 'hub-status',
 		name: 'Hub Status & Telemetry',
-		description: 'SQLite telemetrie, kvóty, jednotný log a circuit breakery (@status).',
+		description: 'SQLite telemetry, quotas, unified event log, and circuit breakers (@status).',
 		tags: ['status', 'sqlite', 'quota'],
 		examples: ['@status'],
 		inputModes: ['text/plain'],
@@ -96,7 +96,7 @@ export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
 	const card: Record<string, unknown> = {
 		name: 'Local Agent Hub',
 		description:
-			'Multi-harness koordinátor agentů (fallback/race/council, izolovaný worktree + sandbox, SQLite WAL paměť a jednotný log, INPUT_REQUIRED).',
+			'Multi-harness agent coordinator (fallback/race/council, isolated worktree + sandbox, SQLite WAL memory and unified log, INPUT_REQUIRED).',
 		version: '2.0.0',
 		supportedInterfaces: [
 			{ url: `${baseUrl}/a2a`, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
@@ -534,7 +534,7 @@ function prepareA2aTask(params: Record<string, unknown>, cfgDoc: HubConfig) {
 
 	const payload = extractA2aPayload(params, cfgDoc);
 	if (payload.kind !== 'status' && !payload.prompt) {
-		throw Object.assign(new Error('Zpráva neobsahuje textový prompt.'), {
+		throw Object.assign(new Error('Message does not contain a text prompt.'), {
 			rpcCode: -32602,
 			httpStatus: 400,
 		});
@@ -608,7 +608,7 @@ function executeA2aTurn(
 					diffText: outcome.task.diffText,
 					statusText:
 						action === 'revise' && outcome.ok
-							? "Revize hotová. Odpověz 'approve' pro aplikaci diffu, 'reject' pro zahození, nebo napiš další připomínku."
+							? "Revision complete. Reply 'approve' to apply the diff, 'reject' to discard, or write additional feedback."
 							: outcome.task.statusText,
 					handledBy: outcome.task.handledBy,
 					pending: outcome.task.pending,
@@ -617,7 +617,7 @@ function executeA2aTurn(
 			}
 
 			if (prep.kind !== 'new') {
-				settleTask(record, 'failed', { statusText: 'Chybí A2A payload.' });
+				settleTask(record, 'failed', { statusText: 'Missing A2A payload.' });
 				return;
 			}
 			const payload = prep.payload;
@@ -670,7 +670,7 @@ function executeA2aTurn(
 					diffText: res.diff,
 					handledBy: res.handledBy,
 					pending,
-					statusText: `Změněné soubory (${pending.changedFiles.length}): zkontroluj diff. Odpověz 'approve', 'reject', nebo připomínku k revizi.`,
+					statusText: `Changed files (${pending.changedFiles.length}): review the diff. Reply 'approve', 'reject', or revision feedback.`,
 				});
 				return;
 			}
@@ -789,7 +789,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 			res.status(400).json({
 				jsonrpc: '2.0',
 				id: rpc?.id ?? null,
-				error: { code: -32600, message: 'Neplatný JSON-RPC 2.0.' },
+				error: { code: -32600, message: 'Invalid JSON-RPC 2.0.' },
 			});
 			return;
 		}
@@ -813,7 +813,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 
 			if (rpc.method === 'SubscribeToTask' || rpc.method === 'tasks/resubscribe') {
 				const record = getOrLoadTask(String(rpc.params?.id ?? ''));
-				if (!record) throw Object.assign(new Error('Task nenalezen.'), { rpcCode: -32001 });
+				if (!record) throw Object.assign(new Error('Task not found.'), { rpcCode: -32001 });
 				attachSse(req, res, record, { isV1, jsonRpcId: rpc.id ?? null });
 				return;
 			}
@@ -833,17 +833,17 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 				case 'GetTask':
 				case 'tasks/get': {
 					const record = getOrLoadTask(String(rpc.params?.id ?? ''));
-					if (!record) throw Object.assign(new Error('Task nenalezen.'), { rpcCode: -32001 });
+					if (!record) throw Object.assign(new Error('Task not found.'), { rpcCode: -32001 });
 					result = serializeTask(record, isV1, rpc.params?.historyLength as number | undefined);
 					break;
 				}
 				case 'CancelTask':
 				case 'tasks/cancel': {
 					const record = getOrLoadTask(String(rpc.params?.id ?? ''));
-					if (!record) throw Object.assign(new Error('Task nenalezen.'), { rpcCode: -32001 });
+					if (!record) throw Object.assign(new Error('Task not found.'), { rpcCode: -32001 });
 					record.controller.abort();
 					if (record.pending) cleanupWorkspace(record.pending);
-					settleTask(record, 'canceled', { statusText: 'Zrušeno klientem.', pending: null });
+					settleTask(record, 'canceled', { statusText: 'Canceled by client.', pending: null });
 					result = serializeTask(record, isV1);
 					break;
 				}
@@ -855,7 +855,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 					res.json({
 						jsonrpc: '2.0',
 						id: rpc.id ?? null,
-						error: { code: -32601, message: `Nepodporovaná metoda: ${rpc.method}` },
+						error: { code: -32601, message: `Unsupported method: ${rpc.method}` },
 					});
 					return;
 			}

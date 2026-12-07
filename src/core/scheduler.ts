@@ -32,7 +32,7 @@ export function buildGitHookScript(
 		hookFile: `.git/hooks/${hookName}`,
 		script: [
 			'#!/usr/bin/env sh',
-			'# Managed by Local Agent Hub (IDEA-26 Git Hook Trigger)',
+			'# Managed by Local Agent Hub (Git Hook Trigger)',
 			'set -eu',
 			`npx --yes tsx '${safeCli}' --run-job '${safeJobId}'`,
 			'',
@@ -46,7 +46,7 @@ export interface SchedulerStoreAdapter {
 }
 
 /**
- * IDEA-26: Explicit-lifecycle background Cron scheduler.
+ * Explicit-lifecycle background Cron scheduler.
  * Holds zero implicit module timers — callers explicitly invoke `start()` and `stop()`,
  * while all job definitions & schedules persist exclusively in SQLite.
  */

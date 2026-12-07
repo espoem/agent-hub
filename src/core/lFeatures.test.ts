@@ -31,7 +31,7 @@ import { HubStore, loadConfig } from './store';
 import { evaluateAgentTosGuard } from './tosCompliance';
 import type { FederationPeerRecord, SandboxBackendProbe } from './types';
 
-describe('Group L — IDEA-29: Configurable Sandbox (srt, Microsandbox, Docker/Podman)', () => {
+describe('Configurable Sandbox (srt, Microsandbox, Docker/Podman)', () => {
 	it('generates srt-settings.json respecting deny-all, localhost-only, and allowlist network modes', () => {
 		const deny = buildSrtSettings(
 			'/tmp/demo-ws',
@@ -233,9 +233,9 @@ describe('Group L — IDEA-29: Configurable Sandbox (srt, Microsandbox, Docker/P
 	});
 });
 
-describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
+describe('Hierarchical DAG Orchestrator', () => {
 	it('computes topological parallel waves and rejects cycles and unknown dependencies', () => {
-		const template = buildDefaultDagTemplate('Refaktoruj sandbox');
+		const template = buildDefaultDagTemplate('Refactor sandbox');
 		const plan = validateAndPlanDag(template);
 		assert.deepEqual(plan.waves, [['plan'], ['scout-audit', 'impl-worker'], ['integrator']]);
 		assert.equal(plan.integratorNodeId, 'integrator');
@@ -247,7 +247,7 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 					{ id: 'a', title: 'A', role: 'scout', prompt: 'aaa', dependsOn: ['b'] },
 					{ id: 'b', title: 'B', role: 'scout', prompt: 'bbb', dependsOn: ['a'] },
 				]),
-			/cyklus/i,
+			/cycle/i,
 		);
 
 		// Missing dependency
@@ -256,7 +256,7 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 				validateAndPlanDag([
 					{ id: 'a', title: 'A', role: 'scout', prompt: 'aaa', dependsOn: ['missing'] },
 				]),
-			/neexistující závislost/i,
+			/references unknown dependency/i,
 		);
 	});
 
@@ -268,14 +268,14 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 			const run = await executeDagPlan(
 				store,
 				cfg,
-				{ objective: 'Ověř end-to-end DAG integraci' },
+				{ objective: 'Verify end-to-end DAG integration' },
 				async (req) => {
 					seenOrigins.push(req.executionOrigin ?? 'interactive');
 					return {
 						ok: true,
 						handledBy: 'local-simulator',
 						handledHarness: 'hub-simulator',
-						text: `Hotovo pro roli ${req.role}`,
+						text: `Completed for role ${req.role}`,
 						durationMs: 12,
 					};
 				},
@@ -305,11 +305,11 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 			const run = await executeDagPlan(
 				store,
 				cfg,
-				{ objective: 'Test rollbacku při selhání vlny', abortOnFailure: true },
+				{ objective: 'Test rollback on wave failure', abortOnFailure: true },
 				async (req) => {
 					calls += 1;
 					if (req.role === 'implementer') {
-						return { ok: false, text: 'Syntetická chyba implementace', durationMs: 8 };
+						return { ok: false, text: 'Synthetic implementation failure', durationMs: 8 };
 					}
 					return {
 						ok: true,
@@ -350,7 +350,7 @@ describe('Group L — IDEA-17: Hierarchical DAG Orchestrator', () => {
 	});
 });
 
-describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
+describe('A2A Multi-Hub Federation', () => {
 	it('enforces SSRF and transport security rules on peer URLs and env-var-only Bearer auth', () => {
 		assert.doesNotThrow(() => assertSafeFederationUrl('https://hub.example.internal'));
 		assert.doesNotThrow(() => assertSafeFederationUrl('http://127.0.0.1:3001'));
@@ -397,7 +397,7 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
 						id: '1',
 						result: {
 							id: 'remote-task-42',
-							artifacts: [{ parts: [{ type: 'text', text: 'Odpověď ze vzdáleného A2A hubu' }] }],
+							artifacts: [{ parts: [{ type: 'text', text: 'Response from remote A2A hub' }] }],
 						},
 					}),
 				);
@@ -435,13 +435,13 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
 
 			const delegated = await dispatchToFederationPeer(peer, {
 				role: 'scout',
-				prompt: 'Zkontroluj vzdálený uzel',
+				prompt: 'Check remote peer',
 				contextId: 'ctx-fed-1',
 			});
 			assert.equal(delegated.ok, true);
 			assert.equal(delegated.delegatedTo, 'remote-peer');
 			assert.equal(delegated.remoteTaskId, 'remote-task-42');
-			assert.match(delegated.outputText, /vzdáleného A2A hubu/);
+			assert.match(delegated.outputText, /remote A2A hub/);
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
@@ -449,19 +449,19 @@ describe('Group L — IDEA-28: A2A Multi-Hub Federation', () => {
 		// Now server is closed -> verify clean local fallback
 		const fallbackRes = await dispatchToFederationPeer(
 			peer,
-			{ role: 'scout', prompt: 'Záloha', contextId: 'ctx-fed-2' },
+			{ role: 'scout', prompt: 'Fallback check', contextId: 'ctx-fed-2' },
 			{
-				localFallback: async () => ({ ok: true, text: 'Vyřešeno lokálně v záloze' }),
+				localFallback: async () => ({ ok: true, text: 'Resolved locally via fallback' }),
 			},
 		);
 		assert.equal(fallbackRes.ok, true);
 		assert.equal(fallbackRes.delegatedTo, 'local-fallback');
-		assert.match(fallbackRes.outputText, /lokálně/);
+		assert.match(fallbackRes.outputText, /locally/);
 	});
 });
 
-describe('Council of 7 & Complete 30/30 Roadmap', () => {
-	it('marks all 30 roadmap ideas (S + M + L) as implemented and defines all 7 Council members', () => {
+describe('7-Agent Architecture Review & Complete 30/30 Roadmap', () => {
+	it('marks all 30 roadmap ideas (S + M + L) as implemented and defines all 7 review panel members', () => {
 		assert.equal(ROADMAP_IDEAS.length, 30);
 		assert.equal(ROADMAP_IDEAS.filter((i) => i.implemented).length, 30);
 		assert.equal(COUNCIL_7_AGENTS.length, 7);

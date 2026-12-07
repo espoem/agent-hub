@@ -531,7 +531,7 @@
 			"models": ["deepseek-v4.1-flash", "glm-5.3-flash", "hy4-flash", "gpt-6-luna"],
 			"estimatedCostPerCallUsd": 0,
 			"quota": { "maxCalls": 45, "windowMinutes": 1440 },
-			"systemPrompt": "Odpovídej stručně, technicky přesně a bez vaty.",
+			"systemPrompt": "Respond concisely, technically accurately, and without filler.",
 			"timeoutMs": 60000,
 			"baseCooldownMs": 120000,
 			"maxCooldownMs": 900000
@@ -544,7 +544,7 @@
 			"baseUrl": "http://127.0.0.1:11434/v1",
 			"models": ["qwen4-local-14b"],
 			"estimatedCostPerCallUsd": 0,
-			"systemPrompt": "Jsi lokální offline záložní agent v Agent Hubu. Odpovídej věcně a technicky.",
+			"systemPrompt": "You are a local offline fallback agent in Agent Hub. Respond factually and technically.",
 			"quota": { "maxCalls": 1000, "windowMinutes": 60 },
 			"timeoutMs": 45000,
 			"baseCooldownMs": 30000

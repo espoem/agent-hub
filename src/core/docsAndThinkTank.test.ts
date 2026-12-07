@@ -110,13 +110,12 @@ test('All four Markdown documentation deliverables exist and contain expected st
 	assert.equal(mermaidBlocks.length, 6, 'ARCHITECTURE.md must contain all 6 Mermaid diagrams');
 
 	const ttMd = readFileSync(path.resolve(root, 'docs/THINK_TANK_ROUND_2.md'), 'utf8');
-	for (let i = 1; i <= 30; i++) {
-		const id = `PROD-${String(i).padStart(2, '0')}`;
-		assert.ok(ttMd.includes(id), `THINK_TANK_ROUND_2.md is missing ${id}`);
+	for (const idea of THINK_TANK_ROUND_2_IDEAS) {
+		assert.ok(ttMd.includes(idea.title), `THINK_TANK_ROUND_2.md is missing "${idea.title}"`);
 	}
 
 	const rbMd = readFileSync(path.resolve(root, 'docs/RUNBOOK.md'), 'utf8');
-	for (let i = 1; i <= 8; i++) {
-		assert.ok(rbMd.includes(`INC-0${i}`), `RUNBOOK.md is missing INC-0${i}`);
+	for (const inc of RUNBOOK_INCIDENTS) {
+		assert.ok(rbMd.includes(inc.title), `RUNBOOK.md is missing "${inc.title}"`);
 	}
 });

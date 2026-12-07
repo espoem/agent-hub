@@ -218,7 +218,7 @@ export class HarnessQueueManager {
 				acquired: false,
 				reason: 'aborted',
 				waitedMs: 0,
-				message: `Požadavek pro "${opts.agentId}" (${opts.harness}) byl zrušen před zařazením do fronty.`,
+				message: `Request for "${opts.agentId}" (${opts.harness}) was aborted before queuing.`,
 			};
 		}
 
@@ -258,7 +258,7 @@ export class HarnessQueueManager {
 				acquired: false,
 				reason: 'queue_full',
 				waitedMs: 0,
-				message: `Fronta harnessu "${opts.harness}" je plná (${lane.waiters.length}/${maxQueueDepth}) — přepínám na další dostupný harness.`,
+				message: `Harness "${opts.harness}" queue is full (${lane.waiters.length}/${maxQueueDepth}) — switching to the next available harness.`,
 			};
 		}
 
@@ -306,7 +306,7 @@ export class HarnessQueueManager {
 					acquired: false,
 					reason: 'aborted',
 					waitedMs: Math.max(0, Date.now() - waiter.enqueuedAtMs),
-					message: `Požadavek pro "${opts.agentId}" (${opts.harness}) byl zrušen během čekání ve frontě.`,
+					message: `Request for "${opts.agentId}" (${opts.harness}) was aborted while waiting in queue.`,
 				});
 				this.#drainLane(lane);
 			};
@@ -319,7 +319,7 @@ export class HarnessQueueManager {
 					acquired: false,
 					reason: 'queue_timeout',
 					waitedMs: Math.max(0, Date.now() - waiter.enqueuedAtMs),
-					message: `Vypršel limit čekání ve frontě harnessu "${opts.harness}" (${Math.round(maxQueueWaitMs / 1000)}s) — přepínám na fallback.`,
+					message: `Harness "${opts.harness}" queue wait limit expired (${Math.round(maxQueueWaitMs / 1000)}s) — switching to fallback.`,
 				});
 				this.#drainLane(lane);
 			}, maxQueueWaitMs);
@@ -384,7 +384,7 @@ export class HarnessQueueManager {
 					acquired: false,
 					reason: 'aborted',
 					waitedMs: Math.max(0, Date.now() - w.enqueuedAtMs),
-					message: 'Fronta harnessu byla resetována.',
+					message: 'Harness queue was reset.',
 				});
 			}
 			lane.waiters.length = 0;

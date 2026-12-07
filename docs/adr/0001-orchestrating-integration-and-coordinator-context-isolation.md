@@ -153,7 +153,7 @@ flowchart LR
 
 ## Decision 4: Canonical `AGENTS.md` and `.agents/` instruction sync
 
-`src/core/sync.ts` (`IDEA-16`) currently generates `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` symmetrically from SQLite `memories`, overwriting existing files and ignoring `.agents/`. This behavior will be inverted:
+`src/core/sync.ts` currently generates `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` symmetrically from SQLite `memories`, overwriting existing files and ignoring `.agents/`. This behavior will be inverted:
 
 1. **Primary canonical sources.** Treat repository `AGENTS.md` and `.agents/` (`.agents/README.md`, `.agents/skills/`, `.agents/rules/`, `.agents/orchestration.local.yaml`) as the authoritative source of truth.
 2. **Non-destructive managed sync.** When projecting pinned SQLite `memories` and role/ToS summaries into `AGENTS.md`, update only a fenced block (`<!-- agent-hub:managed:start --> ... <!-- agent-hub:managed:end -->`), preserving all human-authored prose and repository rules outside the block.

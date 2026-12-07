@@ -1,76 +1,76 @@
-# Uživatelský návod — Agent Hub Coordinator
+# User Guide — Agent Hub Coordinator
 
-**Agent Hub Coordinator** sjednocuje více AI vývojářských nástrojů (`Claude Code`, `Google Antigravity`, `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed ACP` a lokální `Ollama`/`LM Studio`) pod jeden společný koordinátor se sdílenou pamětí, automatickými fallbacky, sandbox izolací a bezpečnostním review diffů.
+**Agent Hub Coordinator** unifies multiple AI developer tools (`Claude Code`, `Google Antigravity`, `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed ACP`, and local `Ollama`/`LM Studio`) under a single coordinator with shared memory, automatic fallbacks, sandbox isolation, and security-checked patch reviews.
 
 ---
 
-## 1. Rychlý start za 5 minut
+## 1. 5-Minute Quick Start
 
-### Krok 1: Instalace a konfigurace
-Ujisti se, že máš **Node.js >= 26** a **Git**.
+### Step 1: Install and Configure
+Ensure **Node.js >= 26** and **Git** are installed.
 
 ```bash
 cp .env.example .env
 npm install
 ```
 
-V `.env` můžeš volitelně nastavit:
-- `OPENROUTER_API_KEY` — pro bezplatné/rychlé modely v roli `scout` a `council`.
-- `AGENT_HUB_TOKEN` — pokud chceš chránit lokální API, MCP a A2A Bearer tokenem.
+In `.env`, you can optionally configure:
+- `OPENROUTER_API_KEY` — for free/fast models used in read-only and review roles.
+- `AGENT_HUB_TOKEN` — to protect local API, MCP, and A2A routes with a Bearer token.
 
-### Krok 2: Spuštění jediného centrálního daemona
+### Step 2: Start the Single Central Daemon
 ```bash
-# Vývojový režim (UI + API + MCP + A2A na portu 3000)
+# Development mode (UI + API + MCP + A2A on port 3000)
 npm run dev
 
-# Nebo produkční build a globální instalace CLI (`agent-hub`)
+# Or production build and global CLI install (`agent-hub`)
 npm run build && npm link
 agent-hub --start
 agent-hub --status
 ```
-Otevři prohlížeč na adrese **`http://localhost:3000`**. Hub si atomicky zamkne `daemon.lock` (běží vždy nejvýše 1 centrální instance), inicializuje SQLite WAL databázi (`AGENT_HUB_HOME`, lokální repo nebo `~/.agent-hub/data/agent-hub.sqlite`) a připojí živý stream událostí.
+Open **`http://localhost:3000`** in your browser. The hub atomically acquires `daemon.lock` (at most one central instance runs at a time), initializes the SQLite WAL database (`AGENT_HUB_HOME`, local repo, or `~/.agent-hub/data/agent-hub.sqlite`), and connects the live event stream.
 
-### Krok 3: První úkol
-1. V levém menu zůstaň na **Přehled a spuštění**.
-2. Vyber roli:
-   - **`scout`** — rychlý read-only průzkum repozitáře (s cache a hedged race).
-   - **`architect`** — hlubší analýza a návrh změn s automatickým fallbackem.
-   - **`coder`** — úpravy kódu v izolovaném `git worktree` + sandboxu s povinným ručním schválením.
-   - **`council`** — paralelní oponentura více agentů se závěrečnou syntézou.
-3. Napiš zadání a klikni na **Spustit úkol**. (Pokud ještě nemáš nainstalované externí CLI nástroje, hub bezpečně použije lokální simulátor nebo Ollamu.)
+### Step 3: Run Your First Task
+1. Stay on **Overview & Dispatch** in the left navigation.
+2. Select a role:
+   - **`scout`** — fast read-only repository exploration (with semantic cache and hedged race).
+   - **`architect`** — deeper analysis and change design with automatic fallback.
+   - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval.
+   - **`reviewer`** / **`independent_review`** — cross-family adversarial review and synthesis.
+3. Enter a prompt and click **Run Task**. (If no external CLI tools are installed yet, the hub safely uses the built-in `local-simulator` or local `Ollama`.)
 
 ---
 
-## 2. Přehled sekcí webového rozhraní
+## 2. Web UI Sections Overview
 
-| Sekce v menu | Co v ní najdeš |
+| Menu Section | What It Provides |
 | :--- | :--- |
-| **Přehled a spuštění** | Spuštění úkolů, knihovna prompt šablon, čekající schválení patchů (včetně selektivních hunků), **DAG orchestrátor** a plánovač Cron/Git Hook úloh. |
-| **Agenti a fallbacky** | Živý stav agentů, kvót, circuit breakerů, adaptivní EWMA skóre, **Konfigurátor Sandboxu (`srt` / `microsandbox` / kontejnery)**, **A2A Federace**, FinOps rozpočty, Routing Policy DSL a Shadow A/B benchmark. |
-| **Jednotný log** | Živý SSE proud všech událostí napříč harnessy, DLP statistiky redakce tajemství, ověření SHA-256 hash-chainu a OTLP export. |
-| **Paměť a handoff** | Hybridní FTS5 + vektorové vyhledávání, životní cyklus (TTL / detekce zastaralých faktů), handoff kapsle, **Checkpoint & Replay** a šifrovaný `.ahub` export/import. |
-| **Harnessy a MCP App** | Jednoklikový **CLI Sync** pro 6+ harnessů, synchronizace `AGENTS.md` / `CLAUDE.md`, náhled **MCP App** widgetu (pro Google Antigravity, Claude Code aj.), ToS Compliance audit a Plugin SDK. |
-| **Roadmapa (30 nápadů)** | Kompletní přehled v1 roadmapy (30/30 hotovo), **Think Tank — Kolo 2 (30 produkčních nápadů)** a zápisy z jednání Rady 5 a Rady 7 agentů. |
-| **Dokumentace a Runbook** | Interaktivní architektura s živými Mermaid diagramy, provozní SRE runbook a tento uživatelský návod přímo v aplikaci. |
+| **Overview & Dispatch** | Task dispatch, prompt template library, pending patch approvals (including selective hunks), **DAG Orchestrator**, and Cron/Git Hook scheduler. |
+| **Agents & Fallbacks** | Live agent status, quotas, circuit breakers, adaptive EWMA scores, **Sandbox Configurator (`srt` / `microsandbox` / containers)**, **A2A Federation**, FinOps budgets, Routing Policy DSL, and Shadow A/B benchmark. |
+| **Unified Event Log** | Live SSE stream of all cross-harness events, DLP secret-redaction stats, SHA-256 hash-chain verification, and OTLP export. |
+| **Memory & Handoff** | Hybrid FTS5 + vector search, lifecycle tracking (TTL / stale-fact detection), handoff capsules, **Checkpoint & Replay**, and encrypted `.ahub` export/import. |
+| **Harnesses & MCP App** | One-click **CLI Sync** for 6+ harnesses, `AGENTS.md` / `CLAUDE.md` instruction sync, interactive **MCP App** widget preview (for Google Antigravity, Claude Code, etc.), ToS Compliance audit, and Plugin SDK. |
+| **Roadmap (30 Ideas)** | Complete overview of the v1 roadmap (30/30 done), **Think Tank — Round 2 (30 production proposals)**, and records from the 5-Agent UX Design Review and 7-Agent Architecture Review. |
+| **Documentation & Runbook** | Interactive architecture with live Mermaid diagrams, operational SRE runbook, and this user guide right inside the app. |
 
 ---
 
-## 3. Připojení tvých AI harnessů
+## 3. Connecting Your AI Harnesses
 
-### Automatická synchronizace (doporučeno)
-V sekci **Harnessy a MCP App** klikni na **Synchronizovat konfigurace** nebo spusť:
+### Automatic Config Sync (Recommended)
+In **Harnesses & MCP App**, click **Sync Configs** or run:
 
 ```bash
 npm run hub -- --sync-harnesses --write
 ```
 
-Příkaz vygeneruje / bezpečně zaktualizuje konfigurace (pouze jednotný HTTP záznam **`agent-hub-http`** na `http://localhost:3000/mcp`; starší `agent-hub-stdio` / `agent-hub-local` klíče automaticky odmaže):
+This generates or safely updates configurations using exclusively the unified HTTP entry **`agent-hub-http`** at `http://localhost:3000/mcp` (legacy `agent-hub-stdio` / `agent-hub-local` entries are removed automatically):
 - **Claude Code** (`.mcp.json` -> `agent-hub-http`)
-- **Google Antigravity** (`.agents/mcp_config.json` -> `agent-hub-http` + interaktivní **MCP App** widget `ui://agent-hub/diff-review`)
-- **OpenCode**, **Pi Agent**, **GitHub Copilot (`.vscode/mcp.json`)** (vše výhradně `agent-hub-http`) a **Zed (ACP stdio bridge -> centrální HTTP daemon)**
+- **Google Antigravity** (`.agents/mcp_config.json` -> `agent-hub-http` + interactive **MCP App** widget `ui://agent-hub/diff-review`)
+- **OpenCode**, **Pi Agent**, **GitHub Copilot (`.vscode/mcp.json`)** (all exclusively `agent-hub-http`), and **Zed (ACP stdio bridge -> central HTTP daemon)**
 
-### Jednotné instrukce projektu
-Připnutá architektonická pravidla z paměti hubu snadno synchronizuješ do všech instrukčních souborů repozitáře:
+### Shared Project Instructions
+Project pinned architectural rules from hub memory into repository instruction files in one step:
 
 ```bash
 npm run hub -- --sync-instructions --write
@@ -78,69 +78,69 @@ npm run hub -- --sync-instructions --write
 
 ---
 
-## 4. Konfigurace Sandboxu (`srt` a `microsandbox`)
+## 4. Configuring the Sandbox (`srt` and `microsandbox`)
 
-V sekci **Agenti a fallbacky → Konfigurátor Sandboxu** můžeš plně řídit izolaci podprocesů:
+In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over child-process isolation:
 
-1. **Výchozí režim (`defaultMode`)**:
-   - `auto` — automaticky zvolí první dostupný backend podle seznamu `autoPreference`.
-   - Konkrétní backend — vynutí `srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt` nebo `none`.
+1. **Default Mode (`defaultMode`)**:
+   - `auto` — automatically selects the first available backend from `autoPreference`.
+   - Specific backend — pins `srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`, or `none`.
 2. **Anthropic Sandbox Runtime (`srt`)**:
-   - Nastav cestu k binárce (`srt`), povolené odchozí domény (`allowedDomains`, např. `registry.npmjs.org`, `github.com`), zakázané domény i chráněné cesty (`denyRead`: `~/.ssh`, `~/.aws`, `.env`).
-   - Kliknutím na **Náhled srt** si předem zobrazíš přesný generovaný soubor `srt-settings.json` (za běhu se po ukončení agenta automaticky maže).
-3. **Microsandbox (`msb` hardwarové microVM)**:
-   - Nastav binárku (`msb`), kontejnerový obraz (`node:26-trixie-slim`), počet CPU, limit RAM v MB a pracovní adresář hosta (`/workspace`).
-   - Kliknutím na **Náhled microsandbox** uvidíš přesný příkaz i vygenerovaný `Sandboxfile` (YAML).
-4. **Živá sonda (`Ověřit binárky`)**:
-   - Okamžitě ověří, které sandbox runtime jsou v tvém systému nainstalovány a připraveny.
+   - Configure the binary path (`srt`), allowed outbound domains (`allowedDomains`, e.g., `registry.npmjs.org`, `github.com`), denied domains, and protected paths (`denyRead`: `~/.ssh`, `~/.aws`, `.env`).
+   - Click **Preview srt** to inspect the exact generated `srt-settings.json` (temporary settings files are automatically removed when the agent exits).
+3. **Microsandbox (`msb` hardware microVM)**:
+   - Configure the binary (`msb`), container/VM image (`node:26-trixie-slim`), CPU count, RAM limit in MB, and host workspace mount (`/workspace`).
+   - Click **Preview microsandbox** to view the exact `msb` command and equivalent `Sandboxfile` (YAML).
+4. **Live Probe (`Probe Backends`)**:
+   - Immediately checks `PATH` to see which sandbox runtimes are installed and ready on your machine.
 
 ---
 
-## 5. Bezpečná práce s kódem (Worktree, Gate a Hunk Review)
+## 5. Safe Code Edits (Worktree, Gate, and Hunk Review)
 
-1. Spusť úkol v roli **`coder`** (nebo zaškrtni izolaci + schválení).
-2. Agent upravuje soubory výhradně ve vlastní dočasné `git worktree` větvi.
-3. Hub automaticky spustí **Test & Lint Gate** a zkontroluje případné kolize s jinými čekajícími úkoly.
-4. Úkol přejde do stavu **`INPUT_REQUIRED`**:
-   - Ve Web UI nebo přímo v chatu přes **MCP App widget** si prohlédneš diff rozdělený po huncích.
-   - Můžeš zaškrtnout jen vybrané hunky a kliknout na **Schválit**, poslat agentovi zpětnou vazbu (**Revidovat**), nebo návrh zahodit (**Zamítnout**).
-
----
-
-## 6. Hierarchický DAG orchestrátor a A2A Federace
-
-### Rozklad velkých úkolů do vln (DAG)
-1. V sekci **Přehled a spuštění** otevři panel **DAG orchestrátor**.
-2. Zadej cíl a klikni na **Ověřit vlny** — plánovač (Kahnův algoritmus) rozloží uzly do sekvenčních a paralelních vln a odmítne graf s cyklem.
-3. Ponech zapnutý **`abortOnFailure`** (při selhání vlny se automaticky uklidí dočasné worktree) a klikni na **Spustit DAG**.
-
-### Delegace na vzdálený hub (A2A Federace)
-1. V sekci **Agenti a fallbacky → A2A Federace** přidej vzdálený hub (HTTPS URL; HTTP je povoleno jen pro lokální `localhost`/`127.0.0.1`).
-2. Pro autentizaci zadej pouze **název proměnné prostředí** (např. `REMOTE_HUB_TOKEN`), nikoli samotný token — hub jej čte výhradně na serveru.
-3. Klikni na **Sonda A2A** pro ověření `/.well-known/agent-card.json` a potom můžeš otestovat delegaci (při výpadku vzdáleného stroje proběhne automatický lokální fallback).
+1. Dispatch a task in the **`implementer`** role (or enable isolation + approval).
+2. The agent edits files exclusively inside its own temporary `git worktree` branch.
+3. The hub automatically runs the **Test & Lint Gate** and checks for overlapping file edits across other pending tasks.
+4. The task transitions to **`INPUT_REQUIRED`**:
+   - Inspect the diff split by hunks in the Web UI or directly inside chat via the **MCP App widget**.
+   - Select specific hunks and click **Approve**, send feedback (**Request Revision**), or discard the change (**Reject**).
 
 ---
 
-## 7. Přenos paměti mezi stroji a Checkpoint & Replay
+## 6. Hierarchical DAG Orchestrator and A2A Federation
 
-- **Checkpoint & Replay**: V sekci **Paměť a handoff** vytvoř neměnný checkpoint rozdělaného vlákna (ukotví kurzor logu, paměti i git HEAD) a jedním klikem jej přehraj do jiného harnessu.
-- **Šifrovaný `.ahub` balíček**: Pro přenos paměti mezi pracovním a domácím strojem bez cloudu zadej heslo (min. 6 znaků), exportuj `.ahub` (AES-256-GCM + SHA-256 integrita) a na druhém stroji jej naimportuj.
+### Decomposing Large Tasks into Waves (DAG)
+1. In **Overview & Dispatch**, open the **DAG Orchestrator** panel.
+2. Enter an objective and click **Validate Waves** — the Kahn topological planner arranges nodes into sequential and parallel waves and rejects graphs containing cycles.
+3. Keep **`abortOnFailure`** enabled (wave failures automatically clean up temporary worktrees) and click **Execute DAG**.
+
+### Delegating to a Remote Hub (A2A Federation)
+1. In **Agents & Fallbacks -> A2A Federation**, register a remote hub (HTTPS URL; plain HTTP is permitted only for `localhost`/`127.0.0.1`).
+2. For authentication, enter only the **environment variable name** (e.g., `REMOTE_HUB_TOKEN`), never the raw secret — the hub reads it strictly on the server.
+3. Click **Probe A2A** to verify `/.well-known/agent-card.json` and test delegation (if the remote host is unreachable, execution automatically falls back locally).
 
 ---
 
-## 8. Přehled užitečných CLI příkazů
+## 7. Portable Memory & Checkpoint & Replay
 
-| Příkaz | Popis |
+- **Checkpoint & Replay**: In **Memory & Handoff**, create an immutable checkpoint of an active thread (anchoring the event cursor, memories, and git HEAD) and replay it into another harness in one click.
+- **Encrypted `.ahub` Bundle**: To move shared memory between work and home machines without cloud sync, enter a passphrase (min. 6 characters), export an `.ahub` bundle (AES-256-GCM + SHA-256 integrity), and import it on the target machine.
+
+---
+
+## 8. Useful CLI Commands Reference
+
+| Command | Description |
 | :--- | :--- |
-| `agent-hub --start` / `--status` / `--stop` | Spustí, zkontroluje nebo čistě zastaví jediný centrální singleton HTTP daemon (port `3000`). |
-| `agent-hub --mcp` (`npm run hub -- --mcp`) | Tenký `stdio` bridge přeposílající JSON-RPC do jediného centrálního HTTP daemona (automaticky jej nastartuje, sdílí jednu FIFO frontu). |
-| `agent-hub --http --port 3000` | Spustí samostatný MCP + A2A HTTP server bez UI (chráněný stejným singleton lockfilem). |
-| `agent-hub --acp` | Tenký ACP JSON-RPC bridge pro Zed/JetBrains napojený na centrální HTTP daemon. |
-| `npm run hub -- --stats` | Vypíše souhrn telemetrie, breakerů a kvót. |
-| `npm run hub -- --sync-harnesses --write` | Vygeneruje konfigurace pro všechny podporované harnessy. |
-| `npm run hub -- --sync-instructions --write` | Synchronizuje `AGENTS.md`, `CLAUDE.md` a `.github/copilot-instructions.md`. |
-| `npm run hub -- --verify-chain` | Ověří kryptografický SHA-256 řetězec jednotného logu. |
-| `npm run hub -- --health-probe` | Spustí aktivní zdravotní sondu všech agentů a warm démonů. |
-| `npm run hub -- --detect-stale` | Vyhodnotí TTL a zastaralost paměťových záznamů vůči gitu. |
-| `npm run hub -- --reset-breaker all` | Resetuje všechny otevřené circuit breakery. |
-| `npm run hub -- --list-plugins` | Vypíše načtené pluginy ze složky `./plugins/`. |
+| `agent-hub --start` / `--status` / `--stop` | Start, inspect, or cleanly stop the single central singleton HTTP daemon (port `3000`). |
+| `agent-hub --mcp` (`npm run hub -- --mcp`) | Thin `stdio` bridge forwarding JSON-RPC to the central HTTP daemon (auto-starts it and shares one FIFO queue). |
+| `agent-hub --http --port 3000` | Start a standalone MCP + A2A HTTP server without the UI (protected by the same singleton lockfile). |
+| `agent-hub --acp` | Thin ACP JSON-RPC bridge for Zed/JetBrains connected to the central HTTP daemon. |
+| `npm run hub -- --stats` | Print a summary of telemetry, circuit breakers, and quotas. |
+| `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |
+| `npm run hub -- --sync-instructions --write` | Synchronize `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md`. |
+| `npm run hub -- --verify-chain` | Verify the cryptographic SHA-256 hash chain of the unified event log. |
+| `npm run hub -- --health-probe` | Run an active health probe across all agents and warm daemons. |
+| `npm run hub -- --detect-stale` | Evaluate TTL and staleness of memory entries against git. |
+| `npm run hub -- --reset-breaker all` | Reset all open circuit breakers. |
+| `npm run hub -- --list-plugins` | List plugins loaded from `./plugins/`. |

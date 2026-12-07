@@ -11,11 +11,11 @@ interface EventLogViewProps {
 }
 
 const SEVERITY_OPTIONS = [
-	{ id: 'all', label: 'Vše' },
+	{ id: 'all', label: 'All' },
 	{ id: 'info', label: 'Info' },
-	{ id: 'success', label: 'Úspěch' },
-	{ id: 'warn', label: 'Varování' },
-	{ id: 'error', label: 'Chyba' },
+	{ id: 'success', label: 'Success' },
+	{ id: 'warn', label: 'Warning' },
+	{ id: 'error', label: 'Error' },
 ] as const;
 
 const HARNESS_FILTERS = [
@@ -43,7 +43,7 @@ const SEVERITY_TONES: Record<string, string> = {
 
 function formatEventTime(iso: string): string {
 	try {
-		return new Date(iso).toLocaleTimeString('cs-CZ', {
+		return new Date(iso).toLocaleTimeString('en-US', {
 			hour: '2-digit',
 			minute: '2-digit',
 			second: '2-digit',
@@ -128,11 +128,11 @@ export function EventLogView(props: EventLogViewProps) {
 				<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							Jednotný log událostí (SHA-256 Hash-Chain &amp; OTLP)
+							Unified Event Log (SHA-256 Hash-Chain &amp; OTLP)
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Sdílený auditní tok všech fallbacků, kvót, DLP redakcí, schválení patchů a handoffů
-							přes SSE
+							Shared audit stream of all fallbacks, quotas, DLP redactions, patch approvals, and
+							handoffs over SSE
 						</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-2.5 text-xs">
@@ -142,7 +142,7 @@ export function EventLogView(props: EventLogViewProps) {
 							onClick={() => void handleVerifyChain()}
 							class="px-3 py-1.5 font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
 						>
-							{verifyingChain() ? 'Ověřuji...' : 'Ověřit SHA-256 řetězec'}
+							{verifyingChain() ? 'Verifying...' : 'Verify SHA-256 chain'}
 						</button>
 						<button
 							type="button"
@@ -150,7 +150,7 @@ export function EventLogView(props: EventLogViewProps) {
 							onClick={() => void handleExportOtlp()}
 							class="px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
 						>
-							{otlpBusy() ? 'Generuji...' : 'Export OTLP JSON'}
+							{otlpBusy() ? 'Generating...' : 'Export OTLP JSON'}
 						</button>
 					</div>
 				</div>
@@ -163,7 +163,7 @@ export function EventLogView(props: EventLogViewProps) {
 							aria-hidden="true"
 						/>
 						<span class="text-slate-600">
-							{props.sseConnected ? 'SSE připojen' : 'SSE odpojeno'}
+							{props.sseConnected ? 'SSE connected' : 'SSE disconnected'}
 						</span>
 					</span>
 					<span class="text-slate-300">·</span>
@@ -174,8 +174,8 @@ export function EventLogView(props: EventLogViewProps) {
 					>
 						SHA-256:{' '}
 						{activeChain().valid
-							? `PLATNÝ (${activeChain().checkedCount} záznamů)`
-							: `PORUŠENÝ (${activeChain().brokenIds.join(', ')})`}
+							? `VALID (${activeChain().checkedCount} records)`
+							: `BROKEN (${activeChain().brokenIds.join(', ')})`}
 					</span>
 					<span class="text-slate-300">·</span>
 					<span class="text-slate-600">
@@ -183,7 +183,7 @@ export function EventLogView(props: EventLogViewProps) {
 					</span>
 					<span class="text-slate-300">·</span>
 					<span class="text-slate-600 tabular-nums">
-						DLP redakce:{' '}
+						DLP redactions:{' '}
 						<strong class="text-slate-900">{props.dlpSummary.totalRedactedSecrets}</strong>
 					</span>
 				</div>
@@ -210,14 +210,14 @@ export function EventLogView(props: EventLogViewProps) {
 										onClick={handleDownloadOtlp}
 										class="text-blue-700 hover:underline font-medium cursor-pointer"
 									>
-										Stáhnout .json
+										Download .json
 									</button>
 									<button
 										type="button"
 										onClick={() => setOtlpJson(null)}
 										class="text-slate-500 hover:text-slate-800 cursor-pointer"
 									>
-										Zavřít
+										Close
 									</button>
 								</div>
 							</div>
@@ -230,7 +230,7 @@ export function EventLogView(props: EventLogViewProps) {
 
 				<div class="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between pt-1">
 					<fieldset class="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border-0 m-0">
-						<legend class="sr-only">Filtr závažnosti</legend>
+						<legend class="sr-only">Severity filter</legend>
 						<For each={SEVERITY_OPTIONS}>
 							{(opt) => (
 								<button
@@ -250,7 +250,7 @@ export function EventLogView(props: EventLogViewProps) {
 
 					<div class="flex flex-col sm:flex-row gap-2.5 flex-1 lg:max-w-xl">
 						<label for="event-harness-filter" class="sr-only">
-							Filtr harnessu
+							Harness filter
 						</label>
 						<select
 							id="event-harness-filter"
@@ -259,19 +259,19 @@ export function EventLogView(props: EventLogViewProps) {
 							class="h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
 						>
 							<For each={HARNESS_FILTERS}>
-								{(h) => <option value={h}>{h === 'all' ? 'Všechny harnessy' : h}</option>}
+								{(h) => <option value={h}>{h === 'all' ? 'All harnesses' : h}</option>}
 							</For>
 						</select>
 
 						<label for="event-search-input" class="sr-only">
-							Hledat v logu událostí
+							Search event log
 						</label>
 						<input
 							id="event-search-input"
 							type="search"
 							value={search()}
 							onInput={(e) => setSearch(e.currentTarget.value)}
-							placeholder="Hledat typ události, agenta, kontext..."
+							placeholder="Search event type, agent, context..."
 							class="flex-1 h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 						/>
 					</div>
@@ -283,7 +283,7 @@ export function EventLogView(props: EventLogViewProps) {
 					when={filtered().length > 0}
 					fallback={
 						<div class="p-10 text-center text-sm text-slate-500">
-							Žádné události neodpovídají zadanému filtru.
+							No events match the active filter.
 						</div>
 					}
 				>
@@ -291,13 +291,13 @@ export function EventLogView(props: EventLogViewProps) {
 						<table class="w-full text-left border-collapse">
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-									<th class="py-2.5 px-4">Čas</th>
+									<th class="py-2.5 px-4">Time</th>
 									<th class="py-2.5 px-4">Harness / Agent</th>
-									<th class="py-2.5 px-4">Událost</th>
-									<th class="py-2.5 px-4">Zpráva</th>
+									<th class="py-2.5 px-4">Event</th>
+									<th class="py-2.5 px-4">Message</th>
 									<th class="py-2.5 px-4">SHA-256</th>
-									<th class="py-2.5 px-4 text-right">Doba</th>
-									<th class="py-2.5 px-4 text-right">Detail</th>
+									<th class="py-2.5 px-4 text-right">Duration</th>
+									<th class="py-2.5 px-4 text-right">Details</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-xs">
@@ -332,7 +332,7 @@ export function EventLogView(props: EventLogViewProps) {
 														onClick={() => setExpandedId(expandedId() === ev().id ? null : ev().id)}
 														class="text-blue-700 hover:underline font-medium cursor-pointer"
 													>
-														{expandedId() === ev().id ? 'Skrýt' : 'JSON'}
+														{expandedId() === ev().id ? 'Hide' : 'JSON'}
 													</button>
 												</td>
 											</tr>

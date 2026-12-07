@@ -46,7 +46,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 	const [kind, setKind] = createSignal<MemoryKind>('decision');
 	const [memHarness, setMemHarness] = createSignal<HarnessId>('claude-code');
 	const [memContext, setMemContext] = createSignal('ctx-auth-migration');
-	const [tagsRaw, setTagsRaw] = createSignal('architektura, handoff');
+	const [tagsRaw, setTagsRaw] = createSignal('architecture, handoff');
 	const [ttlHours, setTtlHours] = createSignal('');
 	const [boundFilesRaw, setBoundFilesRaw] = createSignal('');
 	const [pinned, setPinned] = createSignal(false);
@@ -56,16 +56,16 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 	const [memFilterScope, setMemFilterScope] = createSignal<string>('all');
 	const [memSearch, setMemSearch] = createSignal('');
 
-	// IDEA-03: Hybrid FTS5 + Vector Search state
+	// Hybrid FTS5 + Vector Search state
 	const [hybridQuery, setHybridQuery] = createSignal('');
 	const [hybridResults, setHybridResults] = createSignal<HybridMemoryResult[] | null>(null);
 	const [hybridBusy, setHybridBusy] = createSignal(false);
 
-	// IDEA-18: Stale fact detector state
+	// Stale fact detector state
 	const [staleNotice, setStaleNotice] = createSignal<string | null>(null);
 	const [staleBusy, setStaleBusy] = createSignal(false);
 
-	// IDEA-02: Immutable Checkpoints & Event Replay state
+	// Immutable Checkpoints & Event Replay state
 	const [cpContextId, setCpContextId] = createSignal('ctx-auth-migration');
 	const [cpLabel, setCpLabel] = createSignal('');
 	const [cpHarness, setCpHarness] = createSignal<HarnessId>('claude-code');
@@ -74,12 +74,12 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 	const [cpNotice, setCpNotice] = createSignal<string | null>(null);
 	const [lastReplay, setLastReplay] = createSignal<CheckpointReplayResult | null>(null);
 
-	// Cross-harness Handoff form (IDEA-06 semantic compaction)
+	// Cross-harness Handoff form (semantic compaction)
 	const [handoffContext, setHandoffContext] = createSignal('ctx-auth-migration');
 	const [fromHarness, setFromHarness] = createSignal<HarnessId>('claude-code');
 	const [toHarness, setToHarness] = createSignal<HarnessId>('opencode');
 	const [handoffReason, setHandoffReason] = createSignal(
-		'Dosažen limit primárního harnessu / pokračování jinde',
+		'Primary harness limit reached / continuing elsewhere',
 	);
 	const [handoffNote, setHandoffNote] = createSignal('');
 	const [handoffCompact, setHandoffCompact] = createSignal(true);
@@ -93,7 +93,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		if (copyTimer) clearTimeout(copyTimer);
 	});
 
-	// Encrypted .ahub bundle export/import (IDEA-27)
+	// Encrypted .ahub bundle export/import
 	const [exportPassphrase, setExportPassphrase] = createSignal('');
 	const [exportScope, setExportScope] = createSignal<string>('all');
 	const [exportLoading, setExportLoading] = createSignal(false);
@@ -130,7 +130,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		setMemError(null);
 		setMemNotice(null);
 		if (title().trim().length < 2 || content().trim().length < 2) {
-			setMemError('Vyplň název i obsah paměťového záznamu (min. 2 znaky).');
+			setMemError('Enter both a title and content for the memory entry (min. 2 characters).');
 			return;
 		}
 		setMemSaving(true);
@@ -159,11 +159,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 			const redacted = res.memory.dlpRedactedCount ?? 0;
 			if (redacted > 0) {
 				setMemNotice(
-					`Záznam uložen (v${res.memory.version}). DLP filtr automaticky redigoval ${redacted} citlivých údajů.`,
+					`Entry saved (v${res.memory.version}). DLP filter automatically redacted ${redacted} sensitive values.`,
 				);
 			} else {
 				setMemNotice(
-					`Záznam uložen do jednotné paměti (v${res.memory.version}, FTS5 + vektor indexován).`,
+					`Entry saved to unified memory (v${res.memory.version}, FTS5 + vector indexed).`,
 				);
 			}
 			setTitle('');
@@ -204,11 +204,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		try {
 			const res = await detectStaleMemoriesApi();
 			setStaleNotice(
-				`Zkontrolováno ${res.checked} záznamů: označeno ${res.newlyStale} zastaralých/expirovaných faktů.`,
+				`Checked ${res.checked} entries: marked ${res.newlyStale} stale/expired facts.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setStaleNotice(`Chyba kontroly zastaralých faktů: ${toErrorMessage(err)}`);
+			setStaleNotice(`Stale detection error: ${toErrorMessage(err)}`);
 		} finally {
 			setStaleBusy(false);
 		}
@@ -218,10 +218,10 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		setStaleNotice(null);
 		try {
 			await revalidateMemoryApi(id);
-			setStaleNotice('Fakt byl revalidován (verze navýšena, git commit obnoven).');
+			setStaleNotice('Fact revalidated (version bumped, git commit refreshed).');
 			await props.onRefresh();
 		} catch (err) {
-			setStaleNotice(`Chyba revalidace faktu: ${toErrorMessage(err)}`);
+			setStaleNotice(`Fact revalidation error: ${toErrorMessage(err)}`);
 		}
 	};
 
@@ -238,7 +238,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 			});
 			setCpLabel('');
 			setCpNotice(
-				`Checkpoint "${res.checkpoint.note}" uložen (cursor #${res.checkpoint.eventCursorId}, ${res.checkpoint.memoryCount} faktů).`,
+				`Checkpoint "${res.checkpoint.note}" saved (cursor #${res.checkpoint.eventCursorId}, ${res.checkpoint.memoryCount} facts).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -257,7 +257,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 			});
 			setLastReplay(res.replay);
 			setCpNotice(
-				`Replay kontextu "${res.replay.checkpoint.contextId}" připraven pro harness ${res.replay.targetHarness} (obnoveno ${res.replay.restoredMemories} faktů, delta ${res.replay.eventsSinceCursor} událostí).`,
+				`Context replay "${res.replay.checkpoint.contextId}" ready for ${res.replay.targetHarness} (restored ${res.replay.restoredMemories} facts, delta ${res.replay.eventsSinceCursor} events).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -326,7 +326,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		e.preventDefault();
 		setExportError(null);
 		if (exportPassphrase().length < 6) {
-			setExportError('Zadej heslo o délce alespoň 6 znaků.');
+			setExportError('Enter a passphrase of at least 6 characters.');
 			return;
 		}
 		setExportLoading(true);
@@ -361,21 +361,21 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 		setImportError(null);
 		setImportResult(null);
 		if (importPassphrase().length < 6) {
-			setImportError('Zadej heslo k dešifrování balíčku (min. 6 znaků).');
+			setImportError('Enter the decryption passphrase (min. 6 characters).');
 			return;
 		}
 		let parsed: Record<string, unknown>;
 		try {
 			parsed = JSON.parse(importBundleText()) as Record<string, unknown>;
 		} catch {
-			setImportError('Vložený text není platný JSON formát .ahub balíčku.');
+			setImportError('Pasted text is not a valid .ahub JSON bundle.');
 			return;
 		}
 		setImportLoading(true);
 		try {
 			const res = await importEncryptedBundle(parsed, importPassphrase());
 			setImportResult(
-				`Import dokončen: přidáno ${res.imported} záznamů, přeskočeno ${res.skippedDuplicates} duplicit · SHA-256 integrita ověřena.`,
+				`Import complete: ${res.imported} entries added, ${res.skippedDuplicates} duplicates skipped · SHA-256 integrity verified.`,
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -393,43 +393,43 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-6">
 					<div class="pb-4 border-b border-slate-100 flex items-start justify-between gap-3">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">Zapsat do jednotné paměti</h2>
+							<h2 class="text-base font-semibold text-slate-900">Write to Unified Memory</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Sdílená SQLite paměť dostupná všem harnessům přes MCP (
+								Shared SQLite memory accessible across all harnesses via MCP (
 								<code class="font-mono text-slate-700">memory_query</code> /{' '}
 								<code class="font-mono text-slate-700">memory_write</code>)
 							</p>
 						</div>
 						<span class="text-xs font-mono text-emerald-700 whitespace-nowrap shrink-0">
-							DLP filtr aktivní
+							DLP filter active
 						</span>
 					</div>
 
 					<form onSubmit={handleCreateMemory} class="mt-4 space-y-3.5">
 						<div>
 							<label for="mem-title" class="block text-xs font-medium text-slate-700 mb-1">
-								Název poznatku nebo rozhodnutí
+								Fact or decision title
 							</label>
 							<input
 								id="mem-title"
 								type="text"
 								value={title()}
 								onInput={(e) => setTitle(e.currentTarget.value)}
-								placeholder="Např.: Používat WAL režim pro souběžné MCP a ACP procesy"
+								placeholder="e.g., Use WAL mode for concurrent MCP and ACP processes"
 								class="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 							/>
 						</div>
 
 						<div>
 							<label for="mem-content" class="block text-xs font-medium text-slate-700 mb-1">
-								Detailní obsah (API klíče, JWT a PEM budou automaticky redigovány)
+								Detailed content (API keys, JWTs, and PEM blocks are automatically redacted)
 							</label>
 							<textarea
 								id="mem-content"
 								rows={3}
 								value={content()}
 								onInput={(e) => setContent(e.currentTarget.value)}
-								placeholder="Přesný technický popis, kontext nebo omezení..."
+								placeholder="Exact technical description, context, or constraints..."
 								class="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 							/>
 						</div>
@@ -437,7 +437,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 							<div>
 								<label for="mem-scope" class="block text-xs font-medium text-slate-700 mb-1">
-									Rozsah
+									Scope
 								</label>
 								<select
 									id="mem-scope"
@@ -453,7 +453,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							</div>
 							<div>
 								<label for="mem-kind" class="block text-xs font-medium text-slate-700 mb-1">
-									Typ záznamu
+									Entry kind
 								</label>
 								<select
 									id="mem-kind"
@@ -470,7 +470,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							</div>
 							<div>
 								<label for="mem-harness" class="block text-xs font-medium text-slate-700 mb-1">
-									Zdrojový harness
+									Source harness
 								</label>
 								<select
 									id="mem-harness"
@@ -486,7 +486,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 							<div>
 								<label for="mem-context" class="block text-xs font-medium text-slate-700 mb-1">
-									Kontext (volitelné)
+									Context (optional)
 								</label>
 								<input
 									id="mem-context"
@@ -498,7 +498,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							</div>
 							<div>
 								<label for="mem-tags" class="block text-xs font-medium text-slate-700 mb-1">
-									Štítky (čárkou oddělené)
+									Tags (comma-separated)
 								</label>
 								<input
 									id="mem-tags"
@@ -513,7 +513,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 							<div>
 								<label for="mem-ttl" class="block text-xs font-medium text-slate-700 mb-1">
-									TTL v hodinách (volitelné, IDEA-18)
+									TTL in hours (optional)
 								</label>
 								<input
 									id="mem-ttl"
@@ -522,13 +522,13 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									max="8760"
 									value={ttlHours()}
 									onInput={(e) => setTtlHours(e.currentTarget.value)}
-									placeholder="Např. 72 (prázdné = bez expirace)"
+									placeholder="e.g., 72 (empty = no expiration)"
 									class="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900"
 								/>
 							</div>
 							<div>
 								<label for="mem-bound-files" class="block text-xs font-medium text-slate-700 mb-1">
-									Navázané soubory pro detekci zastarání
+									Bound files for staleness detection
 								</label>
 								<input
 									id="mem-bound-files"
@@ -564,7 +564,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									onChange={(e) => setPinned(e.currentTarget.checked)}
 									class="h-4 w-4 rounded border-slate-300 text-blue-700"
 								/>
-								<span>Připnout do všech handoff kapslí</span>
+								<span>Pin to all handoff capsules</span>
 							</label>
 
 							<button
@@ -572,20 +572,18 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								disabled={memSaving()}
 								class="px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 							>
-								{memSaving() ? 'Ukládám...' : 'Uložit do paměti'}
+								{memSaving() ? 'Saving...' : 'Save to memory'}
 							</button>
 						</div>
 					</form>
 				</section>
 
-				{/* Cross-Harness Handoff Composer (IDEA-06) */}
+				{/* Cross-Harness Handoff Composer */}
 				<section class="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-6">
 					<div class="pb-4 border-b border-slate-100">
-						<h2 class="text-base font-semibold text-slate-900">
-							Přepnutí harnessu (Cross-Harness Handoff)
-						</h2>
+						<h2 class="text-base font-semibold text-slate-900">Cross-Harness Handoff</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Vytvoří přenosnou handoff kapsli se sémantickou kompresí a měřením ušetřených tokenů
+							Creates a portable handoff capsule with semantic compaction and token savings tracking
 						</p>
 					</div>
 
@@ -593,7 +591,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 							<div>
 								<label for="hof-context" class="block text-xs font-medium text-slate-700 mb-1">
-									Kontext (contextId)
+									Context (contextId)
 								</label>
 								<input
 									id="hof-context"
@@ -605,7 +603,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							</div>
 							<div>
 								<label for="hof-from" class="block text-xs font-medium text-slate-700 mb-1">
-									Ze zdrojového harnessu
+									From source harness
 								</label>
 								<select
 									id="hof-from"
@@ -618,7 +616,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							</div>
 							<div>
 								<label for="hof-to" class="block text-xs font-medium text-slate-700 mb-1">
-									Do cílového harnessu
+									To target harness
 								</label>
 								<select
 									id="hof-to"
@@ -633,7 +631,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 
 						<div>
 							<label for="hof-reason" class="block text-xs font-medium text-slate-700 mb-1">
-								Důvod přechodu
+								Handoff reason
 							</label>
 							<input
 								id="hof-reason"
@@ -646,14 +644,14 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 
 						<div>
 							<label for="hof-note" class="block text-xs font-medium text-slate-700 mb-1">
-								Poznámka pro přebírajícího agenta (volitelné)
+								Note for receiving agent (optional)
 							</label>
 							<input
 								id="hof-note"
 								type="text"
 								value={handoffNote()}
 								onInput={(e) => setHandoffNote(e.currentTarget.value)}
-								placeholder="Např.: Dokonči jednotkové testy a neměň veřejné API..."
+								placeholder="e.g., Finish unit tests and keep public APIs unchanged..."
 								class="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900"
 							/>
 						</div>
@@ -676,7 +674,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									onChange={(e) => setHandoffCompact(e.currentTarget.checked)}
 									class="h-4 w-4 rounded border-slate-300 text-blue-700"
 								/>
-								<span>Sémantická komprese kontextu</span>
+								<span>Semantic context compaction</span>
 							</label>
 
 							<button
@@ -684,7 +682,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								disabled={handoffSaving()}
 								class="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 							>
-								{handoffSaving() ? 'Generuji kapsli...' : 'Vygenerovat handoff kapsli'}
+								{handoffSaving() ? 'Generating capsule...' : 'Generate handoff capsule'}
 							</button>
 						</div>
 					</form>
@@ -695,13 +693,13 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
 									<div class="flex flex-wrap items-center gap-x-2 text-xs">
 										<span class="font-medium text-slate-700">
-											Aktuální přenosná obálka kontextu
+											Current portable context envelope
 										</span>
 										<Show when={cap().compacted}>
 											<span class="text-slate-300">·</span>
 											<span class="font-mono text-emerald-700 font-medium tabular-nums">
-												Komprese -{cap().savedTokensPercent ?? 0} % (~{cap().estimatedTokens ?? 0}{' '}
-												tokenů)
+												Compaction -{cap().savedTokensPercent ?? 0}% (~{cap().estimatedTokens ?? 0}{' '}
+												tokens)
 											</span>
 										</Show>
 									</div>
@@ -710,7 +708,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 										onClick={() => handleCopyEnvelope(cap().promptEnvelope)}
 										class="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
 									>
-										{copiedEnvelope() ? 'Zkopírováno' : 'Kopírovat kapsli'}
+										{copiedEnvelope() ? 'Copied' : 'Copy capsule'}
 									</button>
 								</div>
 								<pre class="p-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-800 overflow-x-auto max-h-44 whitespace-pre-wrap">
@@ -722,21 +720,21 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 				</section>
 			</div>
 
-			{/* IDEA-02: Immutable Checkpoints & Cross-Harness Event Replay */}
+			{/* Immutable Checkpoints & Cross-Harness Event Replay */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 				<div class="pb-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							Neměnné Checkpointy &amp; Replay kontextu ({props.data.checkpoints.length})
+							Immutable Checkpoints &amp; Context Replay ({props.data.checkpoints.length})
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Vytvoří neměnný snímek kontextu (historie, paměť, SHA-256 kotva logu) a umožní čistý
-							replay v jiném harnessu bez mutace originálu
+							Creates an immutable context snapshot (history, memory, SHA-256 log anchor) and
+							enables clean replay in another harness without mutating the original
 						</p>
 					</div>
 					<div class="flex items-center gap-2 text-xs">
 						<label for="cp-replay-target" class="text-slate-600">
-							Cíl replaye:
+							Replay target:
 						</label>
 						<select
 							id="cp-replay-target"
@@ -755,7 +753,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 				>
 					<div class="md:col-span-3">
 						<label for="cp-ctx" class="block text-xs font-medium text-slate-700 mb-1">
-							Kontext (contextId)
+							Context (contextId)
 						</label>
 						<input
 							id="cp-ctx"
@@ -767,20 +765,20 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 					</div>
 					<div class="md:col-span-4">
 						<label for="cp-label" class="block text-xs font-medium text-slate-700 mb-1">
-							Označení checkpointu
+							Checkpoint label
 						</label>
 						<input
 							id="cp-label"
 							type="text"
 							value={cpLabel()}
 							onInput={(e) => setCpLabel(e.currentTarget.value)}
-							placeholder="Např.: Před migrací OAuth tokenů"
+							placeholder="e.g., Before OAuth token migration"
 							class="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 						/>
 					</div>
 					<div class="md:col-span-3">
 						<label for="cp-harness" class="block text-xs font-medium text-slate-700 mb-1">
-							Zdrojový harness
+							Source harness
 						</label>
 						<select
 							id="cp-harness"
@@ -797,7 +795,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							disabled={cpBusy() || !cpLabel().trim()}
 							class="w-full h-9 px-3 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 						>
-							Uložit checkpoint
+							Save checkpoint
 						</button>
 					</div>
 				</form>
@@ -815,8 +813,8 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 					{(rep) => (
 						<div class="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-1.5 text-xs">
 							<div class="font-mono font-semibold text-slate-900">
-								Replay kontextu: {rep().checkpoint.contextId} ({rep().targetHarness}) · obnoveno{' '}
-								{rep().restoredMemories} faktů, +{rep().eventsSinceCursor} událostí od cursoru
+								Context replay: {rep().checkpoint.contextId} ({rep().targetHarness}) · restored{' '}
+								{rep().restoredMemories} facts, +{rep().eventsSinceCursor} events since cursor
 							</div>
 							<pre class="p-2.5 text-[11px] font-mono bg-white border border-slate-200 rounded max-h-32 overflow-auto whitespace-pre-wrap">
 								{rep().replayEnvelope}
@@ -829,7 +827,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 					when={props.data.checkpoints.length > 0}
 					fallback={
 						<div class="text-xs text-slate-500">
-							Zatím nebyl vytvořen žádný checkpoint. Ulož aktuální stav kontextu výše.
+							No checkpoints created yet. Save the current context state above.
 						</div>
 					}
 				>
@@ -838,10 +836,10 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
 									<th class="py-2 px-3">Checkpoint</th>
-									<th class="py-2 px-3">Kontext / Harness</th>
-									<th class="py-2 px-3">Obsah snímku</th>
+									<th class="py-2 px-3">Context / Harness</th>
+									<th class="py-2 px-3">Snapshot Contents</th>
 									<th class="py-2 px-3">Event Cursor / HEAD</th>
-									<th class="py-2 px-3 text-right">Akce</th>
+									<th class="py-2 px-3 text-right">Actions</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100">
@@ -856,7 +854,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 												{cp().contextId} · {cp().sourceHarness}
 											</td>
 											<td class="py-2 px-3 font-mono text-slate-600 tabular-nums">
-												{cp().memoryCount} faktů · {cp().changedFiles.length} diff souborů
+												{cp().memoryCount} facts · {cp().changedFiles.length} diff files
 											</td>
 											<td class="py-2 px-3 font-mono text-slate-500">
 												#{cp().eventCursorId}
@@ -869,7 +867,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 													onClick={() => handleReplayCheckpoint(cp().id)}
 													class="px-2.5 py-1 text-xs font-medium text-blue-700 border border-blue-200 hover:bg-blue-50 rounded cursor-pointer"
 												>
-													Replay do {cpReplayHarness()}
+													Replay to {cpReplayHarness()}
 												</button>
 											</td>
 										</tr>
@@ -881,26 +879,26 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 				</Show>
 			</section>
 
-			{/* Encrypted .ahub Memory Bundle Export & Import (IDEA-27) */}
+			{/* Encrypted .ahub Memory Bundle Export & Import */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 				<div class="pb-4 border-b border-slate-100">
 					<h2 class="text-base font-semibold text-slate-900">
-						Šifrovaný balíček paměti (.ahub · AES-256-GCM + scrypt)
+						Encrypted Memory Bundle (.ahub · AES-256-GCM + scrypt)
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Bezpečný přenos sdílené paměti mezi stroji s ověřením integrity SHA-256 (heslo se nikam
-						neukládá ani neloguje)
+						Secure cross-machine transfer of shared memory with SHA-256 integrity verification
+						(passphrase is never stored or logged)
 					</p>
 				</div>
 
 				<div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
 					{/* Export */}
 					<form onSubmit={handleExportBundle} class="space-y-3">
-						<div class="text-xs font-semibold text-slate-800">Exportovat šifrovaný balíček</div>
+						<div class="text-xs font-semibold text-slate-800">Export encrypted bundle</div>
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 							<div>
 								<label for="ahub-export-pass" class="block text-xs font-medium text-slate-700 mb-1">
-									Šifrovací heslo (min. 6 znaků)
+									Encryption passphrase (min. 6 chars)
 								</label>
 								<input
 									id="ahub-export-pass"
@@ -908,7 +906,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									autocomplete="new-password"
 									value={exportPassphrase()}
 									onInput={(e) => setExportPassphrase(e.currentTarget.value)}
-									placeholder="Zadej silné heslo..."
+									placeholder="Enter strong passphrase..."
 									class="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 								/>
 							</div>
@@ -917,7 +915,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									for="ahub-export-scope"
 									class="block text-xs font-medium text-slate-700 mb-1"
 								>
-									Rozsah exportu
+									Export scope
 								</label>
 								<select
 									id="ahub-export-scope"
@@ -925,11 +923,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									onChange={(e) => setExportScope(e.currentTarget.value)}
 									class="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 								>
-									<option value="all">Všechny záznamy</option>
-									<option value="project">Pouze project</option>
-									<option value="global">Pouze global</option>
-									<option value="session">Pouze session</option>
-									<option value="harness">Pouze harness</option>
+									<option value="all">All entries</option>
+									<option value="project">project only</option>
+									<option value="global">global only</option>
+									<option value="session">session only</option>
+									<option value="harness">harness only</option>
 								</select>
 							</div>
 						</div>
@@ -949,7 +947,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								disabled={exportLoading()}
 								class="px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 							>
-								{exportLoading() ? 'Šifruji...' : 'Zašifrovat a exportovat .ahub'}
+								{exportLoading() ? 'Encrypting...' : 'Encrypt & export .ahub'}
 							</button>
 
 							<Show when={exportedBundleJson()}>
@@ -958,7 +956,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									onClick={handleDownloadBundle}
 									class="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
 								>
-									Stáhnout .ahub
+									Download .ahub
 								</button>
 								<button
 									type="button"
@@ -968,7 +966,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 									}}
 									class="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
 								>
-									Vložit do importu
+									Load into import
 								</button>
 							</Show>
 						</div>
@@ -984,12 +982,10 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 
 					{/* Import */}
 					<form onSubmit={handleImportBundle} class="space-y-3">
-						<div class="text-xs font-semibold text-slate-800">
-							Importovat a ověřit .ahub balíček
-						</div>
+						<div class="text-xs font-semibold text-slate-800">Import &amp; verify .ahub bundle</div>
 						<div>
 							<label for="ahub-import-pass" class="block text-xs font-medium text-slate-700 mb-1">
-								Dešifrovací heslo
+								Decryption passphrase
 							</label>
 							<input
 								id="ahub-import-pass"
@@ -997,14 +993,14 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								autocomplete="off"
 								value={importPassphrase()}
 								onInput={(e) => setImportPassphrase(e.currentTarget.value)}
-								placeholder="Heslo použité při exportu..."
+								placeholder="Passphrase used during export..."
 								class="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
 							/>
 						</div>
 
 						<div>
 							<label for="ahub-import-json" class="block text-xs font-medium text-slate-700 mb-1">
-								Obsah šifrovaného .ahub JSON balíčku
+								Encrypted .ahub JSON bundle contents
 							</label>
 							<textarea
 								id="ahub-import-json"
@@ -1036,23 +1032,23 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							disabled={importLoading()}
 							class="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer"
 						>
-							{importLoading() ? 'Dešifruji...' : 'Dešifrovat a importovat'}
+							{importLoading() ? 'Decrypting...' : 'Decrypt & import'}
 						</button>
 					</form>
 				</div>
 			</section>
 
-			{/* Unified Memory List with IDEA-03 Hybrid FTS5+Vector Search & IDEA-18 Stale Lifecycle */}
+			{/* Unified Memory List with Hybrid FTS5+Vector Search & Stale Lifecycle */}
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200 space-y-3">
 					<div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">
-								Záznamy v jednotné paměti ({filteredMemories().length})
+								Unified Memory Entries ({filteredMemories().length})
 							</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								SQLite FTS5 BM25 + lokální 96D vektorová kosinová podobnost · verze, TTL a detekce
-								zastaralých faktů
+								SQLite FTS5 BM25 + local 96D vector cosine similarity · versions, TTL, and stale
+								fact detection
 							</p>
 						</div>
 
@@ -1063,11 +1059,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								onClick={() => void handleDetectStale()}
 								class="px-3 py-1.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md cursor-pointer"
 							>
-								{staleBusy() ? 'Kontroluji...' : 'Detekovat zastaralé fakty'}
+								{staleBusy() ? 'Checking...' : 'Detect stale facts'}
 							</button>
 
 							<fieldset class="flex items-center gap-1 p-1 bg-slate-100 rounded-md border-0 m-0">
-								<legend class="sr-only">Filtr rozsahu paměti</legend>
+								<legend class="sr-only">Memory scope filter</legend>
 								<For each={['all', 'global', 'project', 'session', 'harness']}>
 									{(sc) => (
 										<button
@@ -1079,7 +1075,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 													: 'text-slate-600 hover:text-slate-900'
 											}`}
 										>
-											{sc === 'all' ? 'Vše' : sc}
+											{sc === 'all' ? 'All' : sc}
 										</button>
 									)}
 								</For>
@@ -1087,10 +1083,10 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 						</div>
 					</div>
 
-					{/* IDEA-03 Hybrid Search Bar */}
+					{/* Hybrid Search Bar */}
 					<form onSubmit={handleHybridSearch} class="flex flex-col sm:flex-row gap-2">
 						<label for="hybrid-memory-search" class="sr-only">
-							Hybridní FTS5 a vektorové hledání
+							Hybrid FTS5 and vector search
 						</label>
 						<input
 							id="hybrid-memory-search"
@@ -1100,7 +1096,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								setHybridQuery(e.currentTarget.value);
 								setMemSearch(e.currentTarget.value);
 							}}
-							placeholder="Hybridní FTS5 + vektorový dotaz (např. 'sandbox izolace worktree' nebo 'handoff kvóta')..."
+							placeholder="Hybrid FTS5 + vector query (e.g., 'sandbox worktree isolation' or 'handoff quota')..."
 							class="flex-1 h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 						/>
 						<button
@@ -1108,7 +1104,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 							disabled={hybridBusy()}
 							class="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap cursor-pointer"
 						>
-							{hybridBusy() ? 'Hledám...' : 'Hybridní FTS5 + Vektor'}
+							{hybridBusy() ? 'Searching...' : 'Hybrid FTS5 + Vector'}
 						</button>
 						<Show when={hybridResults() !== null}>
 							<button
@@ -1120,7 +1116,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 								}}
 								class="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
 							>
-								Zrušit filtr
+								Clear filter
 							</button>
 						</Show>
 					</form>
@@ -1140,11 +1136,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 					{(hits) => (
 						<div class="border-b border-slate-200 bg-blue-50/40 px-6 py-4 space-y-2.5">
 							<div class="text-xs font-semibold text-blue-950">
-								Výsledky hybridního FTS5 + Vektorového vyhledávání ({hits().length})
+								Hybrid FTS5 + Vector Search Results ({hits().length})
 							</div>
 							<Show
 								when={hits().length > 0}
-								fallback={<div class="text-xs text-slate-500">Žádná shoda pro zadaný dotaz.</div>}
+								fallback={<div class="text-xs text-slate-500">No matches for this query.</div>}
 							>
 								<div class="space-y-2">
 									<For each={hits()}>
@@ -1156,11 +1152,11 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 												</div>
 												<div class="font-mono text-[11px] text-slate-700 shrink-0 text-right tabular-nums">
 													<div class="font-semibold text-blue-800">
-														Skóre: {(hit.hybridScore * 100).toFixed(0)} %
+														Score: {(hit.hybridScore * 100).toFixed(0)}%
 													</div>
 													<div class="text-slate-500">
-														FTS5 {(hit.bm25Score * 100).toFixed(0)} % · Vec{' '}
-														{(hit.vectorScore * 100).toFixed(0)} %
+														FTS5 {(hit.bm25Score * 100).toFixed(0)}% · Vec{' '}
+														{(hit.vectorScore * 100).toFixed(0)}%
 													</div>
 												</div>
 											</div>
@@ -1175,9 +1171,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 				<Show
 					when={filteredMemories().length > 0}
 					fallback={
-						<div class="p-8 text-center text-sm text-slate-500">
-							Nenalezen žádný záznam v paměti.
-						</div>
+						<div class="p-8 text-center text-sm text-slate-500">No memory entries found.</div>
 					}
 				>
 					<div class="divide-y divide-slate-100">
@@ -1199,14 +1193,14 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 											</Show>
 											<Show when={mem().pinned}>
 												<span aria-hidden="true">·</span>
-												<span class="font-medium text-blue-700">Připnuto</span>
+												<span class="font-medium text-blue-700">Pinned</span>
 											</Show>
 											<Show when={mem().expiresAt}>
 												{(exp) => (
 													<>
 														<span aria-hidden="true">·</span>
 														<span class="font-mono text-slate-500">
-															TTL do {exp().slice(0, 16).replace('T', ' ')}
+															TTL until {exp().slice(0, 16).replace('T', ' ')}
 														</span>
 													</>
 												)}
@@ -1214,7 +1208,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 											<Show when={mem().stale}>
 												<span aria-hidden="true">·</span>
 												<span class="font-semibold text-amber-800">
-													Zastaralé ({mem().staleReason || 'vyžaduje revalidaci'})
+													Stale ({mem().staleReason || 'needs revalidation'})
 												</span>
 											</Show>
 										</div>
@@ -1222,7 +1216,7 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 										<p class="text-sm text-slate-600 leading-relaxed">{mem().content}</p>
 										<Show when={(mem().boundFiles ?? []).length > 0}>
 											<div class="text-xs text-slate-500 font-mono">
-												Soubory: {(mem().boundFiles ?? []).join(', ')}
+												Files: {(mem().boundFiles ?? []).join(', ')}
 											</div>
 										</Show>
 										<Show when={mem().tags.length > 0}>
@@ -1237,24 +1231,24 @@ export function MemoryHandoffView(props: MemoryHandoffViewProps) {
 												onClick={() => handleRevalidate(mem().id)}
 												class="text-amber-800 hover:underline font-medium cursor-pointer"
 											>
-												Revalidovat
+												Revalidate
 											</button>
 										</Show>
 										<button
 											type="button"
 											onClick={() => handlePin(mem().id)}
 											class="text-slate-600 hover:text-blue-700 font-medium cursor-pointer"
-											aria-label={`${mem().pinned ? 'Odepnout' : 'Připnout'} '${mem().title}'`}
+											aria-label={`${mem().pinned ? 'Unpin' : 'Pin'} '${mem().title}'`}
 										>
-											{mem().pinned ? 'Odepnout' : 'Připnout'}
+											{mem().pinned ? 'Unpin' : 'Pin'}
 										</button>
 										<button
 											type="button"
 											onClick={() => handleDelete(mem().id)}
 											class="text-red-700 hover:underline font-medium cursor-pointer"
-											aria-label={`Smazat '${mem().title}'`}
+											aria-label={`Delete '${mem().title}'`}
 										>
-											Smazat
+											Delete
 										</button>
 									</div>
 								</article>

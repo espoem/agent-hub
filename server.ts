@@ -94,7 +94,7 @@ import {
 const DispatchSchema = z.object({
 	role: z.string().min(1).max(64).optional(),
 	agent: z.string().min(1).max(64).optional(),
-	prompt: z.string().trim().min(1, 'Prompt nesmí být prázdný.').max(8000),
+	prompt: z.string().trim().min(1, 'Prompt must not be empty.').max(8000),
 	contextId: z.string().trim().min(1).max(120).optional(),
 	sourceHarness: HarnessIdSchema.optional(),
 	cwd: z.string().max(512).optional(),
@@ -118,8 +118,8 @@ const TosModeSchema = z.object({
 });
 
 const CreateMemorySchema = z.object({
-	title: z.string().trim().min(2, 'Název musí mít alespoň 2 znaky.').max(160),
-	content: z.string().trim().min(2, 'Obsah musí mít alespoň 2 znaky.').max(4000),
+	title: z.string().trim().min(2, 'Title must be at least 2 characters.').max(160),
+	content: z.string().trim().min(2, 'Content must be at least 2 characters.').max(4000),
 	scope: z.enum(['global', 'project', 'session', 'harness']).default('project'),
 	kind: z
 		.enum(['fact', 'decision', 'handoff_summary', 'constraint', 'code_pattern'])
@@ -134,8 +134,8 @@ const CreateMemorySchema = z.object({
 });
 
 const CreateCheckpointSchema = z.object({
-	contextId: z.string().trim().min(1, 'Context ID je povinné.').max(120),
-	label: z.string().trim().min(2, 'Název checkpointu je povinný.').max(140),
+	contextId: z.string().trim().min(1, 'Context ID is required.').max(120),
+	label: z.string().trim().min(2, 'Checkpoint label is required.').max(140),
 	sourceHarness: HarnessIdSchema.default('ui'),
 	note: z.string().max(1000).optional(),
 });
@@ -152,7 +152,7 @@ const EvaluatePolicySchema = z.object({
 });
 
 const ShadowBenchmarkSchema = z.object({
-	prompt: z.string().trim().min(3, 'Zadej prompt pro A/B porovnání.').max(4000),
+	prompt: z.string().trim().min(3, 'Enter a prompt for A/B comparison.').max(4000),
 	agentA: z.string().min(1).max(64),
 	agentB: z.string().min(1).max(64),
 	isolate: z.boolean().optional(),
@@ -198,7 +198,7 @@ const ToggleJobSchema = z.object({
 });
 
 const CreateHandoffSchema = z.object({
-	contextId: z.string().trim().min(1, 'Context ID je povinné.').max(120),
+	contextId: z.string().trim().min(1, 'Context ID is required.').max(120),
 	fromHarness: HarnessIdSchema,
 	toHarness: HarnessIdSchema,
 	reason: z.string().trim().min(2).max(240),
@@ -221,12 +221,12 @@ const BudgetUpdateSchema = z.object({
 });
 
 const BundleExportSchema = z.object({
-	passphrase: z.string().min(6, 'Heslo musí mít alespoň 6 znaků.').max(128),
+	passphrase: z.string().min(6, 'Passphrase must be at least 6 characters.').max(128),
 	scope: z.string().max(32).optional(),
 });
 
 const BundleImportSchema = z.object({
-	passphrase: z.string().min(6, 'Heslo musí mít alespoň 6 znaků.').max(128),
+	passphrase: z.string().min(6, 'Passphrase must be at least 6 characters.').max(128),
 	bundle: z.record(z.string(), z.unknown()),
 });
 
@@ -269,7 +269,7 @@ function parseQueryFlag(val: unknown): boolean {
 const requireAuth: express.RequestHandler = (req, res, next) => {
 	if (!verifyBearerToken(req)) {
 		res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
-		res.status(401).json({ error: 'Neautorizovaný přístup.' });
+		res.status(401).json({ error: 'Unauthorized.' });
 		return;
 	}
 	next();
@@ -297,7 +297,7 @@ async function startServer() {
 	});
 	if (!daemonLock.acquired) {
 		process.stderr.write(
-			`[agent-hub] Centrální server už běží (PID ${daemonLock.existing.pid}, URL ${daemonLock.existing.url}, lock ${daemonLock.lockPath}). Připoj harnessy na běžící instanci místo duplicitního spouštění.\n`,
+			`[agent-hub] Central server is already running (PID ${daemonLock.existing.pid}, URL ${daemonLock.existing.url}, lock ${daemonLock.lockPath}). Connect harnesses to the running instance instead of spawning a duplicate.\n`,
 		);
 		process.exit(0);
 	}
@@ -308,7 +308,7 @@ async function startServer() {
 	const app = express();
 	app.use(express.json({ limit: '2mb' }));
 
-	// IDEA-26: Explicit-lifecycle background Cron scheduler (started below, stopped on shutdown)
+	// Explicit-lifecycle background Cron scheduler (started below, stopped on shutdown)
 	const scheduler = new CronScheduler(
 		store,
 		async (job) => {
@@ -473,7 +473,7 @@ async function startServer() {
 	});
 
 	app.put('/api/tos/mode', requireAuth, (req, res) => {
-		const data = parseBody(TosModeSchema, req.body, 'Neplatný režim ToS koordinace.');
+		const data = parseBody(TosModeSchema, req.body, 'Invalid ToS coordination mode.');
 		const mode = store.setTosCoordinationMode(data.mode);
 		const cfg = loadConfig();
 		res.json({
@@ -490,7 +490,7 @@ async function startServer() {
 
 	// --- Dispatch Role / Agent Execution ---
 	app.post('/api/tasks/dispatch', requireAuth, async (req, res) => {
-		const input = parseBody(DispatchSchema, req.body, 'Neplatné parametry úkolu.');
+		const input = parseBody(DispatchSchema, req.body, 'Invalid task parameters.');
 		const cfg = loadConfig();
 
 		let safeCwd: string | undefined;
@@ -503,11 +503,11 @@ async function startServer() {
 		}
 
 		if (input.agent && !cfg.backends[input.agent]) {
-			throw new HttpError(400, `Neznámý agent "${input.agent}".`);
+			throw new HttpError(400, `Unknown agent "${input.agent}".`);
 		}
 		const roleName = input.role || (!input.agent ? cfg.defaults.defaultRole : undefined);
 		if (roleName && !cfg.roleProfiles[roleName]) {
-			throw new HttpError(400, `Neznámá role "${roleName}".`);
+			throw new HttpError(400, `Unknown role "${roleName}".`);
 		}
 
 		const dispatched = await dispatchAndPersistTask(store, cfg, {
@@ -555,16 +555,16 @@ async function startServer() {
 			enforceBlindLock: false,
 		});
 		if (!inspected) {
-			throw new HttpError(404, 'Úkol nenalezen.');
+			throw new HttpError(404, 'Task not found.');
 		}
 		res.json(inspected);
 	});
 
-	// --- IDEA-13 / IDEA-15: Parsed Hunks & Worktree Conflict Inspector ---
+	// --- Parsed Hunks & Worktree Conflict Inspector ---
 	app.get('/api/tasks/:id/hunks', (req, res) => {
 		const task = store.getTask(String(req.params.id));
 		if (!task) {
-			throw new HttpError(404, 'Úkol nenalezen.');
+			throw new HttpError(404, 'Task not found.');
 		}
 		const diff = task.pending?.diff || task.diffText || '';
 		const files = parseUnifiedDiffHunks(diff);
@@ -582,9 +582,9 @@ async function startServer() {
 		});
 	});
 
-	// --- Human-in-the-loop Patch Review (INPUT_REQUIRED + IDEA-13 selective hunk approval) ---
+	// --- Human-in-the-loop Patch Review (INPUT_REQUIRED + selective hunk approval) ---
 	app.post('/api/tasks/:id/review', requireAuth, async (req, res) => {
-		const input = parseBody(ReviewPatchSchema, req.body, 'Neplatná akce pro review patche.');
+		const input = parseBody(ReviewPatchSchema, req.body, 'Invalid patch review action.');
 		const reviewed = await reviewPendingTaskPatch(store, loadConfig(), String(req.params.id), {
 			action: input.action,
 			actorHarness: 'ui',
@@ -604,21 +604,21 @@ async function startServer() {
 		const data = parseBody(
 			BreakerActionSchema,
 			req.body,
-			'Zadej cílového agenta pro otevření circuit breakeru.',
+			'Specify a target agent to open the circuit breaker.',
 		);
 		if (!data.target) {
-			throw new HttpError(400, 'Zadej cílového agenta pro otevření circuit breakeru.');
+			throw new HttpError(400, 'Specify a target agent to open the circuit breaker.');
 		}
 		store.tripBreaker(
 			data.target,
-			data.reason || 'Simulovaný výpadek / 429 rate-limit',
+			data.reason || 'Simulated outage / 429 rate-limit',
 			data.cooldownSec ?? 180,
 		);
-		res.json({ ok: true, message: `Circuit breaker pro "${data.target}" je nyní OPEN.` });
+		res.json({ ok: true, message: `Circuit breaker for "${data.target}" is now OPEN.` });
 	});
 
 	app.post('/api/breakers/reset', requireAuth, (req, res) => {
-		const data = parseBody(BreakerActionSchema, req.body ?? {}, 'Neplatný požadavek na reset.');
+		const data = parseBody(BreakerActionSchema, req.body ?? {}, 'Invalid reset request.');
 		const message = store.resetBreaker(data.target || 'all');
 		res.json({ ok: true, message });
 	});
@@ -678,7 +678,7 @@ async function startServer() {
 	});
 
 	app.post('/api/memories', requireAuth, (req, res) => {
-		const data = parseBody(CreateMemorySchema, req.body, 'Neplatný paměťový záznam.');
+		const data = parseBody(CreateMemorySchema, req.body, 'Invalid memory entry.');
 		const entry = store.addMemory(data);
 		res.status(201).json({ memory: entry });
 	});
@@ -686,7 +686,7 @@ async function startServer() {
 	app.post('/api/memories/:id/pin', requireAuth, (req, res) => {
 		const updated = store.togglePinMemory(String(req.params.id));
 		if (!updated) {
-			throw new HttpError(404, 'Záznam v paměti nenalezen.');
+			throw new HttpError(404, 'Memory entry not found.');
 		}
 		res.json({ memory: updated });
 	});
@@ -694,12 +694,12 @@ async function startServer() {
 	app.delete('/api/memories/:id', requireAuth, (req, res) => {
 		const deleted = store.deleteMemory(String(req.params.id));
 		if (!deleted) {
-			throw new HttpError(404, 'Záznam v paměti nenalezen.');
+			throw new HttpError(404, 'Memory entry not found.');
 		}
 		res.json({ ok: true });
 	});
 
-	// --- IDEA-03: Hybrid FTS5 + Vector Memory Search ---
+	// --- Hybrid FTS5 + Vector Memory Search ---
 	app.get('/api/memories/hybrid', (req, res) => {
 		const q = typeof req.query.q === 'string' ? req.query.q : '';
 		const scope = typeof req.query.scope === 'string' ? req.query.scope : 'all';
@@ -710,7 +710,7 @@ async function startServer() {
 		res.json({ query: q, results });
 	});
 
-	// --- IDEA-18: Memory Lifecycle (TTL, Versioning & Stale Fact Detection) ---
+	// --- Memory Lifecycle (TTL, Versioning & Stale Fact Detection) ---
 	app.post('/api/memories/detect-stale', requireAuth, (_req, res) => {
 		const report = store.detectStaleMemories(process.cwd());
 		res.json(report);
@@ -723,12 +723,12 @@ async function startServer() {
 			repoDir: process.cwd(),
 		});
 		if (!updated) {
-			throw new HttpError(404, 'Záznam v paměti nenalezen.');
+			throw new HttpError(404, 'Memory entry not found.');
 		}
 		res.json({ memory: updated });
 	});
 
-	// --- IDEA-02: Immutable Checkpoints & Event Replay ---
+	// --- Immutable Checkpoints & Event Replay ---
 	app.get('/api/checkpoints', (req, res) => {
 		const contextId = typeof req.query.contextId === 'string' ? req.query.contextId : undefined;
 		const all = store.listCheckpoints(30);
@@ -737,7 +737,7 @@ async function startServer() {
 	});
 
 	app.post('/api/checkpoints', requireAuth, (req, res) => {
-		const data = parseBody(CreateCheckpointSchema, req.body, 'Neplatné parametry checkpointu.');
+		const data = parseBody(CreateCheckpointSchema, req.body, 'Invalid checkpoint parameters.');
 		const noteText = [data.label, data.note].filter(Boolean).join(' — ') || undefined;
 		const checkpoint = store.createCheckpoint({
 			contextId: data.contextId,
@@ -751,7 +751,7 @@ async function startServer() {
 		const data = parseBody(
 			ReplayCheckpointSchema,
 			req.body,
-			'Zadej cílový harness pro replay checkpointu.',
+			'Specify target harness for checkpoint replay.',
 		);
 		try {
 			const replay = store.replayCheckpoint(String(req.params.id), data.targetHarness);
@@ -761,13 +761,13 @@ async function startServer() {
 		}
 	});
 
-	// --- IDEA-07: Declarative Routing Policy DSL ---
+	// --- Declarative Routing Policy DSL ---
 	app.get('/api/policies', (_req, res) => {
 		res.json({ policies: store.listRoutingPolicies() });
 	});
 
 	app.post('/api/policies', requireAuth, (req, res) => {
-		const data = parseBody(RoutingPolicyRuleSchema, req.body, 'Neplatná routing politika.');
+		const data = parseBody(RoutingPolicyRuleSchema, req.body, 'Invalid routing policy.');
 		const policy = store.upsertRoutingPolicy(data);
 		res.status(201).json({ policy, policies: store.listRoutingPolicies() });
 	});
@@ -775,7 +775,7 @@ async function startServer() {
 	app.delete('/api/policies/:id', requireAuth, (req, res) => {
 		const deleted = store.deleteRoutingPolicy(String(req.params.id));
 		if (!deleted) {
-			throw new HttpError(404, 'Politika nenalezena.');
+			throw new HttpError(404, 'Policy not found.');
 		}
 		res.json({ ok: true, policies: store.listRoutingPolicies() });
 	});
@@ -784,7 +784,7 @@ async function startServer() {
 		const data = parseBody(
 			EvaluatePolicySchema,
 			req.body,
-			'Zadej prompt pro vyhodnocení routing politiky.',
+			'Enter a prompt to evaluate routing policy.',
 		);
 		const cfg = loadConfig();
 		const decision = evaluateRoutingPolicy(store.listRoutingPolicies(), cfg, {
@@ -795,32 +795,32 @@ async function startServer() {
 		res.json({ decision });
 	});
 
-	// --- IDEA-25: Shadow A/B Benchmark Runner ---
+	// --- Shadow A/B Benchmark Runner ---
 	app.get('/api/benchmarks', (_req, res) => {
 		res.json({ benchmarks: store.listBenchmarks(20) });
 	});
 
 	app.post('/api/benchmarks/run', requireAuth, async (req, res) => {
-		const data = parseBody(ShadowBenchmarkSchema, req.body, 'Neplatné parametry A/B benchmarku.');
+		const data = parseBody(ShadowBenchmarkSchema, req.body, 'Invalid A/B benchmark parameters.');
 		const cfg = loadConfig();
 		if (!cfg.backends[data.agentA] || !cfg.backends[data.agentB]) {
-			throw new HttpError(400, 'Vybraný agent A nebo B neexistuje v konfiguraci.');
+			throw new HttpError(400, 'Selected agent A or B does not exist in configuration.');
 		}
 		const benchmark = await runShadowBenchmark(cfg, store, data);
 		res.status(201).json({ benchmark });
 	});
 
-	// --- IDEA-26: Autonomous Cron & Git Hook Scheduler ---
+	// --- Autonomous Cron & Git Hook Scheduler ---
 	app.get('/api/scheduler/jobs', (_req, res) => {
 		res.json({ active: scheduler.isRunning, jobs: store.listScheduledJobs() });
 	});
 
 	app.post('/api/scheduler/jobs', requireAuth, (req, res) => {
-		const data = parseBody(UpsertJobSchema, req.body, 'Neplatná definice plánované úlohy.');
+		const data = parseBody(UpsertJobSchema, req.body, 'Invalid scheduled job definition.');
 		if (data.triggerType === 'cron') {
 			const check = validateCronExpression(data.cronExpr || '');
 			if (!check.valid) {
-				throw new HttpError(400, `Neplatný cron výraz: ${check.error}`);
+				throw new HttpError(400, `Invalid cron expression: ${check.error}`);
 			}
 		}
 		const job = store.upsertScheduledJob(data);
@@ -828,10 +828,10 @@ async function startServer() {
 	});
 
 	app.post('/api/scheduler/jobs/:id/toggle', requireAuth, (req, res) => {
-		const data = parseBody(ToggleJobSchema, req.body, 'Chybí hodnota enabled.');
+		const data = parseBody(ToggleJobSchema, req.body, 'Missing enabled value.');
 		const existing = store.getScheduledJob(String(req.params.id));
 		if (!existing) {
-			throw new HttpError(404, 'Plánovaná úloha nenalezena.');
+			throw new HttpError(404, 'Scheduled job not found.');
 		}
 		const updated = store.toggleScheduledJob(existing.id, data.enabled);
 		res.json({ job: updated, jobs: store.listScheduledJobs() });
@@ -840,7 +840,7 @@ async function startServer() {
 	app.post('/api/scheduler/jobs/:id/run', requireAuth, async (req, res) => {
 		const job = store.getScheduledJob(String(req.params.id));
 		if (!job) {
-			throw new HttpError(404, 'Plánovaná úloha nenalezena.');
+			throw new HttpError(404, 'Scheduled job not found.');
 		}
 		const run = await scheduler.executeJob(job);
 		res.json({
@@ -854,7 +854,7 @@ async function startServer() {
 	app.get('/api/scheduler/jobs/:id/hook-script', (req, res) => {
 		const job = store.getScheduledJob(String(req.params.id));
 		if (!job) {
-			throw new HttpError(404, 'Plánovaná úloha nenalezena.');
+			throw new HttpError(404, 'Scheduled job not found.');
 		}
 		const cliPath = path.resolve(process.cwd(), 'src', 'cli', 'hub.ts');
 		const hook = buildGitHookScript(job.gitHook || 'pre-push', job.id, cliPath);
@@ -864,12 +864,12 @@ async function startServer() {
 	app.delete('/api/scheduler/jobs/:id', requireAuth, (req, res) => {
 		const deleted = store.deleteScheduledJob(String(req.params.id));
 		if (!deleted) {
-			throw new HttpError(404, 'Plánovaná úloha nenalezena.');
+			throw new HttpError(404, 'Scheduled job not found.');
 		}
 		res.json({ ok: true, jobs: store.listScheduledJobs() });
 	});
 
-	// --- IDEA-30: Typed Plugin SDK Registry ---
+	// --- Typed Plugin SDK Registry ---
 	app.get('/api/plugins', (_req, res) => {
 		res.json(discoverPlugins('plugins', process.cwd()));
 	});
@@ -880,7 +880,7 @@ async function startServer() {
 			harness: 'ui',
 			eventType: 'plugins.reloaded',
 			severity: 'info',
-			message: `Plugin registry načteno: ${snapshot.plugins.length} platných pluginů (${snapshot.errors.length} chyb).`,
+			message: `Plugin registry loaded: ${snapshot.plugins.length} valid plugins (${snapshot.errors.length} errors).`,
 			metadata: { count: snapshot.plugins.length, errors: snapshot.errors.length },
 		});
 		res.json(snapshot);
@@ -892,7 +892,7 @@ async function startServer() {
 	});
 
 	app.post('/api/handoffs', requireAuth, (req, res) => {
-		const data = parseBody(CreateHandoffSchema, req.body, 'Neplatný požadavek na handoff.');
+		const data = parseBody(CreateHandoffSchema, req.body, 'Invalid handoff request.');
 		const capsule = store.createHandoffCapsule({
 			contextId: data.contextId,
 			fromHarness: data.fromHarness,
@@ -904,32 +904,32 @@ async function startServer() {
 		res.status(201).json({ handoff: capsule });
 	});
 
-	// --- IDEA-20: SHA-256 Hash-Chain Audit Verification ---
+	// --- SHA-256 Hash-Chain Audit Verification ---
 	app.get('/api/events/verify-chain', (_req, res) => {
 		res.json(store.verifyEventChain());
 	});
 
-	// --- IDEA-11: OpenTelemetry (OTLP/JSON) Export ---
+	// --- OpenTelemetry (OTLP/JSON) Export ---
 	app.get('/api/events/otlp', (req, res) => {
 		const limit = parseLimit(req.query.limit, 100);
 		const events = store.queryEvents({ limit });
 		res.json(buildOtlpTraceExport(events));
 	});
 
-	// --- IDEA-05: DLP Guard Live Test Scanner ---
+	// --- DLP Guard Live Test Scanner ---
 	app.post('/api/security/dlp-scan', requireAuth, (req, res) => {
-		const data = parseBody(DlpScanSchema, req.body, 'Neplatný text pro DLP kontrolu.');
+		const data = parseBody(DlpScanSchema, req.body, 'Invalid text for DLP scan.');
 		res.json(redactSecrets(data.text));
 	});
 
-	// --- IDEA-10: FinOps Budgets & Alarms ---
+	// --- FinOps Budgets & Alarms ---
 	app.get('/api/finops/budgets', (_req, res) => {
 		const cfg = loadConfig();
 		res.json({ budgets: store.getBudgetStatuses(cfg) });
 	});
 
 	app.post('/api/finops/budgets', requireAuth, (req, res) => {
-		const data = parseBody(BudgetUpdateSchema, req.body, 'Neplatné parametry rozpočtu.');
+		const data = parseBody(BudgetUpdateSchema, req.body, 'Invalid budget parameters.');
 		store.upsertBudget({
 			harness: data.harness,
 			dailyLimitUsd: data.dailyLimitUsd,
@@ -941,7 +941,7 @@ async function startServer() {
 		res.json({ ok: true, budgets: store.getBudgetStatuses(cfg) });
 	});
 
-	// --- IDEA-23: Active Health Probe ---
+	// --- Active Health Probe ---
 	app.post('/api/health-probe', requireAuth, async (_req, res) => {
 		const cfg = loadConfig();
 		const probe = await runActiveHealthProbes(
@@ -954,7 +954,7 @@ async function startServer() {
 					agentId: id,
 					eventType: 'breaker.probe_recovered',
 					severity: 'success',
-					message: `Zdravotní sonda zotavila HALF-OPEN circuit breaker pro "${id}".`,
+					message: `Health probe recovered HALF-OPEN circuit breaker for "${id}".`,
 				});
 			},
 		);
@@ -963,15 +963,15 @@ async function startServer() {
 			harness: 'ui',
 			eventType: 'health.probe',
 			severity: 'info',
-			message: `Zdravotní sonda dokončena: ${healthyCount}/${probe.results.length} agentů zdravých.`,
+			message: `Health probe completed: ${healthyCount}/${probe.results.length} agents healthy.`,
 			metadata: { healthyCount, total: probe.results.length },
 		});
 		res.json(probe);
 	});
 
-	// --- IDEA-27: Encrypted Memory Bundle (.ahub) Export & Import ---
+	// --- Encrypted Memory Bundle (.ahub) Export & Import ---
 	app.post('/api/memory/bundle/export', requireAuth, (req, res) => {
-		const data = parseBody(BundleExportSchema, req.body, 'Neplatné heslo pro export.');
+		const data = parseBody(BundleExportSchema, req.body, 'Invalid export passphrase.');
 		const entries = store.queryMemories({
 			scope: data.scope && data.scope !== 'all' ? data.scope : undefined,
 			limit: 200,
@@ -981,7 +981,7 @@ async function startServer() {
 			harness: 'ui',
 			eventType: 'memory.bundle_exported',
 			severity: 'info',
-			message: `Exportován šifrovaný .ahub balíček (${entries.length} záznamů, AES-256-GCM).`,
+			message: `Exported encrypted .ahub bundle (${entries.length} entries, AES-256-GCM).`,
 			metadata: { entryCount: entries.length, sha256Prefix: bundle.plaintextSha256.slice(0, 12) },
 		});
 		res.json({
@@ -992,7 +992,7 @@ async function startServer() {
 	});
 
 	app.post('/api/memory/bundle/import', requireAuth, (req, res) => {
-		const data = parseBody(BundleImportSchema, req.body, 'Neplatný .ahub balíček nebo heslo.');
+		const data = parseBody(BundleImportSchema, req.body, 'Invalid .ahub bundle or passphrase.');
 		const decrypted = decryptMemoryBundle(
 			data.bundle as unknown as EncryptedMemoryBundle,
 			data.passphrase,
@@ -1006,27 +1006,27 @@ async function startServer() {
 		});
 	});
 
-	// --- IDEA-08: Automated CLI Sync for 6+ Harnesses (Dry-Run & Apply) ---
+	// --- Automated CLI Sync for 6+ Harnesses (Dry-Run & Apply) ---
 	app.get('/api/sync/harnesses', (_req, res) => {
 		const cliPath = resolveCliEntryPath(hubPaths.packageRoot);
 		res.json({ plan: buildHarnessSyncPlan(publicUrl, cliPath, process.cwd()) });
 	});
 
 	app.post('/api/sync/harnesses', requireAuth, (req, res) => {
-		const data = parseBody(SyncApplySchema, req.body ?? {}, 'Neplatný požadavek na CLI Sync.');
+		const data = parseBody(SyncApplySchema, req.body ?? {}, 'Invalid CLI Sync request.');
 		const cliPath = resolveCliEntryPath(hubPaths.packageRoot);
 		const result = applyHarnessSync(publicUrl, cliPath, process.cwd(), data.ids);
 		store.appendEvent({
 			harness: 'ui',
 			eventType: 'sync.harnesses_applied',
 			severity: 'success',
-			message: `CLI Sync zapsal ${result.written.length} konfiguračních souborů harnessů (${result.unchanged.length} beze změny).`,
+			message: `CLI Sync wrote ${result.written.length} harness configuration files (${result.unchanged.length} unchanged).`,
 			metadata: { written: result.written, unchanged: result.unchanged },
 		});
 		res.json({ ok: true, ...result });
 	});
 
-	// --- IDEA-16: Canonical Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions) ---
+	// --- Canonical Project Instructions Sync (AGENTS.md / CLAUDE.md / copilot-instructions) ---
 	app.get('/api/sync/instructions', (_req, res) => {
 		const cfg = loadConfig();
 		const memories = store.queryMemories({ limit: 100 });
@@ -1034,11 +1034,7 @@ async function startServer() {
 	});
 
 	app.post('/api/sync/instructions', requireAuth, (req, res) => {
-		const data = parseBody(
-			SyncApplySchema,
-			req.body ?? {},
-			'Neplatný požadavek na synchronizaci instrukcí.',
-		);
+		const data = parseBody(SyncApplySchema, req.body ?? {}, 'Invalid instructions sync request.');
 		const cfg = loadConfig();
 		const memories = store.queryMemories({ limit: 100 });
 		const result = applyProjectInstructionsSync(memories, cfg, process.cwd(), data.ids);
@@ -1046,22 +1042,22 @@ async function startServer() {
 			harness: 'ui',
 			eventType: 'sync.instructions_applied',
 			severity: 'success',
-			message: `Synchronizovány instrukční soubory (${result.written.join(', ') || 'beze změny'}).`,
+			message: `Synchronized instruction files (${result.written.join(', ') || 'unchanged'}).`,
 			metadata: { written: result.written, unchanged: result.unchanged },
 		});
 		res.json({ ok: true, ...result });
 	});
 
-	// --- IDEA-24: Reusable Prompt & Workflow Templates Library ---
+	// --- Reusable Prompt & Workflow Templates Library ---
 	app.get('/api/prompts', (_req, res) => {
 		res.json({ templates: PROMPT_TEMPLATES.map(({ render: _r, ...rest }) => rest) });
 	});
 
 	app.post('/api/prompts/render', requireAuth, (req, res) => {
-		const data = parseBody(PromptRenderSchema, req.body, 'Neplatný požadavek na šablonu promptu.');
+		const data = parseBody(PromptRenderSchema, req.body, 'Invalid prompt template request.');
 		const tpl = PROMPT_TEMPLATES.find((t) => t.id === data.templateId);
 		if (!tpl) {
-			throw new HttpError(404, `Šablona "${data.templateId}" neexistuje.`);
+			throw new HttpError(404, `Template "${data.templateId}" does not exist.`);
 		}
 		res.json({
 			id: tpl.id,
@@ -1071,7 +1067,7 @@ async function startServer() {
 		});
 	});
 
-	// --- IDEA-21: Scout Semantic Cache Reset ---
+	// --- Scout Semantic Cache Reset ---
 	app.delete('/api/cache/scout', requireAuth, (_req, res) => {
 		const cleared = store.clearScoutCache();
 		res.json({ ok: true, cleared });
@@ -1107,7 +1103,7 @@ async function startServer() {
 		res.json(buildHubDocumentationBundle());
 	});
 
-	// --- IDEA-29: Configurable Sandbox Runtime (srt, Microsandbox, Docker/Podman, Seatbelt, bwrap) ---
+	// --- Configurable Sandbox Runtime (srt, Microsandbox, Docker/Podman, Seatbelt, bwrap) ---
 	app.get('/api/sandbox/config', (_req, res) => {
 		const cfg = loadConfig();
 		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
@@ -1121,7 +1117,7 @@ async function startServer() {
 		const data = parseBody(
 			SandboxRuntimeConfigSchema,
 			req.body,
-			'Neplatná konfigurace sandboxu (srt / microsandbox / container).',
+			'Invalid sandbox configuration (srt / microsandbox / container).',
 		);
 		const saved = store.saveSandboxConfig(data);
 		res.json({
@@ -1139,7 +1135,7 @@ async function startServer() {
 	});
 
 	app.post('/api/sandbox/preview', requireAuth, (req, res) => {
-		const data = parseBody(SandboxPreviewSchema, req.body, 'Neplatné parametry náhledu sandboxu.');
+		const data = parseBody(SandboxPreviewSchema, req.body, 'Invalid sandbox preview parameters.');
 		const cfg = loadConfig();
 		const activeConfig = data.sandboxConfig ?? store.getSandboxConfig(cfg.defaults.sandboxConfig);
 		const preview = previewSandboxInvocation({
@@ -1152,17 +1148,17 @@ async function startServer() {
 		res.json(preview);
 	});
 
-	// --- IDEA-17: Hierarchical DAG Orchestrator ---
+	// --- Hierarchical DAG Orchestrator ---
 	app.get('/api/dag/runs', (_req, res) => {
 		res.json({ runs: store.listDagRuns(20) });
 	});
 
 	app.post('/api/dag/validate', (req, res) => {
-		const data = parseBody(DagValidateSchema, req.body, 'Neplatný DAG graf.');
+		const data = parseBody(DagValidateSchema, req.body, 'Invalid DAG graph.');
 		const nodes =
 			data.nodes && data.nodes.length > 0
 				? data.nodes
-				: buildDefaultDagTemplate(data.objective || 'Ukázkový cíl');
+				: buildDefaultDagTemplate(data.objective || 'Sample objective');
 		try {
 			const plan = validateAndPlanDag(nodes);
 			res.json({ ok: true, plan });
@@ -1172,7 +1168,7 @@ async function startServer() {
 	});
 
 	app.post('/api/dag/run', requireAuth, async (req, res) => {
-		const data = parseBody(DagExecuteInputSchema, req.body, 'Neplatné zadání DAG orchestrátoru.');
+		const data = parseBody(DagExecuteInputSchema, req.body, 'Invalid DAG orchestrator input.');
 		const cfg = loadConfig();
 		try {
 			const run = await executeDagPlan(
@@ -1193,7 +1189,7 @@ async function startServer() {
 		}
 	});
 
-	// --- IDEA-28: A2A Federation Peers ---
+	// --- A2A Federation Peers ---
 	app.get('/api/federation/peers', (_req, res) => {
 		res.json({ peers: store.listFederationPeers() });
 	});
@@ -1202,7 +1198,7 @@ async function startServer() {
 		const data = parseBody(
 			FederationPeerInputSchema,
 			req.body,
-			'Neplatná konfigurace federovaného A2A peeru.',
+			'Invalid federated A2A peer configuration.',
 		);
 		const peer = store.upsertFederationPeer(data);
 		res.json({ ok: true, peer, peers: store.listFederationPeers() });
@@ -1212,7 +1208,7 @@ async function startServer() {
 		const id = String(req.params.id ?? '').trim();
 		const deleted = store.deleteFederationPeer(id);
 		if (!deleted) {
-			throw new HttpError(404, `Federovaný peer "${id}" nebyl nalezen.`);
+			throw new HttpError(404, `Federated peer "${id}" not found.`);
 		}
 		res.json({ ok: true, peers: store.listFederationPeers() });
 	});
@@ -1221,7 +1217,7 @@ async function startServer() {
 		const id = String(req.params.id ?? '').trim();
 		const peer = store.getFederationPeer(id);
 		if (!peer) {
-			throw new HttpError(404, `Federovaný peer "${id}" nebyl nalezen.`);
+			throw new HttpError(404, `Federated peer "${id}" not found.`);
 		}
 		const health = await probeFederationPeer(peer);
 		const updated = store.updateFederationPeerHealth(health);
@@ -1229,7 +1225,7 @@ async function startServer() {
 			harness: 'a2a',
 			eventType: 'federation.peer_probed',
 			severity: health.status === 'healthy' ? 'success' : 'warn',
-			message: `A2A sonda "${peer.name}": ${health.status} (${health.latencyMs} ms)${health.error ? ` · ${health.error}` : ''}`,
+			message: `A2A probe "${peer.name}": ${health.status} (${health.latencyMs} ms)${health.error ? ` · ${health.error}` : ''}`,
 			durationMs: health.latencyMs,
 			metadata: { peerId: peer.id, status: health.status, skillsCount: health.skillsCount },
 		});
@@ -1240,12 +1236,12 @@ async function startServer() {
 		const id = String(req.params.id ?? '').trim();
 		const peer = store.getFederationPeer(id);
 		if (!peer) {
-			throw new HttpError(404, `Federovaný peer "${id}" nebyl nalezen.`);
+			throw new HttpError(404, `Federated peer "${id}" not found.`);
 		}
 		const data = parseBody(
 			FederationDispatchSchema,
 			req.body,
-			'Neplatný požadavek pro A2A federovanou delegaci.',
+			'Invalid request for A2A federated delegation.',
 		);
 		const contextId = data.contextId || `fed-${peer.id}-${Date.now()}`;
 		const result = await dispatchToFederationPeer(
@@ -1273,8 +1269,8 @@ async function startServer() {
 			severity: result.delegatedTo === 'remote-peer' ? 'success' : 'warn',
 			message:
 				result.delegatedTo === 'remote-peer'
-					? `A2A federace -> "${peer.name}" úspěšná (${result.latencyMs} ms).`
-					: `A2A federace "${peer.name}" nedostupná -> lokální fallback (${result.fallbackReason ?? 'timeout'}).`,
+					? `A2A federation -> "${peer.name}" succeeded (${result.latencyMs} ms).`
+					: `A2A federation "${peer.name}" unavailable -> local fallback (${result.fallbackReason ?? 'timeout'}).`,
 			durationMs: result.latencyMs,
 			metadata: {
 				peerId: peer.id,
@@ -1319,7 +1315,7 @@ async function startServer() {
 		}
 		if (!verifyBearerToken(req)) {
 			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
-			res.status(401).json({ error: 'Neautorizovaný přístup.' });
+			res.status(401).json({ error: 'Unauthorized.' });
 			return;
 		}
 		await handleMcpHttpRequest(req, res, publicUrl);
@@ -1392,7 +1388,7 @@ async function startServer() {
 				&& 'status' in err
 				&& (err as { status?: number }).status === 400
 			) {
-				res.status(400).json({ error: 'Neplatný formát JSON těla požadavku.' });
+				res.status(400).json({ error: 'Invalid JSON request body.' });
 				return;
 			}
 			if (
@@ -1400,7 +1396,7 @@ async function startServer() {
 				|| req.path.startsWith('/mcp')
 				|| req.path.startsWith('/a2a')
 			) {
-				res.status(500).json({ error: toErrorMessage(err) || 'Interní chyba serveru.' });
+				res.status(500).json({ error: toErrorMessage(err) || 'Internal server error.' });
 				return;
 			}
 			next(err);
@@ -1411,13 +1407,13 @@ async function startServer() {
 
 	const server = app.listen(port, bindHost, () => {
 		process.stderr.write(
-			`[agent-hub] Singleton server (PID ${process.pid}) běží na http://${bindHost}:${port} (Node ${process.version}, MCP /mcp, A2A /a2a, SolidJS 2.x UI, lock ${daemonLock.lockPath})\n`,
+			`[agent-hub] Singleton server (PID ${process.pid}) listening on http://${bindHost}:${port} (Node ${process.version}, MCP /mcp, A2A /a2a, SolidJS 2.x UI, lock ${daemonLock.lockPath})\n`,
 		);
 	});
 
 	server.on('error', (err) => {
 		daemonLock.release();
-		process.stderr.write(`[agent-hub] Chyba spuštění HTTP serveru: ${toErrorMessage(err)}\n`);
+		process.stderr.write(`[agent-hub] HTTP server startup error: ${toErrorMessage(err)}\n`);
 		process.exit(1);
 	});
 

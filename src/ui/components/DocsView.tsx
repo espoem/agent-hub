@@ -85,7 +85,7 @@ export function DocsView() {
 					role="alert"
 					class="p-3.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md"
 				>
-					Chyba načtení dokumentace: {loadError()}
+					Failed to load documentation: {loadError()}
 				</div>
 			</Show>
 
@@ -93,7 +93,7 @@ export function DocsView() {
 			<div class="flex flex-wrap items-center justify-between gap-4">
 				<div
 					role="tablist"
-					aria-label="Přepínač dokumentace architektury, runbooku a uživatelského návodu"
+					aria-label="Documentation switcher for architecture, runbook, and user guide"
 					class="flex items-center gap-1 p-1 bg-slate-200/70 rounded-md w-fit"
 				>
 					<button
@@ -107,7 +107,7 @@ export function DocsView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Architektura (6 Mermaid diagramů)
+						Architecture (6 Mermaid diagrams)
 					</button>
 					<button
 						type="button"
@@ -120,7 +120,7 @@ export function DocsView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Provozní Runbook (INC-01 až INC-08)
+						Operational Runbook
 					</button>
 					<button
 						type="button"
@@ -133,14 +133,14 @@ export function DocsView() {
 								: 'text-slate-600 hover:text-slate-900'
 						}`}
 					>
-						Uživatelský návod
+						User Guide
 					</button>
 				</div>
 
 				<Show when={bundle()}>
 					{(b) => (
 						<span class="text-xs font-mono text-slate-600">
-							Synchronizováno s docs/*.md · Verze {b().generatedForVersion}
+							Synced with docs/*.md · Version {b().generatedForVersion}
 						</span>
 					)}
 				</Show>
@@ -161,10 +161,10 @@ export function DocsView() {
 						<section class="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
 							<div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
 								<h2 class="text-sm font-semibold text-slate-900">
-									Markdown dokumentace v repozitáři
+									Repository Markdown Documentation
 								</h2>
 								<span class="text-xs text-slate-500">
-									4 synchronizované soubory připravené pro git i interní wiki
+									4 synchronized files ready for git and internal wikis
 								</span>
 							</div>
 							<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -186,10 +186,11 @@ export function DocsView() {
 								<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 									<div class="pb-3 border-b border-slate-100">
 										<h2 class="text-base font-semibold text-slate-900">
-											Klíčové architektonické principy
+											Key Architectural Principles
 										</h2>
 										<p class="text-xs text-slate-500 mt-0.5">
-											Zásady vynucené napříč jádrem orchestrace, sandboxy a SQLite WAL perzistencí
+											Principles enforced across the orchestration core, sandboxes, and SQLite WAL
+											persistence
 										</p>
 									</div>
 									<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -241,10 +242,10 @@ export function DocsView() {
 								<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 									<div class="pb-3 border-b border-slate-100">
 										<h2 class="text-base font-semibold text-slate-900">
-											Standardní provozní procedury a kontroly zdraví
+											Standard Operating Procedures &amp; Health Checks
 										</h2>
 										<p class="text-xs text-slate-500 mt-0.5">
-											Plná textová verze včetně proměnných prostředí a upgrade checklistu je v{' '}
+											Full text including environment variables and upgrade checklist is in{' '}
 											<span class="font-mono text-slate-700">docs/RUNBOOK.md</span>
 										</p>
 									</div>
@@ -275,7 +276,7 @@ export function DocsView() {
 																		onClick={() => void copyCommand(cmd.command)}
 																		class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded whitespace-nowrap shrink-0 self-start lg:self-center cursor-pointer"
 																	>
-																		{copiedCmd() === cmd.command ? 'Zkopírováno' : 'Kopírovat'}
+																		{copiedCmd() === cmd.command ? 'Copied' : 'Copy'}
 																	</button>
 																</div>
 															)}
@@ -292,21 +293,20 @@ export function DocsView() {
 									<div class="p-6 border-b border-slate-200 space-y-4">
 										<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
 											<div>
-												<h2 class="text-base font-semibold text-slate-900">
-													Incidentní playbooky (INC-01 až INC-08)
-												</h2>
+												<h2 class="text-base font-semibold text-slate-900">Incident Playbooks</h2>
 												<p class="text-xs text-slate-500 mt-0.5">
-													Příznaky, rychlá diagnostika, náprava a prevence pro kritické scénáře
+													Symptoms, quick diagnostics, remediation, and prevention for critical
+													scenarios
 												</p>
 											</div>
 											<span class="text-xs font-mono text-slate-600 tabular-nums">
-												Zobrazeno {filteredIncidents().length} / {b().runbookIncidents.length}
+												Showing {filteredIncidents().length} / {b().runbookIncidents.length}
 											</span>
 										</div>
 
 										<div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
 											<fieldset class="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border-0 m-0">
-												<legend class="sr-only">Filtr závažnosti incidentu</legend>
+												<legend class="sr-only">Incident severity filter</legend>
 												<For each={['all', 'P1', 'P2', 'P3'] as const}>
 													{(sev) => (
 														<button
@@ -318,7 +318,7 @@ export function DocsView() {
 																	: 'text-slate-600 hover:text-slate-900'
 															}`}
 														>
-															{sev === 'all' ? 'Všechny priority' : `Závažnost ${sev}`}
+															{sev === 'all' ? 'All severities' : `Severity ${sev}`}
 														</button>
 													)}
 												</For>
@@ -326,14 +326,14 @@ export function DocsView() {
 
 											<div>
 												<label for="runbook-incident-search" class="sr-only">
-													Hledat v incidentních playboocích
+													Search incident playbooks
 												</label>
 												<input
 													id="runbook-incident-search"
 													type="search"
 													value={incidentSearch()}
 													onInput={(e) => setIncidentSearch(e.currentTarget.value)}
-													placeholder="Hledat (např. sandbox, 429, WAL, A2A)..."
+													placeholder="Search (e.g. sandbox, 429, WAL, A2A)..."
 													class="h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900 w-full sm:w-72"
 												/>
 											</div>
@@ -344,7 +344,7 @@ export function DocsView() {
 										when={filteredIncidents().length > 0}
 										fallback={
 											<div class="p-8 text-center text-xs text-slate-500">
-												Žádný playbook neodpovídá zadanému filtru.
+												No playbook matches the current filter.
 											</div>
 										}
 									>
@@ -354,12 +354,6 @@ export function DocsView() {
 													<article class="p-6 space-y-3">
 														<div class="flex flex-wrap items-center justify-between gap-2">
 															<div class="flex flex-wrap items-center gap-x-2 text-xs">
-																<span class="font-mono font-semibold text-blue-700">
-																	{inc().id}
-																</span>
-																<span aria-hidden="true" class="text-slate-300">
-																	·
-																</span>
 																<span
 																	class={`font-mono font-semibold ${
 																		inc().severity === 'P1'
@@ -369,7 +363,7 @@ export function DocsView() {
 																				: 'text-slate-600'
 																	}`}
 																>
-																	Priorita {inc().severity}
+																	Severity {inc().severity}
 																</span>
 															</div>
 														</div>
@@ -378,7 +372,7 @@ export function DocsView() {
 
 														<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
 															<div class="space-y-1">
-																<div class="text-xs font-semibold text-slate-700">Příznaky</div>
+																<div class="text-xs font-semibold text-slate-700">Symptoms</div>
 																<ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 leading-relaxed">
 																	<For each={inc().symptoms}>
 																		{(s) => (
@@ -391,7 +385,7 @@ export function DocsView() {
 															</div>
 
 															<div class="space-y-1">
-																<div class="text-xs font-semibold text-slate-700">Diagnostika</div>
+																<div class="text-xs font-semibold text-slate-700">Diagnostics</div>
 																<ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 leading-relaxed">
 																	<For each={inc().diagnostics}>
 																		{(d) => (
@@ -404,7 +398,7 @@ export function DocsView() {
 															</div>
 
 															<div class="space-y-1">
-																<div class="text-xs font-semibold text-slate-700">Náprava</div>
+																<div class="text-xs font-semibold text-slate-700">Remediation</div>
 																<ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 leading-relaxed">
 																	<For each={inc().remediation}>
 																		{(r) => (
@@ -418,7 +412,7 @@ export function DocsView() {
 														</div>
 
 														<div class="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-md p-3">
-															<span class="font-semibold text-slate-800">Prevence: </span>
+															<span class="font-semibold text-slate-800">Prevention: </span>
 															<InlineProse text={inc().prevention} />
 														</div>
 													</article>
@@ -435,13 +429,13 @@ export function DocsView() {
 							<div class="space-y-6">
 								<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-2">
 									<h2 class="text-base font-semibold text-slate-900">
-										Uživatelský návod — Agent Hub Coordinator
+										User Guide — Agent Hub Coordinator
 									</h2>
 									<p class="text-xs text-slate-600 leading-relaxed">
-										Praktický průvodce každodenní prací s multi-harness hubem, bezpečným sandboxem
-										(Anthropic <span class="font-mono">srt</span> a{' '}
-										<span class="font-mono">Microsandbox</span>), schvalováním diffů po huncích, DAG
-										vlnami i A2A federací. Kompletní text je uložen v{' '}
+										Practical guide for daily work with the multi-harness hub, secure sandboxing
+										(Anthropic <span class="font-mono">srt</span> and{' '}
+										<span class="font-mono">Microsandbox</span>), hunk-level diff approval, DAG
+										waves, and A2A federation. Full text is stored in{' '}
 										<span class="font-mono text-slate-800">docs/USER_GUIDE.md</span>.
 									</p>
 								</section>
@@ -451,7 +445,7 @@ export function DocsView() {
 										<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
 											<div class="pb-3 border-b border-slate-100">
 												<div class="text-xs font-mono text-slate-500">
-													Kapitola {chapter().number}
+													Chapter {chapter().number}
 												</div>
 												<h3 class="text-base font-semibold text-slate-900 mt-0.5">
 													{chapter().title}
@@ -480,7 +474,7 @@ export function DocsView() {
 																			onClick={() => void copyCommand(cmd())}
 																			class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded whitespace-nowrap shrink-0 cursor-pointer"
 																		>
-																			{copiedCmd() === cmd() ? 'Zkopírováno' : 'Kopírovat'}
+																			{copiedCmd() === cmd() ? 'Copied' : 'Copy'}
 																		</button>
 																	</div>
 																)}
@@ -493,7 +487,7 @@ export function DocsView() {
 											<Show when={chapter().tips.length > 0}>
 												<div class="bg-slate-50 border border-slate-200/80 rounded-md p-3.5 space-y-1">
 													<div class="text-xs font-semibold text-slate-800">
-														Praktické doporučení
+														Practical Recommendations
 													</div>
 													<ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 leading-relaxed">
 														<For each={chapter().tips}>

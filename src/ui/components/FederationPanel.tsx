@@ -21,7 +21,7 @@ export function FederationPanel(props: FederationPanelProps) {
 	const [authEnvVar, setAuthEnvVar] = createSignal('REMOTE_HUB_TOKEN');
 	const [timeoutMs, setTimeoutMs] = createSignal('12000');
 	const [testPrompt, setTestPrompt] = createSignal(
-		'Zkontroluj dostupnost vzdáleného A2A workeru a navrhni krátký audit.',
+		'Verify remote A2A worker availability and propose a brief audit.',
 	);
 	const [busyId, setBusyId] = createSignal<string | null>(null);
 	const [notice, setNotice] = createSignal<string | null>(null);
@@ -47,10 +47,10 @@ export function FederationPanel(props: FederationPanelProps) {
 				timeoutMs: Math.min(60000, Math.max(1500, Number(timeoutMs()) || 12000)),
 			});
 			setName('');
-			setNotice(`Peer "${res.peer.name}" uložen (${res.peer.url}).`);
+			setNotice(`Peer "${res.peer.name}" saved (${res.peer.url}).`);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba registrace peeru: ${toErrorMessage(err)}`);
+			setNotice(`Peer registration error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusyId(null);
 		}
@@ -63,12 +63,12 @@ export function FederationPanel(props: FederationPanelProps) {
 			const res = await probeFederationPeerApi(peerId);
 			setNotice(
 				res.ok
-					? `A2A sonda OK (${res.health.latencyMs} ms · ${res.health.agentCardName ?? peerId}, dovedností: ${res.health.skillsCount}).`
-					: `A2A sonda: ${res.health.status} (${res.health.error ?? 'nedostupný'}).`,
+					? `A2A probe OK (${res.health.latencyMs} ms · ${res.health.agentCardName ?? peerId}, skills: ${res.health.skillsCount}).`
+					: `A2A probe: ${res.health.status} (${res.health.error ?? 'unavailable'}).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba sondy: ${toErrorMessage(err)}`);
+			setNotice(`Probe error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusyId(null);
 		}
@@ -80,18 +80,18 @@ export function FederationPanel(props: FederationPanelProps) {
 		try {
 			const res = await dispatchFederationPeerApi(peer.id, {
 				role: peer.roles[0] || 'scout',
-				prompt: testPrompt().trim() || 'Test federované A2A delegace',
+				prompt: testPrompt().trim() || 'Test federated A2A delegation',
 				fallbackToLocal: true,
 			});
 			setLastDispatch(res);
 			setNotice(
 				res.delegatedTo === 'remote-peer'
-					? `Delegace na "${peer.name}" proběhla vzdáleně (${res.latencyMs} ms).`
-					: `Vzdálený peer "${peer.name}" neodpověděl -> bezpečný lokální fallback dokončen (${res.latencyMs} ms).`,
+					? `Delegation to "${peer.name}" completed remotely (${res.latencyMs} ms).`
+					: `Remote peer "${peer.name}" did not respond -> safe local fallback completed (${res.latencyMs} ms).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba delegace: ${toErrorMessage(err)}`);
+			setNotice(`Delegation error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusyId(null);
 		}
@@ -102,10 +102,10 @@ export function FederationPanel(props: FederationPanelProps) {
 		setNotice(null);
 		try {
 			await deleteFederationPeerApi(peerId);
-			setNotice(`Federovaný peer "${peerId}" odstraněn.`);
+			setNotice(`Federated peer "${peerId}" removed.`);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba mazání: ${toErrorMessage(err)}`);
+			setNotice(`Delete error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusyId(null);
 		}
@@ -115,12 +115,11 @@ export function FederationPanel(props: FederationPanelProps) {
 		<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 			<div class="px-6 py-4 border-b border-slate-200">
 				<h2 class="text-base font-semibold text-slate-900">
-					A2A Federace více instancí Agent Hubu (IDEA-28)
+					Multi-Instance Agent Hub A2A Federation
 				</h2>
 				<p class="text-xs text-slate-500 mt-0.5">
-					Rada 7 (L-03): vzdálené A2A huby (HTTPS mimo localhost), ověřování přes Agent Card,
-					autentizace pouze přes název proměnné prostředí (bez ukládání hesel) a automatický lokální
-					fallback.
+					Remote A2A hubs (HTTPS outside localhost), Agent Card verification, auth via env var name
+					only (no stored secrets), and automatic local fallback.
 				</p>
 			</div>
 
@@ -137,7 +136,7 @@ export function FederationPanel(props: FederationPanelProps) {
 				>
 					<div class="md:col-span-2 space-y-1">
 						<label for="fed-name" class="block text-xs font-medium text-slate-700">
-							Název vzdáleného hubu
+							Remote hub name
 						</label>
 						<input
 							id="fed-name"
@@ -152,7 +151,7 @@ export function FederationPanel(props: FederationPanelProps) {
 
 					<div class="md:col-span-2 space-y-1">
 						<label for="fed-url" class="block text-xs font-medium text-slate-700">
-							A2A URL (HTTPS nebo localhost)
+							A2A URL (HTTPS or localhost)
 						</label>
 						<input
 							id="fed-url"
@@ -167,7 +166,7 @@ export function FederationPanel(props: FederationPanelProps) {
 
 					<div class="space-y-1">
 						<label for="fed-roles" class="block text-xs font-medium text-slate-700">
-							Role
+							Roles
 						</label>
 						<input
 							id="fed-roles"
@@ -180,7 +179,7 @@ export function FederationPanel(props: FederationPanelProps) {
 
 					<div class="space-y-1">
 						<label for="fed-auth" class="block text-xs font-medium text-slate-700">
-							Autentizace
+							Authentication
 						</label>
 						<select
 							id="fed-auth"
@@ -197,7 +196,7 @@ export function FederationPanel(props: FederationPanelProps) {
 					<Show when={authMode() === 'bearer'}>
 						<div class="md:col-span-2 space-y-1">
 							<label for="fed-env" class="block text-xs font-medium text-slate-700">
-								Název ENV proměnné pro Bearer token
+								ENV var name for Bearer token
 							</label>
 							<input
 								id="fed-env"
@@ -231,7 +230,7 @@ export function FederationPanel(props: FederationPanelProps) {
 							disabled={busyId() === 'save'}
 							class="h-9 px-4 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 cursor-pointer disabled:opacity-50"
 						>
-							{busyId() === 'save' ? 'Ukládám...' : 'Přidat A2A peer'}
+							{busyId() === 'save' ? 'Saving...' : 'Add A2A peer'}
 						</button>
 					</div>
 				</form>
@@ -241,8 +240,7 @@ export function FederationPanel(props: FederationPanelProps) {
 					when={props.peers.length > 0}
 					fallback={
 						<div class="p-4 text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-md">
-							Zatím není registrován žádný vzdálený A2A peer. Přidej vlastní týmový hub nebo lokální
-							testovací instanci (např.{' '}
+							No remote A2A peer registered yet. Add your team hub or a local test instance (e.g.{' '}
 							<span class="font-mono text-slate-700">http://127.0.0.1:3000</span>).
 						</div>
 					}
@@ -250,7 +248,7 @@ export function FederationPanel(props: FederationPanelProps) {
 					<div class="space-y-2.5">
 						<div class="space-y-1">
 							<label for="fed-test-prompt" class="block text-xs font-medium text-slate-600">
-								Testovací prompt pro delegaci na vybraný peer (s lokálním fallbackem)
+								Test prompt for delegation to the selected peer (with local fallback)
 							</label>
 							<input
 								id="fed-test-prompt"
@@ -286,9 +284,9 @@ export function FederationPanel(props: FederationPanelProps) {
 												</span>
 											</div>
 											<div class="font-mono text-[11px] text-slate-500">
-												role: {peer().roles.join(', ')} · auth: {peer().authMode}
+												roles: {peer().roles.join(', ')} · auth: {peer().authMode}
 												<Show when={peer().authEnvVar}> ({peer().authEnvVar})</Show>
-												<Show when={peer().lastError}> · chyba: {peer().lastError}</Show>
+												<Show when={peer().lastError}> · error: {peer().lastError}</Show>
 											</div>
 										</div>
 
@@ -299,7 +297,7 @@ export function FederationPanel(props: FederationPanelProps) {
 												onClick={() => void handleProbe(peer().id)}
 												class="h-8 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer disabled:opacity-50"
 											>
-												Sonda Agent Card
+												Probe Agent Card
 											</button>
 											<button
 												type="button"
@@ -307,7 +305,7 @@ export function FederationPanel(props: FederationPanelProps) {
 												onClick={() => void handleDispatch(peer())}
 												class="h-8 px-2.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer disabled:opacity-50"
 											>
-												Test delegace
+												Test delegation
 											</button>
 											<button
 												type="button"
@@ -315,7 +313,7 @@ export function FederationPanel(props: FederationPanelProps) {
 												onClick={() => void handleDelete(peer().id)}
 												class="h-8 px-2.5 text-xs font-medium text-red-700 bg-white border border-red-200 rounded hover:bg-red-50 cursor-pointer disabled:opacity-50"
 											>
-												Smazat
+												Delete
 											</button>
 										</div>
 									</div>
@@ -330,13 +328,13 @@ export function FederationPanel(props: FederationPanelProps) {
 						<div class="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-1.5 text-xs">
 							<div class="flex flex-wrap items-center justify-between gap-2 font-medium text-slate-900">
 								<span>
-									Poslední federovaná delegace ({res().peerName}):{' '}
+									Last federated delegation ({res().peerName}):{' '}
 									<span class="font-mono text-blue-700">{res().delegatedTo}</span>
 								</span>
 								<span class="font-mono text-slate-500">{res().latencyMs} ms</span>
 							</div>
 							<Show when={res().fallbackReason}>
-								<div class="text-amber-800">Důvod fallbacku: {res().fallbackReason}</div>
+								<div class="text-amber-800">Fallback reason: {res().fallbackReason}</div>
 							</Show>
 							<pre class="p-2.5 text-[11px] font-mono bg-white border border-slate-200 rounded whitespace-pre-wrap max-h-40 overflow-y-auto">
 								{res().outputText}

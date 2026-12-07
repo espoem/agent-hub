@@ -89,7 +89,7 @@ function parseFallbackHunks(diffText: string): ParsedPatchFile[] {
 }
 
 /**
- * IDEA-13: Parses unified git diff into structured files & selectable hunks using `diff`
+ * Parses unified git diff into structured files & selectable hunks using `diff`
  * with a safe structural fallback for legacy diffs.
  */
 export function parseUnifiedDiffHunks(diffText: string): ParsedPatchFile[] {
@@ -140,7 +140,7 @@ export function parseUnifiedDiffHunks(diffText: string): ParsedPatchFile[] {
 }
 
 /**
- * IDEA-13: Rebuilds a valid unified diff containing ONLY the selected hunk IDs (`${fileIdx}:${hunkIdx}`).
+ * Rebuilds a valid unified diff containing ONLY the selected hunk IDs (`${fileIdx}:${hunkIdx}`).
  */
 export function buildSelectivePatch(
 	diffText: string,
@@ -155,7 +155,7 @@ export function buildSelectivePatch(
 		const allIds = fallbackFiles.flatMap((f) => f.hunks.map((h) => h.id));
 		const matched = allIds.filter((id) => wanted.has(id));
 		if (matched.length === 0) {
-			throw new Error('Nebyl vybrán žádný platný hunk k aplikaci.');
+			throw new Error('No matching hunks selected for application.');
 		}
 		return {
 			patchText: diffText,
@@ -184,7 +184,7 @@ export function buildSelectivePatch(
 	});
 
 	if (selectedCount === 0) {
-		throw new Error('Nebyl vybrán žádný platný hunk k aplikaci.');
+		throw new Error('No matching hunks selected for application.');
 	}
 
 	const patchText = keptPatches
@@ -213,7 +213,7 @@ export function normalizeChangedFilePath(entry: string): string {
 }
 
 /**
- * IDEA-15: Detects overlapping files across concurrent/pending worktree tasks directly from SQLite tasks.
+ * Detects overlapping files across concurrent/pending worktree tasks directly from SQLite tasks.
  * Zero shadow lock state: active locks are derived exclusively from persisted tasks in `working` or `input-required`.
  */
 export function detectWorktreeConflicts(
@@ -248,7 +248,7 @@ export function detectWorktreeConflicts(
 				otherState: task.state,
 				overlappingFiles,
 				severity,
-				mergePreview: `Souběžná úprava ${overlappingFiles.join(', ')} koliduje s úkolem ${task.id.slice(0, 12)} (${task.state}). Doporučeno schválit postupně nebo použít selektivní hunk review.`,
+				mergePreview: `Concurrent edit to ${overlappingFiles.join(', ')} conflicts with task ${task.id.slice(0, 12)} (${task.state}). Recommended to approve sequentially or use selective hunk review.`,
 			});
 		}
 	}

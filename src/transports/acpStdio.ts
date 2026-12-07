@@ -77,25 +77,25 @@ async function daemonFetchJson<T>(
 
 	const data = (await res.json()) as T & { error?: string };
 	if (!res.ok) {
-		throw new Error(data.error || `HTTP ${res.status} z centrálního Agent Hub daemona (${route}).`);
+		throw new Error(data.error || `HTTP ${res.status} from central Agent Hub daemon (${route}).`);
 	}
 	return data;
 }
 
 function formatDaemonStatusSummary(overview: DaemonOverviewSubset, daemonUrl: string): string {
-	const lines = [`Agent Hub (centrální singleton daemon: ${daemonUrl})`];
+	const lines = [`Agent Hub (central singleton daemon: ${daemonUrl})`];
 	for (const agent of overview.backends ?? []) {
 		const br = agent.breaker?.status ?? 'closed';
 		const quota = agent.quotaStatus?.max
 			? `${agent.quotaStatus.used ?? 0}/${agent.quotaStatus.max} (${agent.quotaStatus.windowMinutes ?? 0}m)`
-			: 'bez limitu';
-		lines.push(`- ${agent.id}: breaker=${br}, kvóta=${quota}`);
+			: 'unlimited';
+		lines.push(`- ${agent.id}: breaker=${br}, quota=${quota}`);
 	}
 	if (overview.harnessQueue && overview.harnessQueue.length > 0) {
-		lines.push('FIFO fronty:');
+		lines.push('FIFO queues:');
 		for (const lane of overview.harnessQueue) {
 			lines.push(
-				`  - ${lane.harness}: aktivní ${lane.activeCount}/${lane.maxConcurrent}, ve frontě ${lane.queuedCount}`,
+				`  - ${lane.harness}: active ${lane.activeCount}/${lane.maxConcurrent}, queued ${lane.queuedCount}`,
 			);
 		}
 	}
@@ -266,7 +266,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 							sendLine({
 								jsonrpc: '2.0',
 								id: msg.id,
-								error: { code: -32602, message: 'Neplatná session nebo režim (role).' },
+								error: { code: -32602, message: 'Invalid session or mode (role).' },
 							});
 							return;
 						}
@@ -285,7 +285,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 							sendLine({
 								jsonrpc: '2.0',
 								id: msg.id,
-								error: { code: -32602, message: 'Neznámá sessionId.' },
+								error: { code: -32602, message: 'Unknown sessionId.' },
 							});
 							return;
 						}
@@ -342,7 +342,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 									sessionUpdate: 'agent_thought_chunk',
 									content: {
 										type: 'text',
-										text: `Předávám úkol (role: ${role}) centrálnímu Agent Hub daemonu (${daemonUrl})...\n`,
+										text: `Forwarding task (role: ${role}) to central Agent Hub daemon (${daemonUrl})...\n`,
 									},
 								},
 							});
@@ -387,7 +387,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 										update: {
 											sessionUpdate: 'tool_call',
 											toolCallId,
-											title: `Aplikovat izolovaný patch (${changed.length} souborů)`,
+											title: `Apply isolated patch (${changed.length} files)`,
 											kind: 'edit',
 											status: 'pending',
 											content: [{ type: 'text', text: task.diffText }],
@@ -399,16 +399,16 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 											sessionId: s.sessionId,
 											toolCall: {
 												toolCallId,
-												title: `Aplikovat patch (${changed.join(', ')})`,
+												title: `Apply patch (${changed.join(', ')})`,
 												kind: 'edit',
 											},
 											options: [
 												{
 													optionId: 'apply',
-													name: 'Aplikovat diff do repozitáře',
+													name: 'Apply diff to repository',
 													kind: 'allow_once',
 												},
-												{ optionId: 'discard', name: 'Zahodit změny', kind: 'reject_once' },
+												{ optionId: 'discard', name: 'Discard changes', kind: 'reject_once' },
 											],
 										})) as { outcome?: { outcome?: string; optionId?: string } };
 
@@ -535,7 +535,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 								update: {
 									sessionUpdate: 'tool_call',
 									toolCallId,
-									title: `Aplikovat izolovaný patch (${changed.length} souborů)`,
+									title: `Apply isolated patch (${changed.length} files)`,
 									kind: 'edit',
 									status: 'pending',
 									content: [{ type: 'text', text: res.diff }],
@@ -547,12 +547,12 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 									sessionId: s.sessionId,
 									toolCall: {
 										toolCallId,
-										title: `Aplikovat patch (${changed.join(', ')})`,
+										title: `Apply patch (${changed.join(', ')})`,
 										kind: 'edit',
 									},
 									options: [
-										{ optionId: 'apply', name: 'Aplikovat diff do repozitáře', kind: 'allow_once' },
-										{ optionId: 'discard', name: 'Zahodit změny', kind: 'reject_once' },
+										{ optionId: 'apply', name: 'Apply diff to repository', kind: 'allow_once' },
+										{ optionId: 'discard', name: 'Discard changes', kind: 'reject_once' },
 									],
 								})) as { outcome?: { outcome?: string; optionId?: string } };
 
@@ -608,7 +608,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 					sendLine({
 						jsonrpc: '2.0',
 						id: msg.id,
-						error: { code: -32601, message: `Nepodporovaná ACP metoda: ${String(msg.method)}` },
+						error: { code: -32601, message: `Unsupported ACP method: ${String(msg.method)}` },
 					});
 				} catch (err) {
 					sendLine({
@@ -631,7 +631,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 			}
 			sessions.clear();
 			for (const waiter of pendingClientRequests.values()) {
-				waiter.reject(new Error('ACP stdin byl uzavřen před odpovědí klienta.'));
+				waiter.reject(new Error('ACP stdin closed before client response.'));
 			}
 			pendingClientRequests.clear();
 			void Promise.allSettled(inFlight).then(() => resolveClosed());

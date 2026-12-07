@@ -177,7 +177,7 @@ function readMcpAppHtml(publicBaseUrl: string): string {
 	}
 	// Dev / embedded fallback HTML pointing to the live SolidJS 2.x MCP App surface
 	return `<!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -226,7 +226,7 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// IDEA-22: Bidirectional MCP Resource Subscriptions (explicit subscribe/unsubscribe + cleanup)
+	// Bidirectional MCP Resource Subscriptions (explicit subscribe/unsubscribe + cleanup)
 	server.server.setRequestHandler(SubscribeRequestSchema, async (req) => {
 		const uri = req.params.uri;
 		subscribedUris.add(uri);
@@ -234,7 +234,7 @@ export function createAgentHubMcpServer(
 			harness: 'mcp',
 			eventType: 'mcp.resource_subscribed',
 			severity: 'info',
-			message: `MCP klient (${sessionKey}) přihlášen k živým změnám zdroje ${uri}.`,
+			message: `MCP client (${sessionKey}) subscribed to live updates for resource ${uri}.`,
 			metadata: { sessionKey, uri },
 		});
 		return {};
@@ -281,7 +281,7 @@ export function createAgentHubMcpServer(
 		{
 			title: 'Agent Hub Control Surface (SolidJS 2.x MCP App)',
 			description:
-				'Interaktivní MCP App ovládací panel pro koordinaci agentů, schvalování diffů, paměť a log událostí (SEP-1865 + com.google.antigravity/ui).',
+				'Interactive MCP App control panel for agent coordination, diff approval, unified memory, and event logs (SEP-1865 + com.google.antigravity/ui).',
 			mimeType: RESOURCE_MIME_TYPE,
 			_meta: mcpAppResourceMeta,
 		},
@@ -302,9 +302,9 @@ export function createAgentHubMcpServer(
 		'unified-memory-feed',
 		'memory://agent-hub/entries',
 		{
-			title: 'Jednotná paměť Agent Hubu',
+			title: 'Agent Hub Unified Memory',
 			description:
-				'Aktuální sdílená paměť napříč všemi harnessy (Claude Code, Antigravity, OpenCode, Pi, Copilot).',
+				'Current shared memory across all harnesses (Claude Code, Antigravity, OpenCode, Pi, Copilot).',
 			mimeType: 'application/json',
 		},
 		async () => ({
@@ -322,8 +322,8 @@ export function createAgentHubMcpServer(
 		'unified-event-log',
 		'events://agent-hub/recent',
 		{
-			title: 'Jednotný log událostí',
-			description: 'Posledních 50 událostí ze sdílené SQLite WAL databáze.',
+			title: 'Unified Event Log',
+			description: 'Latest 50 events from the shared SQLite WAL database.',
 			mimeType: 'application/json',
 		},
 		async () => ({
@@ -341,8 +341,9 @@ export function createAgentHubMcpServer(
 		'live-circuit-breakers',
 		'breakers://agent-hub/status',
 		{
-			title: 'Živý stav Circuit Breakerů & Kvót',
-			description: 'Aktuální stav circuit breakerů a kvót napříč agenty (podporuje MCP subscribe).',
+			title: 'Live Circuit Breakers & Quotas',
+			description:
+				'Current circuit breaker and quota status across agents (supports MCP subscribe).',
 			mimeType: 'application/json',
 		},
 		async () => ({
@@ -360,9 +361,8 @@ export function createAgentHubMcpServer(
 		'pending-patches-feed',
 		'patches://agent-hub/pending',
 		{
-			title: 'Čekající patche ke schválení (INPUT_REQUIRED)',
-			description:
-				'Seznam izolovaných diffů čekajících na hunk-level review (podporuje MCP subscribe).',
+			title: 'Pending Patches for Approval (INPUT_REQUIRED)',
+			description: 'List of isolated diffs awaiting hunk-level review (supports MCP subscribe).',
 			mimeType: 'application/json',
 		},
 		async () => ({
@@ -384,9 +384,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'open_control_panel',
 		{
-			title: 'Otevřít Agent Hub MCP App',
+			title: 'Open Agent Hub MCP App',
 			description:
-				'Zobrazí interaktivní SolidJS 2.x MCP App panel pro sledování fallbacků, schvalování diffů a jednotnou paměť (v Antigravity jako side panel aux_pane i celoobrazovkový sidebar global).',
+				'Opens an interactive SolidJS 2.x MCP App panel for tracking fallbacks, approving diffs, and managing unified memory (supports Antigravity aux_pane side panel and full global sidebar).',
 			inputSchema: {
 				tab: z.enum(['overview', 'agents', 'events', 'memory']).optional(),
 			},
@@ -403,7 +403,7 @@ export function createAgentHubMcpServer(
 				harness: 'mcp',
 				eventType: 'mcp.app_opened',
 				severity: 'info',
-				message: `MCP App control panel otevřen (tab: ${tab ?? 'overview'}).`,
+				message: `MCP App control panel opened (tab: ${tab ?? 'overview'}).`,
 			});
 			return {
 				content: [
@@ -420,9 +420,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'hub_app_state',
 		{
-			title: 'Načíst stav Agent Hubu pro MCP App UI',
+			title: 'Load Agent Hub State for MCP App UI',
 			description:
-				'Vrací kompaktní JSON snímek agentů, čekajících patchů včetně parsovaných hunků, paměti, checkpointů a událostí pro MCP App rozhraní.',
+				'Returns a compact JSON snapshot of agents, pending patches with parsed hunks, memory, checkpoints, and events for the MCP App UI.',
 			inputSchema: {},
 			_meta: buildMcpAppToolMeta({ visibility: ['app'] }),
 		},
@@ -459,56 +459,54 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'delegate_role',
 		{
-			title: 'Delegovat úkol podle role',
+			title: 'Delegate Task by Role',
 			description:
-				'Deleguje úkol podle role (architect, implementer, scout, reviewer) s izolací Coordinator Contextu a vrací strukturovaný CompactResultEnvelope nebo EscalationPayload bez raw diffů a logů.',
+				'Delegates a task by role (architect, implementer, scout, reviewer) with Coordinator Context isolation and returns a structured CompactResultEnvelope or EscalationPayload without raw diffs or logs.',
 			inputSchema: {
-				role: z.string().describe('Název role (architect, implementer, scout, reviewer)'),
-				prompt: z.string().min(1).describe('Zadání úkolu'),
-				cwd: z.string().optional().describe('Pracovní adresář projektu'),
+				role: z.string().describe('Role name (architect, implementer, scout, reviewer)'),
+				prompt: z.string().min(1).describe('Task prompt'),
+				cwd: z.string().optional().describe('Project working directory'),
 				session_id: z
 					.string()
 					.optional()
-					.describe('ID sdíleného kontextu pro multi-turn a cross-harness handoff'),
+					.describe('Shared context ID for multi-turn and cross-harness handoff'),
 				source_harness: z
 					.string()
 					.optional()
-					.describe(
-						'Zdrojový harness (claude-code, antigravity, opencode, pi, copilot, amp, codex)',
-					),
+					.describe('Source harness (claude-code, antigravity, opencode, pi, copilot, amp, codex)'),
 				route: ExecutionRouteSchema.optional().describe(
-					'Cesta provedení: inline | ephemeral | durable',
+					'Execution route: inline | ephemeral | durable',
 				),
 				context_mode: ContextModeSchema.optional().describe(
-					'Firewall režim kontextu: minimal_handoff | decision_context | independent_review | blind_eval',
+					'Context firewall mode: minimal_handoff | decision_context | independent_review | blind_eval',
 				),
 				constraints: z
 					.array(z.string())
 					.optional()
-					.describe('Seznam závazných omezení pro pracovníka'),
-				target_files: z.array(z.string()).optional().describe('Očekávané cílové soubory'),
-				deliverable: z.string().optional().describe('Očekávaný strukturovaný výstup'),
+					.describe('List of mandatory constraints for the worker'),
+				target_files: z.array(z.string()).optional().describe('Expected target files'),
+				deliverable: z.string().optional().describe('Expected structured deliverable'),
 				decision_ids: z
 					.array(z.string())
 					.optional()
-					.describe('ID rozhodnutí z paměti předávaných v režimu decision_context'),
-				isolate: z.boolean().optional().describe('Spustit v izolovaném git worktree + OS sandboxu'),
+					.describe('Memory decision IDs passed in decision_context mode'),
+				isolate: z.boolean().optional().describe('Run in an isolated git worktree + OS sandbox'),
 				require_approval: z
 					.boolean()
 					.optional()
-					.describe('Pozastavit v INPUT_REQUIRED a vyžadovat review_patch'),
+					.describe('Pause in INPUT_REQUIRED and require review_patch'),
 				effort: z
 					.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 					.optional()
-					.describe('Požadovaná úroveň effortu modelu'),
+					.describe('Requested model effort level'),
 				review_target_task_id: z
 					.string()
 					.optional()
-					.describe('ID úkolu autora pro vyloučení kolize u nezávislého review / poroty'),
+					.describe('Author task ID to prevent collision in independent review / jury'),
 				parent_run_id: z
 					.string()
 					.optional()
-					.describe('Volitelné ID rodičovského běhu (ignorováno při aktivním Nesting Lease)'),
+					.describe('Optional parent run ID (ignored when a Nesting Lease is active)'),
 				exclude_agents: z.array(z.string()).optional(),
 			},
 			outputSchema: RootTaskEnvelopeMcpOutputSchema,
@@ -521,7 +519,7 @@ export function createAgentHubMcpServer(
 			if (!activeLease && runtimeDepth >= cfgDoc.defaults.maxDepth) {
 				return {
 					isError: true,
-					content: [{ type: 'text', text: 'Rekurzivní delegace zakázána (maxDepth dosažen).' }],
+					content: [{ type: 'text', text: 'Recursive delegation forbidden (maxDepth reached).' }],
 				};
 			}
 
@@ -572,9 +570,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'delegate_agent',
 		{
-			title: 'Zavolat konkrétního agenta',
+			title: 'Delegate to Specific Agent',
 			description:
-				'Zavolá přímo konkrétního backend agenta a vrátí strukturovaný CompactResultEnvelope nebo EscalationPayload.',
+				'Calls a specific backend agent directly and returns a structured CompactResultEnvelope or EscalationPayload.',
 			inputSchema: {
 				agent: z.string(),
 				prompt: z.string().min(1),
@@ -595,7 +593,7 @@ export function createAgentHubMcpServer(
 			if (getRuntimeContext().depth >= cfgDoc.defaults.maxDepth) {
 				return {
 					isError: true,
-					content: [{ type: 'text', text: 'Rekurzivní delegace zakázána.' }],
+					content: [{ type: 'text', text: 'Recursive delegation forbidden.' }],
 				};
 			}
 			let safeCwd: string | undefined;
@@ -627,13 +625,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 6. Tool: review_patch (supports IDEA-13 selective hunk approval)
+	// 6. Tool: review_patch (supports selective hunk approval)
 	server.registerTool(
 		'review_patch',
 		{
-			title: 'Schválit, zamítnout nebo revidovat patch (včetně hunk-level výběru)',
+			title: 'Approve, Reject, or Revise Patch (Including Hunk-Level Selection)',
 			description:
-				'Vyřídí pozastavený izolovaný úkol (TASK_STATE_INPUT_REQUIRED), volitelně jen pro vybrané hunky, a vrátí strukturovaný výsledek bez inline diffů.',
+				'Resolves a paused isolated task (TASK_STATE_INPUT_REQUIRED), optionally for selected hunks only, and returns a structured outcome without inline diffs.',
 			inputSchema: {
 				task_id: z.string(),
 				action: z.enum(['approve', 'reject', 'revise']),
@@ -676,9 +674,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'hub_status',
 		{
-			title: 'Stav hubu, kvóty a circuit breakery',
+			title: 'Hub Status, Quotas, and Circuit Breakers',
 			description:
-				'Vrátí strukturovaný JSON přehled rolí, kvót, circuit breakerů, telemetrie a počtů záznamů v Coordinator Contextu.',
+				'Returns a structured JSON overview of roles, quotas, circuit breakers, telemetry, and Coordinator Context record counts.',
 			inputSchema: {
 				reset: z.string().optional(),
 			},
@@ -696,8 +694,8 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'memory_query',
 		{
-			title: 'Dotaz do jednotné paměti',
-			description: 'Vyhledá sdílená fakta, rozhodnutí a handoff záznamy ze všech harnessů.',
+			title: 'Query Unified Memory',
+			description: 'Searches shared facts, decisions, and handoff records across all harnesses.',
 			inputSchema: {
 				search: z.string().optional(),
 				scope: z.enum(['all', 'global', 'project', 'session', 'harness']).optional(),
@@ -722,9 +720,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'memory_write',
 		{
-			title: 'Zapsat do jednotné paměti',
+			title: 'Write to Unified Memory',
 			description:
-				'Uloží rozhodnutí, omezení nebo poznatek tak, aby byl dostupný ve všech připojených harnessech.',
+				'Stores a decision, constraint, or finding so it is available across all connected harnesses.',
 			inputSchema: {
 				title: z.string().min(2),
 				content: z.string().min(2),
@@ -755,13 +753,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 10. Tool: session_handoff (with IDEA-06 Semantic Compaction)
+	// 10. Tool: session_handoff (with Semantic Compaction)
 	server.registerTool(
 		'session_handoff',
 		{
-			title: 'Přenos kontextu mezi harnessy',
+			title: 'Cross-Harness Context Handoff',
 			description:
-				'Vygeneruje strukturovanou přenosnou handoff kapsli (sdílená paměť + poslední kroky) při přepnutí mezi harnessy.',
+				'Generates a structured portable handoff capsule (shared memory + recent steps) when switching between harnesses.',
 			inputSchema: {
 				context_id: z.string().min(1),
 				from_harness: z.string(),
@@ -771,7 +769,7 @@ export function createAgentHubMcpServer(
 				compact: z
 					.boolean()
 					.optional()
-					.describe('Zapnout sémantickou kompresi pro úsporu tokenů (výchozí true)'),
+					.describe('Enable semantic compaction to save tokens (default true)'),
 			},
 			outputSchema: HandoffCapsulePayloadSchema,
 		},
@@ -780,7 +778,7 @@ export function createAgentHubMcpServer(
 				contextId: args.context_id,
 				fromHarness: args.from_harness as HarnessId,
 				toHarness: args.to_harness as HarnessId,
-				reason: args.reason || 'Manuální přepnutí harnessu přes MCP',
+				reason: args.reason || 'Manual harness switch via MCP',
 				note: args.note,
 				compact: args.compact !== false,
 			});
@@ -806,9 +804,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'task_list',
 		{
-			title: 'Přehled úkolů a čekajících eskalací',
+			title: 'List Tasks and Pending Escalations',
 			description:
-				'Vrátí kompaktní strukturovaný seznam úkolů, počty worker běhů a aktivní blind review příznaky.',
+				'Returns a compact structured task list, worker run counts, and active blind review flags.',
 			inputSchema: {
 				limit: z.number().int().min(1).max(100).optional(),
 				state: z
@@ -831,9 +829,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'task_inspect',
 		{
-			title: 'On-demand inspekce worker běhů, diffů, provenience a review kol',
+			title: 'On-Demand Inspection of Worker Runs, Diffs, Provenance, and Review Rounds',
 			description:
-				'Progressive-disclosure inspekce detailů z Coordinator Contextu (výchozí hodnoty include_* jsou false; během aktivního in_progress blind review kola chrání anonymitu autorů).',
+				'Progressive-disclosure inspection of Coordinator Context details (include_* flags default to false; preserves author anonymity during an active in_progress blind review round).',
 			inputSchema: {
 				task_id: z.string().optional(),
 				run_id: z.string().optional(),
@@ -856,7 +854,7 @@ export function createAgentHubMcpServer(
 					content: [
 						{
 							type: 'text',
-							text: 'Je nutné zadat alespoň jeden identifikátor (task_id, run_id nebo dag_run_id).',
+							text: 'At least one identifier (task_id, run_id, or dag_run_id) must be provided.',
 						},
 					],
 				};
@@ -878,7 +876,7 @@ export function createAgentHubMcpServer(
 			if (!inspected) {
 				return {
 					isError: true,
-					content: [{ type: 'text', text: 'Požadovaný úkol, běh nebo DAG run nenalezen.' }],
+					content: [{ type: 'text', text: 'Requested task, worker run, or DAG run not found.' }],
 				};
 			}
 			return structuredToolResult(inspected as unknown as Record<string, unknown>);
@@ -889,9 +887,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'event_log_query',
 		{
-			title: 'Číst jednotný log událostí',
+			title: 'Query Unified Event Log',
 			description:
-				'Vrátí události fallbacků, kvót, schvalování patchů a handoffů ze sdíleného SQLite logu.',
+				'Returns fallback, quota, patch approval, and handoff events from the shared SQLite log.',
 			inputSchema: {
 				harness: z.string().optional(),
 				severity: z.enum(['all', 'info', 'success', 'warn', 'error']).optional(),
@@ -910,12 +908,12 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 12. Tool: verify_audit_chain (IDEA-20)
+	// 12. Tool: verify_audit_chain
 	server.registerTool(
 		'verify_audit_chain',
 		{
-			title: 'Ověřit SHA-256 hash-chain auditního logu',
-			description: 'Ověří kryptografickou integritu všech záznamů v tabulce events.',
+			title: 'Verify Audit Log SHA-256 Hash Chain',
+			description: 'Verifies cryptographic integrity of all entries in the events table.',
 			inputSchema: {},
 		},
 		async () => {
@@ -926,13 +924,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 13. Tool: health_probe (IDEA-23)
+	// 13. Tool: health_probe
 	server.registerTool(
 		'health_probe',
 		{
-			title: 'Spustit aktivní zdravotní sondu',
+			title: 'Run Active Health Probe',
 			description:
-				'Prověří dostupnost CLI binárek, warm démonů, lokálního LLM a zotaví HALF-OPEN circuit breakery.',
+				'Probes CLI binaries, warm daemons, and local LLM availability, and recovers HALF-OPEN circuit breakers.',
 			inputSchema: {},
 		},
 		async () => {
@@ -950,18 +948,18 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 14. Tool: sync_instructions (IDEA-16)
+	// 14. Tool: sync_instructions
 	server.registerTool(
 		'sync_instructions',
 		{
-			title: 'Synchronizovat projektové instrukce (AGENTS.md / CLAUDE.md / Copilot)',
+			title: 'Sync Project Instructions (AGENTS.md / CLAUDE.md / Copilot)',
 			description:
-				'Vygeneruje náhled nebo zapíše instrukční soubory z připnuté sdílené paměti projektu.',
+				'Generates a preview or writes instruction files from pinned project shared memory.',
 			inputSchema: {
 				write: z
 					.boolean()
 					.optional()
-					.describe('true pro zápis na disk, false/vynecháno pro dry-run náhled'),
+					.describe('true to write to disk, false/omitted for a dry-run preview'),
 			},
 		},
 		async (args) => {
@@ -991,12 +989,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 14b. Tool: memory_hybrid_search (IDEA-03)
+	// 14b. Tool: memory_hybrid_search
 	server.registerTool(
 		'memory_hybrid_search',
 		{
-			title: 'Hybridní FTS5 + vektorové hledání v paměti',
-			description: 'Kombinuje SQLite FTS5 BM25 fulltext a lokální kosinovou podobnost vektorů.',
+			title: 'Hybrid FTS5 + Vector Memory Search',
+			description:
+				'Combines SQLite FTS5 BM25 full-text search with local vector cosine similarity.',
 			inputSchema: {
 				query: z.string().min(1),
 				scope: z.enum(['all', 'global', 'project', 'session', 'harness']).optional(),
@@ -1016,13 +1015,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 14c. Tool: memory_detect_stale (IDEA-18)
+	// 14c. Tool: memory_detect_stale
 	server.registerTool(
 		'memory_detect_stale',
 		{
-			title: 'Detekovat zastaralé a expirované fakty v paměti',
+			title: 'Detect Stale and Expired Memory Facts',
 			description:
-				'Zkontroluje TTL a změny navázaných souborů v git repozitáři a označí zastaralé záznamy.',
+				'Checks TTL expiration and changes to linked files in the git repository, marking stale entries.',
 			inputSchema: {},
 		},
 		async () => {
@@ -1033,13 +1032,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 14d. Tool: checkpoint_create & checkpoint_replay (IDEA-02)
+	// 14d. Tool: checkpoint_create & checkpoint_replay
 	server.registerTool(
 		'checkpoint_create',
 		{
-			title: 'Vytvořit neměnný checkpoint kontextu',
+			title: 'Create Immutable Context Checkpoint',
 			description:
-				'Uloží neměnný snímek kontextu (historie, paměť, hash posledního eventu) pro pozdější replay.',
+				'Saves an immutable context snapshot (history, memory, latest event hash) for later replay.',
 			inputSchema: {
 				context_id: z.string().min(1),
 				label: z.string().min(2).optional(),
@@ -1063,9 +1062,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'checkpoint_replay',
 		{
-			title: 'Obnovit (replay) checkpoint do jiného harnessu',
+			title: 'Replay Checkpoint to Another Harness',
 			description:
-				'Bez mutace původního checkpointu vytvoří replay obálku a obnoví chybějící paměti pro cílový harness.',
+				'Creates a replay envelope without mutating the original checkpoint and restores missing memories for the target harness.',
 			inputSchema: {
 				checkpoint_id: z.string().min(1),
 				target_harness: z.string().min(1),
@@ -1079,13 +1078,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 14e. Tool: routing_policy_evaluate (IDEA-07)
+	// 14e. Tool: routing_policy_evaluate
 	server.registerTool(
 		'routing_policy_evaluate',
 		{
-			title: 'Vyhodnotit Routing Policy DSL',
+			title: 'Evaluate Routing Policy DSL',
 			description:
-				'Vyhodnotí aktivní pravidla podle globů souborů a promptu a vrátí cílovou roli, sandbox a síťovou politiku.',
+				'Evaluates active rules by file globs and prompt, returning target role, sandbox, and network policy.',
 			inputSchema: {
 				prompt: z.string().min(1),
 				role: z.string().optional(),
@@ -1105,13 +1104,13 @@ export function createAgentHubMcpServer(
 		},
 	);
 
-	// 15. MCP Prompts shared across harnesses (IDEA-24)
+	// 15. MCP Prompts shared across harnesses
 	server.registerPrompt(
 		'cross-harness-handoff',
 		{
 			title: 'Cross-Harness Handoff Checklist',
 			description:
-				'Strukturovaný prompt pro bezpečné převzetí rozdělaného úkolu z jiného harnessu.',
+				'Structured prompt for safely taking over an in-progress task from another harness.',
 			argsSchema: {
 				context_id: z.string(),
 				target_harness: z.string(),
@@ -1131,7 +1130,7 @@ export function createAgentHubMcpServer(
 						role: 'user',
 						content: {
 							type: 'text',
-							text: `${capsule.promptEnvelope}\n\nPokračuj v úkolu bez ztráty kontextu a každý zásah do souborů drž v izolovaném worktree.`,
+							text: `${capsule.promptEnvelope}\n\nContinue the task without losing context and keep every file edit inside an isolated worktree.`,
 						},
 					},
 				],
@@ -1169,13 +1168,13 @@ export function createAgentHubMcpServer(
 		);
 	}
 
-	// Group L MCP Tools: Configurable Sandbox (srt/microsandbox), DAG Orchestrator, A2A Federation
+	// Sandbox, DAG Orchestrator, Best-of-N, and A2A Federation MCP Tools
 	server.registerTool(
 		'sandbox_config_get',
 		{
-			title: 'Konfigurace Sandbox backendů (srt / microsandbox / container)',
+			title: 'Sandbox Backend Configuration (srt / microsandbox / container)',
 			description:
-				'Vrátí aktivní konfiguraci sandboxu (srt, microsandbox, docker, podman, seatbelt, bwrap) a výsledky dostupnosti binárek na hostiteli.',
+				'Returns the active sandbox configuration (srt, microsandbox, docker, podman, seatbelt, bwrap) and host binary availability probes.',
 			inputSchema: {},
 		},
 		async () => {
@@ -1318,9 +1317,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'federation_peers_list',
 		{
-			title: 'Seznam federovaných A2A hubů (IDEA-28)',
+			title: 'List Federated A2A Hubs',
 			description:
-				'Vypíše registrované vzdálené instance Agent Hubu pro federovanou A2A delegaci včetně jejich zdravotního stavu a podporovaných rolí.',
+				'Lists registered remote Agent Hub instances for federated A2A delegation, including health status and supported roles.',
 			inputSchema: {},
 		},
 		async () => {

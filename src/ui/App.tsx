@@ -18,13 +18,13 @@ import { RoadmapView } from './components/RoadmapView';
 type TabId = 'overview' | 'agents' | 'events' | 'memory' | 'harnesses' | 'roadmap' | 'docs';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string }> = [
-	{ id: 'overview', label: 'Přehled a spuštění' },
-	{ id: 'agents', label: 'Agenti a fallbacky' },
-	{ id: 'events', label: 'Jednotný log' },
-	{ id: 'memory', label: 'Paměť a handoff' },
-	{ id: 'harnesses', label: 'Harnessy a MCP App' },
-	{ id: 'roadmap', label: 'Roadmapa (30 + 30)' },
-	{ id: 'docs', label: 'Dokumentace a Runbook' },
+	{ id: 'overview', label: 'Overview & Dispatch' },
+	{ id: 'agents', label: 'Agents & Fallbacks' },
+	{ id: 'events', label: 'Unified Log' },
+	{ id: 'memory', label: 'Memory & Handoff' },
+	{ id: 'harnesses', label: 'Harnesses & MCP App' },
+	{ id: 'roadmap', label: 'Roadmap (30 + 30)' },
+	{ id: 'docs', label: 'Docs & Runbook' },
 ];
 
 export function App() {
@@ -83,7 +83,7 @@ export function App() {
 	);
 
 	const currentNavLabel = () =>
-		NAV_ITEMS.find((item) => item.id === activeTab())?.label ?? 'Přehled';
+		NAV_ITEMS.find((item) => item.id === activeTab())?.label ?? 'Overview';
 
 	const selectTab = (tab: TabId) => {
 		setActiveTab(tab);
@@ -100,7 +100,7 @@ export function App() {
 					</span>
 				</div>
 
-				<nav aria-label="Hlavní navigace" class="flex-1 p-3 space-y-1">
+				<nav aria-label="Primary navigation" class="flex-1 p-3 space-y-1">
 					<For each={NAV_ITEMS}>
 						{(item) => {
 							const isActive = () => activeTab() === item.id;
@@ -139,10 +139,10 @@ export function App() {
 								onClick={() => setMobileNavOpen(false)}
 								class="text-xs font-medium text-slate-600 px-2 py-1"
 							>
-								Zavřít
+								Close
 							</button>
 						</div>
-						<nav aria-label="Mobilní navigace" class="p-3 space-y-1">
+						<nav aria-label="Mobile navigation" class="p-3 space-y-1">
 							<For each={NAV_ITEMS}>
 								{(item) => (
 									<button
@@ -162,7 +162,7 @@ export function App() {
 					</div>
 					<button
 						type="button"
-						aria-label="Zavřít menu"
+						aria-label="Close menu"
 						onClick={() => setMobileNavOpen(false)}
 						class="flex-1 bg-slate-900/30"
 					/>
@@ -177,7 +177,7 @@ export function App() {
 						<button
 							type="button"
 							onClick={() => setMobileNavOpen(true)}
-							aria-label="Menu navigace"
+							aria-label="Navigation menu"
 							aria-expanded={mobileNavOpen() ? 'true' : 'false'}
 							class="md:hidden px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 						>
@@ -196,7 +196,7 @@ export function App() {
 							onClick={() => void loadAll()}
 							class="px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
 						>
-							Obnovit stav
+							Refresh state
 						</button>
 					</div>
 				</header>
@@ -207,7 +207,7 @@ export function App() {
 							role="alert"
 							class="mb-6 p-4 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg"
 						>
-							Chyba při načítání stavu hubu: {loadError()}
+							Failed to load hub state: {loadError()}
 						</div>
 					</Show>
 
@@ -227,7 +227,7 @@ export function App() {
 										role="alert"
 										class="p-5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-900 space-y-3"
 									>
-										<div class="font-semibold">Při vykreslování pohledu došlo k chybě</div>
+										<div class="font-semibold">Error rendering view</div>
 										<div class="font-mono text-xs text-red-800">{toErrorMessage(err())}</div>
 										<button
 											type="button"
@@ -237,7 +237,7 @@ export function App() {
 											}}
 											class="px-3 py-1.5 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-md cursor-pointer"
 										>
-											Obnovit zobrazení
+											Reload view
 										</button>
 									</div>
 								)}

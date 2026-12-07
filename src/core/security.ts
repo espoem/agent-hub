@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { BundleValidationError } from './errors';
 import type { MemoryEntry } from './types';
 
-// --- IDEA-05: Secret Filter & DLP Guard ---
+// --- Secret Filter & DLP Guard ---
 
 export interface DlpMatch {
 	rule: string;
@@ -132,7 +132,7 @@ export function redactUnknownObject(value: Record<string, unknown>): {
 	};
 }
 
-// --- IDEA-20: SHA-256 Hash-Chain Tamper Evidence for Unified Audit Log ---
+// --- SHA-256 Hash-Chain Tamper Evidence for Unified Audit Log ---
 
 export const GENESIS_HASH = '0'.repeat(64);
 
@@ -199,7 +199,7 @@ export function verifyHashChainRecords(
 	};
 }
 
-// --- IDEA-27: Encrypted Memory Bundle (.ahub) with AES-256-GCM + scrypt ---
+// --- Encrypted Memory Bundle (.ahub) with AES-256-GCM + scrypt ---
 
 export interface EncryptedMemoryBundle {
 	format: 'agent-hub-memory-bundle';
@@ -220,7 +220,9 @@ export function encryptMemoryBundle(
 	passphrase: string,
 ): EncryptedMemoryBundle {
 	if (!passphrase || passphrase.length < 6) {
-		throw new BundleValidationError('Heslo pro šifrování .ahub balíčku musí mít alespoň 6 znaků.');
+		throw new BundleValidationError(
+			'Encryption passphrase for .ahub bundle must be at least 6 characters.',
+		);
 	}
 	const plaintext = JSON.stringify({
 		exportedAt: new Date().toISOString(),
@@ -269,10 +271,10 @@ export function decryptMemoryBundle(
 ): { entries: MemoryEntry[]; exportedAt: string; verifiedSha256: boolean } {
 	const parsedBundle = EncryptedMemoryBundleSchema.safeParse(bundle);
 	if (!parsedBundle.success) {
-		throw new BundleValidationError('Neplatný formát .ahub balíčku.');
+		throw new BundleValidationError('Bundle has invalid format (.ahub).');
 	}
 	if (!passphrase || passphrase.length < 6) {
-		throw new BundleValidationError('Zadej platné dešifrovací heslo (min. 6 znaků).');
+		throw new BundleValidationError('Enter a valid decryption passphrase (min. 6 characters).');
 	}
 
 	try {
@@ -293,13 +295,13 @@ export function decryptMemoryBundle(
 		const expectedBuf = Buffer.from(bundle.plaintextSha256, 'utf8');
 		if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
 			throw new BundleValidationError(
-				'Kontrola integrity SHA-256 selhala — obsah balíčku byl poškozen.',
+				'SHA-256 integrity check failed — bundle contents are corrupted.',
 			);
 		}
 
 		const parsed = JSON.parse(decrypted) as { exportedAt: string; entries: MemoryEntry[] };
 		if (!Array.isArray(parsed.entries)) {
-			throw new BundleValidationError('Dešifrovaný balíček neobsahuje pole paměťových záznamů.');
+			throw new BundleValidationError('Decrypted bundle does not contain a memory entries array.');
 		}
 		return {
 			entries: parsed.entries,
@@ -310,24 +312,24 @@ export function decryptMemoryBundle(
 		if (err instanceof BundleValidationError) {
 			throw err;
 		}
-		throw new Error('Dešifrování .ahub balíčku selhalo (nesprávné heslo nebo poškozená data).', {
+		throw new Error('Bundle decryption failed (incorrect passphrase or corrupted data).', {
 			cause: err,
 		});
 	}
 }
 
-// --- IDEA-14: Loopback URL Validator for Local LLM (SSRF Protection) ---
+// --- Loopback URL Validator for Local LLM (SSRF Protection) ---
 
 export function assertSafeLocalLlmUrl(rawUrl: string): URL {
 	const parsed = new URL(rawUrl);
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new Error(`Nepovolený protokol pro lokální LLM: ${parsed.protocol}`);
+		throw new Error(`Disallowed protocol for local LLM: ${parsed.protocol}`);
 	}
 	const host = parsed.hostname.toLowerCase();
 	const allowedHosts = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 	if (!allowedHosts.has(host)) {
 		throw new Error(
-			`Lokální LLM vrstva povoluje pouze loopback adresy (localhost / 127.0.0.1), zadáno: ${host}`,
+			`Local LLM layer only allows loopback addresses (localhost / 127.0.0.1), got: ${host}`,
 		);
 	}
 	return parsed;

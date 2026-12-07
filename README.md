@@ -54,4 +54,4 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 
 - [Architecture](docs/ARCHITECTURE.md): System layers, transports, SQLite WAL schema, sandbox backends, DAG orchestrator, and security model.
 - [User guide](docs/USER_GUIDE.md): Web UI sections, harness setup, sandbox configuration, hunk review, DAG runs, A2A federation, and `.ahub` memory bundles.
-- [Operations runbook](docs/RUNBOOK.md): Environment requirements, production procedures, backups, token rotation, and incident playbooks (`INC-01` to `INC-08`).
+- [Operations runbook](docs/RUNBOOK.md): Environment requirements, production procedures, backups, token rotation, and incident playbooks.

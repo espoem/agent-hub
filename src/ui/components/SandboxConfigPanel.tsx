@@ -21,14 +21,14 @@ interface SandboxConfigPanelProps {
 }
 
 const MODE_OPTIONS: Array<{ id: SandboxMode; label: string }> = [
-	{ id: 'auto', label: 'auto (podle pořadí preference)' },
+	{ id: 'auto', label: 'auto (by preference order)' },
 	{ id: 'srt', label: 'srt — Anthropic Sandbox Runtime' },
 	{ id: 'microsandbox', label: 'microsandbox — msb microVM' },
 	{ id: 'bwrap', label: 'bwrap — Linux Bubblewrap' },
 	{ id: 'seatbelt', label: 'seatbelt — macOS sandbox-exec' },
 	{ id: 'docker', label: 'docker — Hardened container' },
 	{ id: 'podman', label: 'podman — Rootless container' },
-	{ id: 'none', label: 'none — Bez sandboxu' },
+	{ id: 'none', label: 'none — Unsandboxed' },
 ];
 
 function splitList(raw: string): string[] {
@@ -147,11 +147,11 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 			const res = await saveSandboxConfigApi(buildDraftConfig());
 			setLiveProbes(res.probes);
 			setNotice(
-				`Konfigurace sandboxu uložena (výchozí režim: ${res.sandboxConfig.defaultMode}, auto: ${res.sandboxConfig.autoPreference.join(' -> ')}).`,
+				`Sandbox configuration saved (default mode: ${res.sandboxConfig.defaultMode}, auto: ${res.sandboxConfig.autoPreference.join(' -> ')}).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
-			setNotice(`Chyba ukládání: ${toErrorMessage(err)}`);
+			setNotice(`Save error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -164,9 +164,11 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 			const res = await probeSandboxBackendsApi();
 			setLiveProbes(res.probes);
 			const avail = res.probes.filter((p) => p.available).length;
-			setNotice(`Sonda sandbox backendů hotova: ${avail}/${res.probes.length} binárek dostupných.`);
+			setNotice(
+				`Sandbox backend probe complete: ${avail}/${res.probes.length} binaries available.`,
+			);
 		} catch (err) {
-			setNotice(`Chyba sondy: ${toErrorMessage(err)}`);
+			setNotice(`Probe error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -185,7 +187,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 			});
 			setPreview(res);
 		} catch (err) {
-			setNotice(`Chyba náhledu: ${toErrorMessage(err)}`);
+			setNotice(`Preview error: ${toErrorMessage(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -196,12 +198,11 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 			<div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<h2 class="text-base font-semibold text-slate-900">
-						Konfigurátor Sandboxu — srt, Microsandbox (msb microVM) &amp; Kontejnery (IDEA-29)
+						Sandbox Configurator — srt, Microsandbox (msb microVM) &amp; Containers
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Rada 7 (L-01): plně konfigurovatelná izolace CLI agentů s prioritním řetězcem pro režim{' '}
-						<span class="font-mono text-slate-700">auto</span> a suchým náhledem generované
-						politiky.
+						Configurable CLI agent isolation with priority chain for{' '}
+						<span class="font-mono text-slate-700">auto</span> mode and dry-run policy preview.
 					</p>
 				</div>
 				<div class="flex items-center gap-2">
@@ -211,7 +212,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						onClick={() => void handleProbe()}
 						class="h-8 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-50"
 					>
-						Sondovat backendy
+						Probe backends
 					</button>
 					<button
 						type="button"
@@ -219,7 +220,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						onClick={() => void handlePreview('srt')}
 						class="h-8 px-3 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer disabled:opacity-50"
 					>
-						Náhled srt
+						Preview srt
 					</button>
 					<button
 						type="button"
@@ -227,7 +228,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						onClick={() => void handlePreview('microsandbox')}
 						class="h-8 px-3 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer disabled:opacity-50"
 					>
-						Náhled microsandbox
+						Preview microsandbox
 					</button>
 				</div>
 			</div>
@@ -241,7 +242,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 			{/* Availability Probe Matrix */}
 			<div class="px-6 py-4 border-b border-slate-100 bg-slate-50/40">
 				<div class="text-xs font-medium text-slate-600 mb-2.5">
-					Dostupnost sandbox backendů na tomto hostiteli
+					Sandbox backend availability on this host
 				</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
 					<For each={displayedProbes()} keyed={(p) => p.id}>
@@ -258,15 +259,11 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 													: 'text-slate-400'
 										}`}
 									>
-										{!probe().enabled
-											? 'Vypnuto'
-											: probe().available
-												? 'Připraveno'
-												: 'Chybí binárka'}
+										{!probe().enabled ? 'Disabled' : probe().available ? 'Ready' : 'Binary missing'}
 									</span>
 								</div>
 								<div class="font-mono text-[11px] text-slate-500">
-									bin: {probe().resolvedPath ?? probe().binary} · úroveň: {probe().isolationLevel}
+									bin: {probe().resolvedPath ?? probe().binary} · level: {probe().isolationLevel}
 								</div>
 								<p class="text-[11px] text-slate-600 leading-relaxed">{probe().notes}</p>
 							</div>
@@ -281,7 +278,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
 					<div class="space-y-1.5">
 						<label for="sandbox-default-mode" class="block text-xs font-medium text-slate-700">
-							Výchozí sandbox režim pro izolované úkoly
+							Default sandbox mode for isolated tasks
 						</label>
 						<select
 							id="sandbox-default-mode"
@@ -295,7 +292,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 
 					<div class="space-y-1.5">
 						<div class="text-xs font-medium text-slate-700">
-							Pořadí výběru v režimu <span class="font-mono">auto</span>
+							Selection order in <span class="font-mono">auto</span> mode
 						</div>
 						<div class="flex flex-wrap gap-1.5">
 							<For each={autoOrder()}>
@@ -306,7 +303,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 										</span>
 										<button
 											type="button"
-											aria-label={`Posunout ${backend} doleva`}
+											aria-label={`Move ${backend} left`}
 											disabled={idx() === 0}
 											onClick={() => moveBackend(idx(), -1)}
 											class="px-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
@@ -315,7 +312,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 										</button>
 										<button
 											type="button"
-											aria-label={`Posunout ${backend} doprava`}
+											aria-label={`Move ${backend} right`}
 											disabled={idx() === autoOrder().length - 1}
 											onClick={() => moveBackend(idx(), 1)}
 											class="px-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
@@ -343,11 +340,11 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 								onChange={(e) => setSrtEnabled(e.currentTarget.checked)}
 								class="rounded border-slate-300"
 							/>
-							Povolit backend <span class="font-mono">srt</span>
+							Enable <span class="font-mono">srt</span> backend
 						</label>
 						<div class="space-y-1">
 							<label for="srt-binary" class="block text-[11px] font-medium text-slate-600">
-								Binárka CLI
+								CLI binary
 							</label>
 							<input
 								id="srt-binary"
@@ -359,7 +356,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="srt-allowed" class="block text-[11px] font-medium text-slate-600">
-								Povolené domény (allowlist, oddělené čárkou)
+								Allowed domains (allowlist, comma-separated)
 							</label>
 							<input
 								id="srt-allowed"
@@ -372,20 +369,20 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="srt-denied" class="block text-[11px] font-medium text-slate-600">
-								Zakázané domény (deniedDomains)
+								Denied domains (deniedDomains)
 							</label>
 							<input
 								id="srt-denied"
 								type="text"
 								value={srtDeniedDomains()}
 								onInput={(e) => setSrtDeniedDomains(e.currentTarget.value)}
-								placeholder="volitelné, např. pastebin.com"
+								placeholder="optional, e.g. pastebin.com"
 								class="w-full h-8 px-2.5 text-xs font-mono border border-slate-300 rounded"
 							/>
 						</div>
 						<div class="space-y-1">
 							<label for="srt-deny-read" class="block text-[11px] font-medium text-slate-600">
-								Zakázané čtení (denyRead)
+								Denied reads (denyRead)
 							</label>
 							<input
 								id="srt-deny-read"
@@ -397,7 +394,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="srt-deny-write" class="block text-[11px] font-medium text-slate-600">
-								Zakázaný zápis (denyWrite)
+								Denied writes (denyWrite)
 							</label>
 							<input
 								id="srt-deny-write"
@@ -421,12 +418,12 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 								onChange={(e) => setMsbEnabled(e.currentTarget.checked)}
 								class="rounded border-slate-300"
 							/>
-							Povolit hardwarový microVM backend <span class="font-mono">msb</span>
+							Enable hardware microVM backend <span class="font-mono">msb</span>
 						</label>
 						<div class="grid grid-cols-2 gap-2">
 							<div class="space-y-1">
 								<label for="msb-binary" class="block text-[11px] font-medium text-slate-600">
-									Binárka CLI
+									CLI binary
 								</label>
 								<input
 									id="msb-binary"
@@ -451,7 +448,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="msb-image" class="block text-[11px] font-medium text-slate-600">
-								OCI obraz microVM
+								microVM OCI image
 							</label>
 							<input
 								id="msb-image"
@@ -494,7 +491,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="msb-server" class="block text-[11px] font-medium text-slate-600">
-								Lokální daemon URL (volitelné, jen localhost)
+								Local daemon URL (optional, localhost only)
 							</label>
 							<input
 								id="msb-server"
@@ -510,7 +507,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 					{/* Docker / Podman */}
 					<fieldset class="border border-slate-200 rounded-md p-4 space-y-3">
 						<legend class="px-1 text-xs font-semibold text-slate-900">
-							Kontejnerový Sandbox (Docker / Podman)
+							Container Sandbox (Docker / Podman)
 						</legend>
 						<label class="flex items-center gap-2 text-xs text-slate-700">
 							<input
@@ -519,7 +516,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 								onChange={(e) => setContainerEnabled(e.currentTarget.checked)}
 								class="rounded border-slate-300"
 							/>
-							Povolit kontejnerovou izolaci
+							Enable container isolation
 						</label>
 						<div class="grid grid-cols-2 gap-2">
 							<div class="space-y-1">
@@ -555,7 +552,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						</div>
 						<div class="space-y-1">
 							<label for="cnt-image" class="block text-[11px] font-medium text-slate-600">
-								Obraz kontejneru
+								Container image
 							</label>
 							<input
 								id="cnt-image"
@@ -597,7 +594,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 									onChange={(e) => setContainerDropCaps(e.currentTarget.checked)}
 									class="rounded border-slate-300"
 								/>
-								Zahodit všechna oprávnění (<span class="font-mono">--cap-drop=ALL</span>)
+								Drop all capabilities (<span class="font-mono">--cap-drop=ALL</span>)
 							</label>
 						</div>
 					</fieldset>
@@ -607,7 +604,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 				<div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
 					<div class="flex flex-wrap items-center gap-2">
 						<label for="preview-backend-select" class="text-xs text-slate-600">
-							Dry-run náhled:
+							Dry-run preview:
 						</label>
 						<select
 							id="preview-backend-select"
@@ -618,15 +615,15 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 							<For each={MODE_OPTIONS}>{(opt) => <option value={opt.id}>{opt.id}</option>}</For>
 						</select>
 						<select
-							aria-label="Síťová politika pro náhled"
+							aria-label="Preview network policy"
 							value={previewNetMode()}
 							onChange={(e) => setPreviewNetMode(e.currentTarget.value as NetworkPolicyMode)}
 							class="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
 						>
-							<option value="deny-all">síť: deny-all</option>
-							<option value="localhost-only">síť: localhost-only</option>
-							<option value="allowlist">síť: allowlist</option>
-							<option value="unrestricted">síť: unrestricted</option>
+							<option value="deny-all">net: deny-all</option>
+							<option value="localhost-only">net: localhost-only</option>
+							<option value="allowlist">net: allowlist</option>
+							<option value="unrestricted">net: unrestricted</option>
 						</select>
 						<button
 							type="button"
@@ -634,7 +631,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 							onClick={() => void handlePreview()}
 							class="h-8 px-3 text-xs font-medium text-slate-800 bg-slate-100 border border-slate-300 rounded-md hover:bg-slate-200 cursor-pointer disabled:opacity-50"
 						>
-							Vygenerovat náhled
+							Generate preview
 						</button>
 					</div>
 
@@ -643,7 +640,7 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 						disabled={busy()}
 						class="h-9 px-4 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 cursor-pointer disabled:opacity-50"
 					>
-						{busy() ? 'Ukládám...' : 'Uložit konfiguraci sandboxu'}
+						{busy() ? 'Saving...' : 'Save sandbox configuration'}
 					</button>
 				</div>
 			</form>
@@ -654,10 +651,10 @@ export function SandboxConfigPanel(props: SandboxConfigPanelProps) {
 					<div class="px-6 py-4 bg-slate-50 border-t border-slate-200 space-y-2.5">
 						<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
 							<span class="font-semibold text-slate-900">
-								Náhled: {p().configArtifactLabel} ({p().effectiveBackend})
+								Preview: {p().configArtifactLabel} ({p().effectiveBackend})
 							</span>
 							<span class="font-mono text-slate-500">
-								síť: {p().networkQuarantine} · požadováno: {p().requestedMode}
+								net: {p().networkQuarantine} · requested: {p().requestedMode}
 							</span>
 						</div>
 						<Show when={p().warnings.length > 0}>

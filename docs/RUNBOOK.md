@@ -1,212 +1,219 @@
-# Provozní SRE Runbook — Agent Hub Coordinator
+# Operational SRE Runbook — Agent Hub Coordinator
 
-Tento runbook slouží operátorům a SRE inženýrům pro nasazení, monitoring, zálohování a řešení incidentů v **Agent Hub Coordinatoru (v2.0)**.
-
----
-
-## 1. Požadavky na prostředí
-
-| Komponenta | Minimální požadavek | Poznámka |
-| :--- | :--- | :--- |
-| **Node.js** | `>= 26.0.0` | Vyžaduje vestavěný `node:sqlite`, `process.loadEnvFile` a `node:test`. |
-| **Git** | `>= 2.30` | Nutný pro izolované `git worktree` a hunk-level patch review. |
-| **Sandbox (volitelné)** | `srt`, `msb` (Microsandbox), `docker`/`podman`, `bwrap` nebo macOS `sandbox-exec` | V režimu `auto` hub automaticky vybere první dostupný backend dle `autoPreference`. |
-| **Lokální LLM (volitelné)** | Ollama / LM Studio (`http://127.0.0.1:11434/v1`) | Poslední offline fallback s nulovými náklady a 100% soukromím. |
-
-### Klíčové proměnné prostředí (`.env`)
-
-| Proměnná | Výchozí hodnota | Účel |
-| :--- | :--- | :--- |
-| `PORT` / `AGENT_HUB_PORT` | `3000` | Jednotný HTTP port pro Web UI, REST/SSE, `/mcp` a `/a2a` (stejný pro server i `--http`). |
-| `AGENT_HUB_HOST` | `127.0.0.1` | Síťové rozhraní pro bind (lokálně loopback `127.0.0.1`; v kontejnerovém preview `0.0.0.0`). |
-| `AGENT_HUB_HOME` | *(auto)* | Kořenová složka pro `config/agents.json`, SQLite DB a `daemon.lock` (jinak lokální repo nebo `~/.agent-hub`). |
-| `AGENT_HUB_URL` | `http://127.0.0.1:3000` | Cílová adresa centrálního HTTP daemona pro tenké `--mcp`/`--acp` bridge procesy. |
-| `APP_URL` | `http://localhost:3000` | Veřejná URL pro generování konfigurací harnessů (`agent-hub-http`) a Agent Card. |
-| `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Cesta k SQLite WAL databázi. |
-| `AGENT_HUB_TOKEN` | *(prázdné)* | Doporučeno pro produkci — vyžaduje `Authorization: Bearer <token>` na `/mcp`, `/a2a` a všech `/api/*` trasách (mimo lehký `/api/health`). |
-| `OPENROUTER_API_KEY` | *(prázdné)* | API klíč pro ToS-safe vrstvu `openrouter-free`. |
-| `AGENT_HUB_SELF` | *(prázdné)* | ID vlastního agenta pro vyloučení rekurzivní sebedelegace. |
-| `AGENT_HUB_DEBUG` | `0` | Při `1` vypisuje podrobnou diagnostiku na `stderr`. |
+This runbook supports operators and SRE engineers in deploying, monitoring, backing up, and resolving incidents in **Agent Hub Coordinator (v2.0)**.
 
 ---
 
-## 2. Standardní provozní procedury
+## 1. Environment Requirements
 
-### Spuštění a build
+| Component | Minimum Requirement | Notes |
+| :--- | :--- | :--- |
+| **Node.js** | `>= 26.0.0` | Requires built-in `node:sqlite`, `process.loadEnvFile`, and `node:test`. |
+| **Git** | `>= 2.30` | Required for isolated `git worktree` sandboxes and hunk-level patch review. |
+| **Sandbox (optional)** | `srt`, `msb` (Microsandbox), `docker`/`podman`, `bwrap`, or macOS `sandbox-exec` | In `auto` mode, the hub automatically picks the first available backend in `autoPreference`. |
+| **Local LLM (optional)** | Ollama / LM Studio (`http://127.0.0.1:11434/v1`) | Offline last-resort fallback with zero API cost and 100% local privacy. |
+
+### Key Environment Variables (`.env`)
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` / `AGENT_HUB_PORT` | `3000` | Unified HTTP port for Web UI, REST/SSE, `/mcp`, and `/a2a` (shared by server and `--http`). |
+| `AGENT_HUB_HOST` | `127.0.0.1` | Bind interface (loopback `127.0.0.1` locally; `0.0.0.0` in containerized preview). |
+| `AGENT_HUB_HOME` | *(auto)* | Root directory for `config/agents.json`, SQLite DB, and `daemon.lock` (defaults to local repo or `~/.agent-hub`). |
+| `AGENT_HUB_URL` | `http://127.0.0.1:3000` | Target URL of the central HTTP daemon for thin `--mcp`/`--acp` bridge processes. |
+| `APP_URL` | `http://localhost:3000` | Public URL used when generating harness configs (`agent-hub-http`) and the Agent Card. |
+| `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Path to the SQLite WAL database. |
+| `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
+| `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
+| `AGENT_HUB_SELF` | *(empty)* | Self-agent ID to prevent recursive self-delegation. |
+| `AGENT_HUB_DEBUG` | `0` | Set to `1` for verbose diagnostics on `stderr`. |
+
+---
+
+## 2. Standard Operating Procedures
+
+### Startup and Build
 
 ```bash
-# Vývojový běh (Express 5 + Vite middleware, singleton lockfile)
+# Development mode (Express 5 + Vite middleware, singleton lockfile)
 npm run dev
 
-# Produkční build (frontend dist/ + zkompilovaný backend dist-server/server.mjs & cli.mjs)
+# Production build (frontend dist/ + compiled backend dist-server/server.mjs & cli.mjs)
 npm run build
 npm run start:prod
 
-# Správa jednoho centrálního singleton daemona (globální bin `agent-hub` po `npm link`)
+# Manage the single central singleton daemon (global `agent-hub` bin after `npm link`)
 node dist-server/cli.mjs --start
 node dist-server/cli.mjs --status
 node dist-server/cli.mjs --stop
 
-# Kontrola statické analýzy (0 chyb, 0 varování) a unit testy
+# Static analysis (0 errors, 0 warnings) and unit tests
 npm run lint
 npm test
 ```
 
-### Rutinní zdravotní kontroly (Health & Integrity Checks)
+### Routine Health & Integrity Checks
 
 ```bash
-# 1. Živost a singleton PID centrálního HTTP serveru
+# 1. Central HTTP server liveness and singleton PID
 curl -sS http://localhost:3000/api/health
 node dist-server/cli.mjs --status
 
-# 2. Kompletní audit kryptografického SHA-256 hash-chainu logu
+# 2. Full cryptographic SHA-256 hash-chain audit
 npm run hub -- --verify-chain
 
-# 3. Aktivní zdravotní sonda CLI binárek, warm démonů a HALF-OPEN breakerů
+# 3. Active health probe across CLI binaries, warm daemons, and HALF-OPEN breakers
 npm run hub -- --health-probe
 
-# 4. Přehled telemetrie a export OpenTelemetry (OTLP/JSON)
+# 4. Telemetry summary and OpenTelemetry (OTLP/JSON) export
 npm run hub -- --stats
 npm run hub -- --export-otlp > /tmp/agent-hub-otlp.json
 
-# 5. Kontrola souladu konfigurace s ToS jednotlivých harnessů
+# 5. Verify harness configuration compliance against provider Terms of Service
 curl -sS http://localhost:3000/api/tos/audit
 ```
 
-### Zálohování a obnova
+### Backup and Restore
 
 ```bash
-# Online konzistentní záloha SQLite WAL bez zastavení serveru
+# Consistent online SQLite WAL backup without stopping the server
 sqlite3 data/agent-hub.sqlite ".backup data/backup-$(date +%F-%H%M).sqlite"
 
-# Obnova ze zálohy (při zastaveném serveru)
+# Restore from backup (while server is stopped)
 cp data/backup-YYYY-MM-DD-HHMM.sqlite data/agent-hub.sqlite
 rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 
-# Přenosná šifrovaná záloha paměti (.ahub, AES-256-GCM)
-# -> Web UI: Paměť a handoff -> Export / Import .ahub balíčku
-# nebo API: POST /api/memory/bundle/export { "passphrase": "...", "scope": "all" }
+# Portable encrypted memory archive (.ahub, AES-256-GCM)
+# -> Web UI: Memory & Handoff -> Export / Import .ahub bundle
+# or API: POST /api/memory/bundle/export { "passphrase": "...", "scope": "all" }
 ```
 
-### Rotace `AGENT_HUB_TOKEN` (bez výpadku dat)
-1. Vygeneruj nový náhodný 32B hex token: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-2. Aktualizuj `AGENT_HUB_TOKEN` v `.env` (nebo v secret manageru).
-3. Restartuj server (`SIGTERM` bezpečně ukončí `CronScheduler` i `warmPool`).
-4. Spusť `npm run hub -- --sync-harnesses --write` a zkontroluj napojené A2A peery pomocí `POST /api/federation/peers/:id/probe`.
+### Rotating `AGENT_HUB_TOKEN` (Zero Data Loss)
+1. Generate a new random 32-byte hex token: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+2. Update `AGENT_HUB_TOKEN` in `.env` (or your secret manager).
+3. Restart the server (`SIGTERM` gracefully shuts down `CronScheduler` and `warmPool`).
+4. Run `npm run hub -- --sync-harnesses --write` and verify connected A2A peers with `POST /api/federation/peers/:id/probe`.
 
 ---
 
-## 3. Incidentní Playbooky (`INC-01` až `INC-08`)
+## 3. Incident Response Playbooks
 
-### INC-01 [P2] — Otevřený Circuit Breaker nebo 429 rate-limit bouře
-- **Příznaky**: Úlohy přeskakují primárního agenta na zálohu; UI hlásí breaker `OPEN` nebo pre-handoff `>= 85 %`.
-- **Diagnostika**: `npm run hub -- --stats`, kontrola `agents[].breaker` a posledních 429 událostí v Jednotném logu.
-- **Řešení**:
-  1. Nech pracovat automatický fallback + prediktivní handoff kapsli (kontext zůstává zachován).
-  2. Po vypršení limitu u poskytovatele spusť `npm run hub -- --health-probe` nebo ručně resetuj breaker:
+### [P2] Open Circuit Breaker or 429 Rate-Limit Storm on Primary Harness
+- **Symptoms**:
+  - Tasks skip the primary agent (e.g., `claude-sub`) and route to a fallback tier.
+  - Agents & Fallbacks displays `OPEN` state with a cooldown countdown or a pre-handoff alert `>= 85%`.
+- **Diagnostics**:
+  - Inspect `/api/overview` (`agents[].breaker` and `agents[].quotaStatus`) or run `npm run hub -- --stats`.
+  - Check the Unified Event Log for the latest failure (`429`, `Retry-After`, timeout).
+- **Remediation**:
+  1. Let automatic fallback handle traffic (e.g., `antigravity` / `opencode-go` / `local-llm`) — the handoff capsule preserves context.
+  2. Once provider quota recovers, run `POST /api/health-probe` or manually reset the breaker:
      ```bash
      npm run hub -- --reset-breaker claude-sub
      ```
-- **Prevence**: Ponech `preHandoffThreshold: 0.85` a nakonfigurovaný lokální fallback (`local-llm`).
+- **Prevention**: Keep `preHandoffThreshold` at `0.85` and configure a `local-llm` fallback (Ollama) for offline continuity.
 
-### INC-02 [P2] — Úkol zablokován ToS Compliance Guardem nebo 403 u Antigravity
-- **Příznaky**: Chyba s kódem `unattended_cron_prohibited`, `git_hook_prohibited`, `same_harness_fanout_prohibited`, `unofficial_binary_or_proxy_prohibited` (Antigravity Clause 6) nebo (v režimu `strict-api-only`) `dag_fanout_prohibited` / `council_fanout_prohibited`.
-- **Diagnostika**: `curl -sS http://localhost:3000/api/tos/audit` a `curl -sS http://localhost:3000/api/queue`.
-- **Řešení**:
-  1. Pro uživatelem spuštěnou koordinaci více oficiálních CLI harnessů (`race`, `council`, `dag`, `shadow-benchmark`) použij výchozí režim `cross-harness-official-cli` — každý vendor běží max 1× souběžně a souběžná sezení se řadí do FIFO fronty (`PUT /api/tos/mode`).
-  2. Pro Google Antigravity používej výhradně neupravenou oficiální binárku `agy -p` bez OAuth shimů či raw model proxy; namísto `--agent` (~4× spotřeba 5h/týdenní kvóty od v1.5.17) preferuj instrukce v `AGENTS.md` / `SKILL.md` a zvaž nastavení `"useAiCredits": false` + vypnutí telemetrie u osobního účtu.
-  3. Při HTTP 403 lockoutu u Antigravity nespouštěj retry ani `force=true` — dle aktualizované Clause 6 se případné pozastavení týká pouze přístupu k Antigravity/Gemini CLI (bez dopadu na Gmail/Drive/Photos); před případným odvoláním zkontroluj oprávnění na `myaccount.google.com/permissions`.
-  4. V jedné roli neduplikuj dva agenty stejného předplatného; pro bezobslužný `cron` a `git-hook` používej API klíče nebo lokální vrstvy (`local-llm`, `openrouter-free`).
-- **Prevence**: Po každé úpravě `config/agents.json` ověř `/api/tos/audit` (0 kritických nálezů).
+### [P2] Task Rejected by ToS Compliance Guard or Antigravity 403 (Clause 6 / FIFO)
+- **Symptoms**:
+  - Task fails with a ToS guard error (`unattended_cron_prohibited`, `git_hook_prohibited`, `unofficial_binary_or_proxy_prohibited`, `same_harness_fanout_prohibited`, or `dag_fanout_prohibited` in `strict-api-only` mode).
+  - `/api/tos/audit` reports a violation for an unofficial binary/proxy for Antigravity, duplicate vendor agent, or warns about `--agent` (~4x quota burn).
+- **Diagnostics**: Call `GET /api/tos/audit` and `GET /api/queue`, or open the ToS & FIFO Queue panel in Harnesses & MCP App. Verify active mode (`cross-harness-official-cli` vs `strict-api-only`), unmodified `agy` binary, and absence of OAuth/proxy env vars.
+- **Remediation**:
+  1. For user-initiated multi-harness `race`, `independent_review`, `dag`, or `shadow-benchmark` runs, keep `cross-harness-official-cli` mode (max 1 concurrent run per vendor via FIFO queue via `PUT /api/tos/mode`).
+  2. For Google Antigravity, use exclusively the unmodified official `agy -p` binary without OAuth shims or raw model proxies; prefer the default agent with `AGENTS.md` / `SKILL.md` instead of `--agent` (~4x quota burn since v1.5.17) and consider `"useAiCredits": false` plus telemetry disabled on personal accounts.
+  3. On an Antigravity HTTP 403 lockout do not retry or set `force=true` — per updated Clause 6, suspension is isolated to Antigravity/Gemini CLI (without affecting Gmail/Drive/Photos); inspect `myaccount.google.com/permissions` before appealing.
+  4. Never duplicate two agents under the same consumer subscription in one role; use API keys or local tiers (`local-llm`, `openrouter-free`) for unattended `cron` and `git-hook` runs.
+- **Prevention**: After editing `config/agents.json`, run `npm test` and confirm `/api/tos/audit` reports zero critical findings.
 
-### INC-03 [P1] — Selhání Sandbox backendu (`srt` / `microsandbox` / `docker` / `bwrap`)
-- **Příznaky**: Izolovaný `coder` selže na chybějící binárce nebo zamítnutém odchozím spojení.
-- **Diagnostika**:
+### [P1] Sandbox Backend Failure (srt / microsandbox / docker / bwrap Unavailable)
+- **Symptoms**:
+  - Running the `implementer` role fails because the selected binary is missing or outbound network access is blocked inside the sandbox.
+  - The sandbox probe reports the selected backend as unavailable.
+- **Diagnostics**:
   ```bash
   curl -sS -X POST http://localhost:3000/api/sandbox/probe
   ```
-  V UI otevři **Agenti a fallbacky → Konfigurátor Sandboxu** a spusť **Náhled srt** / **Náhled microsandbox**.
-- **Řešení**:
-  1. Přepni `defaultMode` na `auto` se správným pořadím v `autoPreference`.
-  2. Při legitimní potřebě přístupu na registr balíčků přidej konkrétní doménu do `srt.allowedDomains` místo přepínání na `none`.
-- **Prevence**: Ověřuj dostupnost binárek (`which srt`, `which msb`, `which bwrap`) jako součást deploy pipeline.
+  In the UI, open **Agents & Fallbacks -> Sandbox Configurator** and run **Preview srt** / **Preview microsandbox** (`POST /api/sandbox/preview`).
+- **Remediation**:
+  1. Switch `defaultMode` to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.
+  2. If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., `registry.npmjs.org`) instead of disabling the sandbox.
+- **Prevention**: Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) binary availability (`which srt`, `which msb`, `which bwrap`) in CI/production provisioning scripts.
 
-### INC-04 [P1] — Narušený SHA-256 Hash-Chain nebo únik tajemství (DLP)
-- **Příznaky**: `verify-chain` vrátí `valid: false` a `brokenAtSeq`, nebo prudce stoupne počet DLP redakcí.
-- **Diagnostika**: `npm run hub -- --verify-chain` a kontrola práv k `data/agent-hub.sqlite`.
-- **Řešení**:
-  1. Okamžitě zálohuj `data/agent-hub.sqlite*` pro forenzní analýzu.
-  2. Rotuj jakýkoli klíč, který se objevil v promptu (i když jej DLP zamaskoval před uložením do DB).
-  3. Zkontroluj, zda do DB nezapisoval neautorizovaný skript mimo `server.ts`.
-- **Prevence**: Práva `chmod 600 data/agent-hub.sqlite`, zapnutý `AGENT_HUB_TOKEN`, pravidelné zálohy.
+### [P1] Broken SHA-256 Audit Hash-Chain or Unexpected DLP Detection
+- **Symptoms**:
+  - The Unified Event Log banner or `npm run hub -- --verify-chain` reports `valid: false` and a specific `brokenAtSeq`.
+  - Sudden spike in `totalRedactedSecrets` in the DLP summary.
+- **Diagnostics**: Call `GET /api/events/verify-chain` to pinpoint the exact sequence number of the broken row, and audit file permissions on `data/agent-hub.sqlite` for out-of-band writes outside `server.ts`.
+- **Remediation**:
+  1. Immediately capture a forensic copy of `data/agent-hub.sqlite` (+ `-wal`, `-shm`).
+  2. If a secret leaked in a prompt, rotate the affected credential at the provider right away (DLP masked it in SQLite, but it may appear in client input logs).
+- **Prevention**: Set `chmod 600 data/agent-hub.sqlite`, enable `AGENT_HUB_TOKEN`, and back up SQLite outside the working directory regularly.
 
-### INC-05 [P2] — Zaplněný SQLite WAL soubor nebo pomalá odezva DB
-- **Příznaky**: `data/agent-hub.sqlite-wal` roste nad desítky MB, `/api/overview` překračuje 500 ms.
-- **Diagnostika**: `ls -lh data/` a kontrola běžících procesů (`ps aux | grep hub`).
-- **Řešení**:
+### [P2] Growing SQLite WAL File or Slow Database Writes
+- **Symptoms**: `data/agent-hub.sqlite-wal` grows beyond tens of MB or `/api/overview` queries exceed 500 ms.
+- **Diagnostics**: Check file sizes in `data/` (`ls -lh data/`) and running processes (`ps aux | grep hub`) holding open transactions.
+- **Remediation**:
   ```bash
   sqlite3 data/agent-hub.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"
   npm run hub -- --detect-stale
   ```
-- **Prevence**: Periodicky spouštěj `--detect-stale` a při velkém provozu čistit Scout cache (`DELETE /api/cache/scout`).
+- **Prevention**: Run memory maintenance (`--detect-stale`) regularly and clear old Scout cache entries (`DELETE /api/cache/scout`).
 
-### INC-06 [P2] — Merge konflikty nebo osiřelé `git worktree` po pádu DAG vlny
-- **Příznaky**: Inspektor hunků hlásí překryv souborů; `git worktree list` ukazuje nedoklizené adresáře po `SIGKILL`.
-- **Diagnostika**: `git worktree list` a seznam `pendingApprovals` v `/api/overview`.
-- **Řešení**:
-  1. Vyřeš čekající patche v UI (selektivní hunky nebo zamítnutí staršího návrhu).
-  2. Vyčisti osiřelé metadata git worktree: `git worktree prune`.
-- **Prevence**: Ponech `abortOnFailure: true` u DAG běhů a ukončuj server čistě přes `SIGTERM`.
+### [P2] Merge Conflicts or Orphaned Git Worktrees After a Failed DAG Wave
+- **Symptoms**: The hunk inspector warns about overlapping modified files across pending tasks; `git worktree list` shows stale temporary directories after a hard process kill (`SIGKILL`).
+- **Diagnostics**: Run `git worktree list` and inspect `pendingApprovals` in `/api/overview`.
+- **Remediation**:
+  1. Resolve conflicting hunks in the UI via selective approval or reject the older patch.
+  2. Clean up orphaned worktrees left by a crash using `git worktree prune`.
+- **Prevention**: Keep `abortOnFailure: true` enabled on DAG runs and shut down the server cleanly with `SIGTERM`.
 
-### INC-07 [P3] — Nedostupný federovaný A2A peer / chyba autentizace
-- **Příznaky**: Sonda peeru vrací `unreachable` / HTTP 401; delegace padá do lokálního fallbacku.
-- **Diagnostika**:
-  - Ověř `curl -sS https://<peer>/.well-known/agent-card.json`.
-  - Zkontroluj, že server zná proměnnou prostředí uvedenou v `authEnvVar` peeru.
-- **Řešení**: Nastav/oprav env proměnnou v `.env`, restartuj server a znovu spusť sondu peeru. Do opravy ponech `fallbackToLocal: true`.
-- **Prevence**: Používej výhradně HTTPS URL mimo localhost a pravidelně testuj peery sondou.
+### [P3] Unreachable Federated A2A Peer or Auth Failure (401 / Timeout)
+- **Symptoms**: Peer probe (`POST /api/federation/peers/:id/probe`) reports `unreachable` or HTTP 401; federated tasks fall back to local execution.
+- **Diagnostics**: Verify `curl -sS https://<peer>/.well-known/agent-card.json` succeeds, confirm the server environment variable named in `authEnvVar` is set, and ensure the peer URL uses HTTPS (plain HTTP is intentionally blocked outside `localhost`/`127.0.0.1`).
+- **Remediation**: Add the missing environment variable to `.env` (e.g., `REMOTE_HUB_TOKEN=...`), restart the server, and re-run the A2A probe. Keep `fallbackToLocal: true` enabled during outages.
+- **Prevention**: Probe peer health routinely before distributed runs and rotate shared tokens on a scheduled window.
 
-### INC-08 [P3] — Překročení FinOps rozpočtu nebo zaseknutý warm démon (`opencode serve`)
-- **Příznaky**: FinOps hlásí tvrdý strop a vynucený fallback; `opencode` vrací chybu na portu `4096`.
-- **Diagnostika**: `GET /api/finops/budgets` a stav `warmPool` v `/api/overview`.
-- **Řešení**:
-  1. V UI (**Agenti a fallbacky → FinOps rozpočty**) uprav denní/týdenní strop nebo ponech bezplatnou/lokální vrstvu.
-  2. Pro zaseknutý warm démon proveď čistý restart serveru (případně ověř `lsof -i :4096`).
-- **Prevence**: Nastav `softWarnRatio: 0.8` a zapni `hardFallbackToFree`.
+### [P3] Exceeded FinOps Budget or Stuck Warm Daemon (opencode serve)
+- **Symptoms**: FinOps panel reports a hard cap hit and switches to free/local tier, or `opencode` returns a connection error on `127.0.0.1:4096`.
+- **Diagnostics**: Inspect `GET /api/finops/budgets` and `warmPool` status in `/api/overview`.
+- **Remediation**:
+  1. To raise a limit temporarily, adjust the daily/weekly cap in **Agents & Fallbacks -> FinOps Budgets**.
+  2. A clean server restart (`SIGINT`/`SIGTERM`) terminates stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).
+- **Prevention**: Configure a conservative `softWarnRatio` (`0.8`) and keep `hardFallbackToFree` enabled so budgets never overrun unexpectedly.
 
 ---
 
 ## 4. Upgrade Checklist
 
-1. Vytvoř online zálohu `data/agent-hub.sqlite`.
-2. Stáhni novou verzi kódu a spusť `npm install`.
-3. Ověř `npm run lint && npm test && npm run build`.
-4. Zkontroluj `/api/tos/audit` a `/api/sandbox/probe` po restartu.
-5. Ověř `npm run hub -- --verify-chain` (`valid: true`).
+1. Create an online backup of `data/agent-hub.sqlite`.
+2. Pull the updated source code and run `npm install`.
+3. Verify `npm run lint && npm test && npm run build`.
+4. Check `/api/tos/audit` and `/api/sandbox/probe` after restarting.
+5. Verify `npm run hub -- --verify-chain` returns `valid: true`.
 
 ---
 
-## 5. Upgrade a rollback (kanonická migrace v2)
+## 5. Upgrade and Rollback (Canonical v2 Migration)
 
-Před převodem starších databázových záznamů (`coder`, `council`, `pi-agent`, `github-copilot`) vytvoří `HubStore` automaticky atomický snapshot databáze pomocí `VACUUM INTO` do souboru `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak`.
+Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`), `HubStore` automatically creates an atomic database snapshot using `VACUUM INTO` at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak`.
 
-### Postup bezpečného rollbacku na předchozí verzi
+### Safe Rollback Procedure
 
-1. Zastav běžící daemon a bridge procesy:
+1. Stop the running daemon and bridge processes:
    ```bash
    npm run hub -- --stop
    ```
-2. Vrať kód (a případnou upravenou konfiguraci) na původní revizi, například:
+2. Revert the code (and any updated configuration) to the previous revision, for example:
    ```bash
    git revert <commit-sha>
    ```
-3. Obnov databázi ze snapshotu před migrací a odstraň případné WAL soubory nové verze:
+3. Restore the database from the pre-migration snapshot and remove any WAL files from the newer version:
    ```bash
    rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
    cp data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak data/agent-hub.sqlite
    ```
-4. Spusť daemon znovu a obnov Web UI / MCP / ACP klienty.
+4. Restart the daemon and reconnect Web UI / MCP / ACP clients.
 
-### Nesoulad `apiVersion`
+### `apiVersion` Mismatch
 
-Pokud klient nebo CLI bridge ohlásí nesoulad `apiVersion` oproti běžícímu daemonu, zastav starý daemon příkazem `npm run hub -- --stop` a spusť požadovanou operaci znovu (daemon se automaticky nastartuje v aktuální verzi).
+If a client or CLI bridge reports an `apiVersion` mismatch against the running daemon, stop the old daemon with `npm run hub -- --stop` and re-run the command (the daemon will automatically start at the current version).

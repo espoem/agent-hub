@@ -32,17 +32,17 @@ const HARNESS_OPTIONS: Array<{ id: HarnessId; label: string }> = [
 	{ id: 'copilot', label: 'GitHub Copilot' },
 	{ id: 'amp', label: 'Amp' },
 	{ id: 'codex', label: 'Codex' },
-	{ id: 'local-llm', label: 'Lokální LLM (Ollama / LM Studio)' },
+	{ id: 'local-llm', label: 'Local LLM (Ollama / LM Studio)' },
 	{ id: 'ui', label: 'Agent Hub UI' },
 ];
 
 const STATE_LABELS: Record<string, { text: string; tone: string }> = {
-	completed: { text: 'Dokončeno', tone: 'text-emerald-700' },
-	'input-required': { text: 'Čeká na schválení', tone: 'text-amber-700' },
-	working: { text: 'Běží', tone: 'text-blue-700' },
-	failed: { text: 'Selhalo', tone: 'text-red-700' },
-	canceled: { text: 'Zrušeno', tone: 'text-slate-500' },
-	submitted: { text: 'Odesláno', tone: 'text-slate-600' },
+	completed: { text: 'Completed', tone: 'text-emerald-700' },
+	'input-required': { text: 'Awaiting Approval', tone: 'text-amber-700' },
+	working: { text: 'Running', tone: 'text-blue-700' },
+	failed: { text: 'Failed', tone: 'text-red-700' },
+	canceled: { text: 'Canceled', tone: 'text-slate-500' },
+	submitted: { text: 'Submitted', tone: 'text-slate-600' },
 };
 
 export function OverviewView(props: OverviewViewProps) {
@@ -67,7 +67,7 @@ export function OverviewView(props: OverviewViewProps) {
 	const [revisionNote, setRevisionNote] = createSignal('');
 	const [reviewBusy, setReviewBusy] = createSignal(false);
 
-	// IDEA-13 & IDEA-15: Parsed hunks & live worktree conflicts for active task
+	// Parsed hunks & live worktree conflicts for active task
 	const [parsedFiles, setParsedFiles] = createSignal<ParsedPatchFile[]>([]);
 	const [selectedHunkIds, setSelectedHunkIds] = createSignal<string[]>([]);
 	const [liveConflicts, setLiveConflicts] = createSignal<WorktreeConflict[]>([]);
@@ -158,7 +158,7 @@ export function OverviewView(props: OverviewViewProps) {
 			handleRoleChange(rendered.recommendedRole);
 			setPrompt(rendered.renderedPrompt);
 			setLastFeedback(
-				`Načtena MCP šablona "${rendered.title}" pro roli ${rendered.recommendedRole}.`,
+				`Loaded MCP template "${rendered.title}" for role ${rendered.recommendedRole}.`,
 			);
 		} catch (err) {
 			setFormError(toErrorMessage(err));
@@ -168,7 +168,7 @@ export function OverviewView(props: OverviewViewProps) {
 	const handleClearCache = async () => {
 		try {
 			const res = await clearScoutCache();
-			setLastFeedback(`Scout cache vyčištěna (${res.cleared} záznamů).`);
+			setLastFeedback(`Scout cache cleared (${res.cleared} entries).`);
 			await props.onRefresh();
 		} catch (err) {
 			setFormError(toErrorMessage(err));
@@ -181,7 +181,7 @@ export function OverviewView(props: OverviewViewProps) {
 		setLastFeedback(null);
 
 		if (!prompt().trim()) {
-			setFormError('Zadej popis úkolu pro vybranou roli.');
+			setFormError('Enter a task description for the selected role.');
 			return;
 		}
 
@@ -210,18 +210,18 @@ export function OverviewView(props: OverviewViewProps) {
 			}
 			if (res.result?.cacheHit) {
 				setLastFeedback(
-					`Scout Cache HIT (${res.result.durationMs ?? 1} ms) — výsledek vrácen bez čerpání kvót.`,
+					`Scout Cache HIT (${res.result.durationMs ?? 1} ms) — returned without consuming quotas.`,
 				);
 			} else if (res.task.state === 'input-required') {
 				const gateNote = res.result?.gateReport
 					? ` · Test & Lint Gate: ${res.result.gateReport.passed ? 'PASS' : 'FAIL'}`
 					: '';
 				setLastFeedback(
-					`Úkol ${res.task.id.slice(0, 8)} vygeneroval diff přes ${res.task.handledBy ?? 'fallback'}${gateNote} a čeká na schválení.`,
+					`Task ${res.task.id.slice(0, 8)} generated a diff via ${res.task.handledBy ?? 'fallback'}${gateNote} and is awaiting approval.`,
 				);
 			} else {
 				setLastFeedback(
-					`Úkol dokončen přes ${res.task.handledBy ?? 'router'}${res.result?.preHandoffTriggered ? ' (prediktivní 85 % pre-handoff aktivován)' : ''}.`,
+					`Task completed via ${res.task.handledBy ?? 'router'}${res.result?.preHandoffTriggered ? ' (predictive 85% pre-handoff triggered)' : ''}.`,
 				);
 			}
 			await props.onRefresh();
@@ -253,10 +253,10 @@ export function OverviewView(props: OverviewViewProps) {
 			setLastFeedback(
 				res.message
 					|| (action === 'approve'
-						? 'Patch byl schválen.'
+						? 'Patch approved.'
 						: action === 'reject'
-							? 'Patch byl zamítnut.'
-							: 'Revize diffu dokončena.'),
+							? 'Patch rejected.'
+							: 'Diff revision completed.'),
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -268,44 +268,44 @@ export function OverviewView(props: OverviewViewProps) {
 
 	return (
 		<div class="space-y-8">
-			{/* Predictive Pre-Handoff Inline Alert (IDEA-01) */}
+			{/* Predictive Pre-Handoff Inline Alert */}
 			<Show when={props.data.preHandoffAlerts.length > 0}>
 				<div
 					role="status"
 					class="bg-amber-50 border border-amber-200 rounded-lg px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900"
 				>
 					<div>
-						<strong class="font-semibold">Prediktivní pre-handoff (&ge; 85 % kvóty):</strong>{' '}
+						<strong class="font-semibold">Predictive pre-handoff (&ge; 85% quota):</strong>{' '}
 						{props.data.preHandoffAlerts
-							.map((a) => `${a.agentId} (${a.used}/${a.max}, ${Math.round(a.utilization * 100)} %)`)
+							.map((a) => `${a.agentId} (${a.used}/${a.max}, ${Math.round(a.utilization * 100)}%)`)
 							.join(', ')}{' '}
-						— komprimovaná handoff kapsle je připravena pro plynulé převzetí dalším harnessem.
+						— a compacted handoff capsule is ready for seamless takeover by the next harness.
 					</div>
 					<button
 						type="button"
 						onClick={() => props.onNavigate('memory')}
 						class="font-medium text-amber-950 underline whitespace-nowrap shrink-0 cursor-pointer"
 					>
-						Otevřít handoff kapsle
+						Open handoff capsules
 					</button>
 				</div>
 			</Show>
 
 			{/* KPI Summary Strip */}
-			<section aria-label="Přehledové metriky" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+			<section aria-label="Overview metrics" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
 				<div class="bg-white border border-slate-200 rounded-lg p-5">
-					<div class="text-xs font-medium text-slate-500">Zdravé vrstvy agentů</div>
+					<div class="text-xs font-medium text-slate-500">Healthy Agent Layers</div>
 					<div class="mt-2 flex items-baseline gap-2">
 						<span class="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
 							{healthyAgentsCount()}/{props.data.backends.length}
 						</span>
-						<span class="text-xs text-emerald-700">aktivní</span>
+						<span class="text-xs text-emerald-700">active</span>
 					</div>
-					<div class="mt-1 text-xs text-slate-500">vč. lokálního LLM · WAL SQLite</div>
+					<div class="mt-1 text-xs text-slate-500">incl. local LLM · WAL SQLite</div>
 				</div>
 
 				<div class="bg-white border border-slate-200 rounded-lg p-5">
-					<div class="text-xs font-medium text-slate-500">Čeká na schválení (INPUT_REQUIRED)</div>
+					<div class="text-xs font-medium text-slate-500">Awaiting Approval (INPUT_REQUIRED)</div>
 					<div class="mt-2 flex items-baseline gap-2">
 						<span class="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
 							{props.data.pendingApprovals.length}
@@ -313,7 +313,7 @@ export function OverviewView(props: OverviewViewProps) {
 						<span
 							class={`text-xs ${props.data.pendingApprovals.length > 0 ? 'text-amber-700' : 'text-slate-500'}`}
 						>
-							{props.data.pendingApprovals.length > 0 ? 'vyžaduje review' : 'čistá fronta'}
+							{props.data.pendingApprovals.length > 0 ? 'needs review' : 'clean queue'}
 						</span>
 					</div>
 					<div class="mt-1 text-xs text-slate-500">git worktree · OS sandbox</div>
@@ -325,24 +325,24 @@ export function OverviewView(props: OverviewViewProps) {
 						<span class="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
 							{props.data.scoutCache.totalHits}
 						</span>
-						<span class="text-xs text-emerald-700">zásahů</span>
+						<span class="text-xs text-emerald-700">hits</span>
 					</div>
 					<div class="mt-1 flex items-center justify-between text-xs text-slate-500">
-						<span class="tabular-nums">{props.data.scoutCache.entries} uložených dotazů</span>
+						<span class="tabular-nums">{props.data.scoutCache.entries} cached queries</span>
 						<Show when={props.data.scoutCache.entries > 0}>
 							<button
 								type="button"
 								onClick={handleClearCache}
 								class="text-blue-700 hover:underline cursor-pointer"
 							>
-								Vyčistit
+								Clear
 							</button>
 						</Show>
 					</div>
 				</div>
 
 				<div class="bg-white border border-slate-200 rounded-lg p-5">
-					<div class="text-xs font-medium text-slate-500">Integrita logu &amp; DLP</div>
+					<div class="text-xs font-medium text-slate-500">Log Integrity &amp; DLP</div>
 					<div class="mt-2 flex items-baseline gap-2">
 						<span class="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
 							{props.data.chainSummary.checkedCount}
@@ -350,11 +350,11 @@ export function OverviewView(props: OverviewViewProps) {
 						<span
 							class={`text-xs ${props.data.chainSummary.valid ? 'text-emerald-700' : 'text-red-700'}`}
 						>
-							{props.data.chainSummary.valid ? 'SHA-256 OK' : 'porušeno'}
+							{props.data.chainSummary.valid ? 'SHA-256 OK' : 'broken'}
 						</span>
 					</div>
 					<div class="mt-1 text-xs text-slate-500 font-mono tabular-nums">
-						DLP redakcí: {props.data.dlpSummary.totalRedactedSecrets} · Node{' '}
+						DLP redactions: {props.data.dlpSummary.totalRedactedSecrets} · Node{' '}
 						{props.data.runtime.nodeVersion}
 					</div>
 				</div>
@@ -366,23 +366,21 @@ export function OverviewView(props: OverviewViewProps) {
 				<section class="xl:col-span-5 bg-white border border-slate-200 rounded-lg p-6">
 					<div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">
-								Delegovat úkol do vrstvy agentů
-							</h2>
+							<h2 class="text-base font-semibold text-slate-900">Delegate Task to Agent Layer</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Automatický fallback, Scout cache, MCP šablony a izolace zápisů
+								Automatic fallback, Scout cache, MCP templates, and write isolation
 							</p>
 						</div>
 					</div>
 
 					<form onSubmit={handleDispatch} class="mt-5 space-y-4">
-						{/* IDEA-24: Reusable MCP Prompt Template Picker */}
+						{/* Reusable MCP Prompt Template Picker */}
 						<div>
 							<label
 								for="dispatch-template"
 								class="block text-xs font-medium text-slate-700 mb-1.5"
 							>
-								Šablona workflow (MCP Prompts)
+								Workflow Template (MCP Prompts)
 							</label>
 							<select
 								id="dispatch-template"
@@ -390,7 +388,7 @@ export function OverviewView(props: OverviewViewProps) {
 								onChange={(e) => void handleApplyTemplate(e.currentTarget.value)}
 								class="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 							>
-								<option value="">Vlastní zadání (bez šablony)</option>
+								<option value="">Custom prompt (no template)</option>
 								<For each={props.data.promptTemplates} keyed={(t) => t.id}>
 									{(tpl) => (
 										<option value={tpl().id} selected={selectedTemplateId() === tpl().id}>
@@ -404,7 +402,7 @@ export function OverviewView(props: OverviewViewProps) {
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 							<div>
 								<label for="dispatch-role" class="block text-xs font-medium text-slate-700 mb-1.5">
-									Role a strategie
+									Role &amp; Strategy
 								</label>
 								<select
 									id="dispatch-role"
@@ -427,7 +425,7 @@ export function OverviewView(props: OverviewViewProps) {
 									for="dispatch-harness"
 									class="block text-xs font-medium text-slate-700 mb-1.5"
 								>
-									Zdrojový harness
+									Source Harness
 								</label>
 								<select
 									id="dispatch-harness"
@@ -444,7 +442,7 @@ export function OverviewView(props: OverviewViewProps) {
 
 						<div>
 							<label for="dispatch-context" class="block text-xs font-medium text-slate-700 mb-1.5">
-								Sdílený kontext (session / contextId)
+								Shared Context (session / contextId)
 							</label>
 							<input
 								id="dispatch-context"
@@ -458,28 +456,28 @@ export function OverviewView(props: OverviewViewProps) {
 
 						<div>
 							<label for="dispatch-prompt" class="block text-xs font-medium text-slate-700 mb-1.5">
-								Zadání pro agenty
+								Task Prompt
 							</label>
 							<textarea
 								id="dispatch-prompt"
 								rows={4}
 								value={prompt()}
 								onInput={(e) => setPrompt(e.currentTarget.value)}
-								placeholder="Např.: Přidej validaci TTL do sdílené paměti nebo ověř rychlý read-only dotaz v roli scout..."
+								placeholder="e.g., Add TTL validation to shared memory or run a fast read-only query in scout role..."
 								class="w-full p-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
 							/>
 						</div>
 
 						<div>
 							<label for="dispatch-files" class="block text-xs font-medium text-slate-700 mb-1.5">
-								Cílové soubory pro Routing Policy DSL (volitelné, čárkou oddělené)
+								Target Files for Routing Policy DSL (optional, comma-separated)
 							</label>
 							<input
 								id="dispatch-files"
 								type="text"
 								value={targetFilesRaw()}
 								onInput={(e) => setTargetFilesRaw(e.currentTarget.value)}
-								placeholder="Např.: src/core/security.ts, src/auth/oauth.ts"
+								placeholder="e.g., src/core/security.ts, src/auth/oauth.ts"
 								class="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 							/>
 						</div>
@@ -493,9 +491,9 @@ export function OverviewView(props: OverviewViewProps) {
 									class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
 								/>
 								<span>
-									Izolovaný git worktree + OS sandbox
+									Isolated git worktree + OS sandbox
 									<span class="block text-xs text-slate-500">
-										Zápisy nikdy nemění hlavní větev přímo.
+										Writes never modify the main branch directly.
 									</span>
 								</span>
 							</label>
@@ -507,7 +505,7 @@ export function OverviewView(props: OverviewViewProps) {
 									onChange={(e) => setRequireApproval(e.currentTarget.checked)}
 									class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
 								/>
-								<span>Vyžadovat lidské schválení diffu (INPUT_REQUIRED)</span>
+								<span>Require human diff approval (INPUT_REQUIRED)</span>
 							</label>
 
 							<Show when={isolate()}>
@@ -519,10 +517,9 @@ export function OverviewView(props: OverviewViewProps) {
 										class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
 									/>
 									<span>
-										Automatický Test &amp; Lint Gate před review
+										Automatic Test &amp; Lint Gate before review
 										<span class="block text-xs text-slate-500">
-											Ověří lint/test v izolovaném worktree (při selhání 1 automatický pokus o
-											opravu).
+											Runs lint/test inside the isolated worktree (1 auto-fix retry on failure).
 										</span>
 									</span>
 								</label>
@@ -536,10 +533,9 @@ export function OverviewView(props: OverviewViewProps) {
 									class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
 								/>
 								<span>
-									Simulovat dosažení limitu primárního agenta (429)
+									Simulate primary agent rate limit (429)
 									<span class="block text-xs text-slate-500">
-										Ověří automatický fallback řetězec, otevření breakeru a komprimovanou handoff
-										kapsli.
+										Verifies automatic fallback chain, breaker trip, and compacted handoff capsule.
 									</span>
 								</span>
 							</label>
@@ -553,9 +549,10 @@ export function OverviewView(props: OverviewViewProps) {
 										class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
 									/>
 									<span>
-										Obnovit bez Scout Semantic Cache
+										Refresh without Scout Semantic Cache
 										<span class="block text-xs text-slate-500">
-											Výchozí režim vrací opakovaný read-only dotaz nad stejným git tree pod 10 ms.
+											Default mode serves repeated read-only queries on the same git tree under 10
+											ms.
 										</span>
 									</span>
 								</label>
@@ -580,8 +577,8 @@ export function OverviewView(props: OverviewViewProps) {
 								<Show when={lastPolicyDecision()}>
 									{(pd) => (
 										<div class="font-mono text-[11px] text-emerald-900">
-											Politika: {pd().matchedRuleName ?? 'výchozí'} · role={pd().effectiveRole} ·
-											síť={pd().networkPolicy.mode}
+											Policy: {pd().matchedRuleName ?? 'default'} · role={pd().effectiveRole} · net=
+											{pd().networkPolicy.mode}
 										</div>
 									)}
 								</Show>
@@ -590,7 +587,7 @@ export function OverviewView(props: OverviewViewProps) {
 
 						<div class="pt-2 flex items-center justify-between gap-3">
 							<span class="text-xs text-slate-500 truncate">
-								Řetězec:{' '}
+								Chain:{' '}
 								<span class="font-mono text-slate-700">
 									{(
 										props.data.roleProfiles[role()]?.backends
@@ -606,7 +603,7 @@ export function OverviewView(props: OverviewViewProps) {
 								disabled={submitting()}
 								class="px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
 							>
-								{submitting() ? 'Spouštím...' : 'Spustit úkol'}
+								{submitting() ? 'Dispatching...' : 'Run Task'}
 							</button>
 						</div>
 					</form>
@@ -616,10 +613,9 @@ export function OverviewView(props: OverviewViewProps) {
 				<section class="xl:col-span-7 bg-white border border-slate-200 rounded-lg p-6">
 					<div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">Detail úkolu a kontrola patche</h2>
+							<h2 class="text-base font-semibold text-slate-900">Task Detail &amp; Patch Review</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Lidské schválení izolovaného diffu (A2A TASK_STATE_INPUT_REQUIRED / MCP
-								review_patch)
+								Human approval of isolated diff (A2A TASK_STATE_INPUT_REQUIRED / MCP review_patch)
 							</p>
 						</div>
 						<Show when={activeTask()}>
@@ -641,7 +637,8 @@ export function OverviewView(props: OverviewViewProps) {
 						when={activeTask()}
 						fallback={
 							<div class="py-12 text-center text-sm text-slate-500">
-								Zatím nebyl spuštěn žádný úkol. Vyplň zadání vlevo a spusť koordinaci agentů.
+								No tasks dispatched yet. Fill out the prompt on the left to start agent
+								coordination.
 							</div>
 						}
 					>
@@ -655,33 +652,35 @@ export function OverviewView(props: OverviewViewProps) {
 										·
 									</span>
 									<span>
-										Zdroj: <strong class="font-mono text-slate-800">{task().sourceHarness}</strong>
+										Source: <strong class="font-mono text-slate-800">{task().sourceHarness}</strong>
 									</span>
 									<span aria-hidden="true" class="text-slate-300">
 										·
 									</span>
 									<span>
-										Zpracoval:{' '}
-										<strong class="font-mono text-slate-800">{task().handledBy ?? 'čeká'}</strong>
+										Handled by:{' '}
+										<strong class="font-mono text-slate-800">
+											{task().handledBy ?? 'pending'}
+										</strong>
 									</span>
 									<span aria-hidden="true" class="text-slate-300">
 										·
 									</span>
 									<span>
-										Kontext: <strong class="font-mono text-slate-800">{task().contextId}</strong>
+										Context: <strong class="font-mono text-slate-800">{task().contextId}</strong>
 									</span>
 								</div>
 
 								<Show when={task().outputText}>
 									<div>
-										<div class="text-xs font-medium text-slate-500 mb-1.5">Výstup agenta</div>
+										<div class="text-xs font-medium text-slate-500 mb-1.5">Agent Output</div>
 										<pre class="p-3.5 text-xs leading-relaxed bg-slate-50 border border-slate-200 rounded-md text-slate-800 whitespace-pre-wrap overflow-x-auto max-h-48">
 											{task().outputText}
 										</pre>
 									</div>
 								</Show>
 
-								{/* IDEA-09: Test & Lint Gate Report */}
+								{/* Test & Lint Gate Report */}
 								<Show when={task().pending?.gateReport}>
 									{(gate) => (
 										<div
@@ -693,12 +692,12 @@ export function OverviewView(props: OverviewViewProps) {
 										>
 											<div class="flex items-center justify-between gap-2 font-medium">
 												<span>
-													Verifikační brána (Test &amp; Lint Gate):{' '}
+													Verification Gate (Test &amp; Lint Gate):{' '}
 													<strong class="font-mono">{gate().passed ? 'PASS' : 'FAIL'}</strong>
-													<Show when={gate().retried}> · po automatické opravě</Show>
+													<Show when={gate().retried}> · after auto-fix retry</Show>
 												</span>
 												<Show when={task().pending?.networkPolicy}>
-													{(np) => <span class="font-mono text-[11px]">Síť: {np().mode}</span>}
+													{(np) => <span class="font-mono text-[11px]">Net: {np().mode}</span>}
 												</Show>
 											</div>
 											<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[11px]">
@@ -717,7 +716,7 @@ export function OverviewView(props: OverviewViewProps) {
 									)}
 								</Show>
 
-								{/* IDEA-15: Worktree Conflict Detection Banner */}
+								{/* Worktree Conflict Detection Banner */}
 								<Show
 									when={
 										(liveConflicts().length > 0
@@ -730,7 +729,7 @@ export function OverviewView(props: OverviewViewProps) {
 										role="alert"
 										class="p-3 text-xs bg-amber-50 border border-amber-300 rounded-md text-amber-950 space-y-1"
 									>
-										<div class="font-semibold">Detekována kolize souběžných git worktree úloh</div>
+										<div class="font-semibold">Concurrent git worktree collision detected</div>
 										<For
 											each={
 												liveConflicts().length > 0
@@ -752,11 +751,11 @@ export function OverviewView(props: OverviewViewProps) {
 									<div>
 										<div class="flex items-center justify-between mb-1.5">
 											<span class="text-xs font-medium text-slate-500">
-												Navržený Git Diff (Hunk-Level Review)
+												Proposed Git Diff (Hunk-Level Review)
 											</span>
 											<Show when={totalHunksCount() > 0}>
 												<span class="text-xs font-mono text-slate-600 tabular-nums">
-													Vybráno {selectedHunkIds().length}/{totalHunksCount()} hunků
+													Selected {selectedHunkIds().length}/{totalHunksCount()} hunks
 												</span>
 											</Show>
 										</div>
@@ -817,14 +816,14 @@ export function OverviewView(props: OverviewViewProps) {
 									<div class="pt-3 border-t border-slate-100 space-y-3">
 										<div class="flex flex-col sm:flex-row gap-2">
 											<label for="patch-revision-input" class="sr-only">
-												Připomínka k revizi patche
+												Patch revision feedback
 											</label>
 											<input
 												id="patch-revision-input"
 												type="text"
 												value={revisionNote()}
 												onInput={(e) => setRevisionNote(e.currentTarget.value)}
-												placeholder="Volitelná připomínka k revizi v témže worktree..."
+												placeholder="Optional revision feedback in the same worktree..."
 												class="flex-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
 											/>
 											<button
@@ -833,7 +832,7 @@ export function OverviewView(props: OverviewViewProps) {
 												onClick={() => handleReviewAction(task().id, 'revise')}
 												class="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 											>
-												Revidovat diff
+												Revise diff
 											</button>
 										</div>
 
@@ -847,8 +846,8 @@ export function OverviewView(props: OverviewViewProps) {
 												class="px-4 py-2 text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
 											>
 												{totalHunksCount() > 0
-													? `Schválit vybrané hunky (${selectedHunkIds().length}/${totalHunksCount()})`
-													: 'Schválit patch'}
+													? `Approve selected hunks (${selectedHunkIds().length}/${totalHunksCount()})`
+													: 'Approve patch'}
 											</button>
 											<button
 												type="button"
@@ -856,7 +855,7 @@ export function OverviewView(props: OverviewViewProps) {
 												onClick={() => handleReviewAction(task().id, 'reject')}
 												class="px-4 py-2 text-sm font-medium text-red-700 bg-white border border-red-300 hover:bg-red-50 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
 											>
-												Zamítnout a uklidit
+												Reject &amp; clean up
 											</button>
 										</div>
 									</div>
@@ -870,25 +869,25 @@ export function OverviewView(props: OverviewViewProps) {
 			{/* Recent Tasks Table */}
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-					<h2 class="text-base font-semibold text-slate-900">Historie úkolů</h2>
+					<h2 class="text-base font-semibold text-slate-900">Task History</h2>
 					<button
 						type="button"
 						onClick={() => props.onNavigate('events')}
 						class="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
 					>
-						Otevřít jednotný log
+						Open unified log
 					</button>
 				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full text-left border-collapse">
 						<thead>
 							<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-								<th class="py-2.5 px-4">ID úkolu</th>
+								<th class="py-2.5 px-4">Task ID</th>
 								<th class="py-2.5 px-4">Role</th>
-								<th class="py-2.5 px-4">Zdroj / Zpracoval</th>
-								<th class="py-2.5 px-4">Kontext</th>
-								<th class="py-2.5 px-4">Stav</th>
-								<th class="py-2.5 px-4 text-right">Akce</th>
+								<th class="py-2.5 px-4">Source / Handled by</th>
+								<th class="py-2.5 px-4">Context</th>
+								<th class="py-2.5 px-4">Status</th>
+								<th class="py-2.5 px-4 text-right">Actions</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 text-sm">
@@ -916,7 +915,7 @@ export function OverviewView(props: OverviewViewProps) {
 													onClick={() => setSelectedTaskId(task().id)}
 													class="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
 												>
-													Zobrazit detail
+													View detail
 												</button>
 											</td>
 										</tr>

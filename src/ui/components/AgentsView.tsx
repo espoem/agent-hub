@@ -35,9 +35,9 @@ export function AgentsView(props: AgentsViewProps) {
 	const [editHardFallback, setEditHardFallback] = createSignal(true);
 	const [budgetSaving, setBudgetSaving] = createSignal(false);
 
-	// IDEA-07: Routing Policy DSL tester & creator
+	// Routing Policy DSL tester & creator
 	const [policyTestPrompt, setPolicyTestPrompt] = createSignal(
-		'Uprav OAuth tokeny v src/core/security.ts',
+		'Update OAuth tokens in src/core/security.ts',
 	);
 	const [policyTestFiles, setPolicyTestFiles] = createSignal('src/core/security.ts');
 	const [policyDecision, setPolicyDecision] = createSignal<RoutingPolicyDecision | null>(null);
@@ -48,9 +48,9 @@ export function AgentsView(props: AgentsViewProps) {
 	const [newRuleReason, setNewRuleReason] = createSignal('');
 	const [policyBusy, setPolicyBusy] = createSignal(false);
 
-	// IDEA-25: Shadow A/B Benchmark
+	// Shadow A/B Benchmark
 	const [benchPrompt, setBenchPrompt] = createSignal(
-		'Navrhni robustní retry logiku pro cross-harness handoff',
+		'Design robust retry logic for cross-harness handoff',
 	);
 	const [benchAgentA, setBenchAgentA] = createSignal('local-simulator');
 	const [benchAgentB, setBenchAgentB] = createSignal('local-llm');
@@ -61,7 +61,7 @@ export function AgentsView(props: AgentsViewProps) {
 		setBusyKey(agentId);
 		setNotice(null);
 		try {
-			const res = await tripBreaker(agentId, 'Simulovaný 429 rate-limit / výpadek harnessu');
+			const res = await tripBreaker(agentId, 'Simulated 429 rate-limit / harness outage');
 			setNotice(res.message);
 			await props.onRefresh();
 		} catch (err) {
@@ -93,7 +93,7 @@ export function AgentsView(props: AgentsViewProps) {
 			setProbeResults(res.results);
 			setProbeAt(res.probedAt);
 			const healthy = res.results.filter((r) => r.status === 'healthy').length;
-			setNotice(`Zdravotní sonda dokončena: ${healthy}/${res.results.length} vrstev připraveno.`);
+			setNotice(`Health probe complete: ${healthy}/${res.results.length} layers ready.`);
 			await props.onRefresh();
 		} catch (err) {
 			setNotice(toErrorMessage(err));
@@ -127,7 +127,7 @@ export function AgentsView(props: AgentsViewProps) {
 				hardFallbackToFree: editHardFallback(),
 			});
 			setNotice(
-				`Rozpočtový strop pro ${editHarness()} uložen ($${daily.toFixed(2)}/den, $${weekly.toFixed(2)}/týden).`,
+				`Budget cap for ${editHarness()} saved ($${daily.toFixed(2)}/day, $${weekly.toFixed(2)}/week).`,
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -183,7 +183,7 @@ export function AgentsView(props: AgentsViewProps) {
 			});
 			setNewRuleName('');
 			setNewRuleReason('');
-			setNotice('Routing politika byla uložena do SQLite.');
+			setNotice('Routing policy saved to SQLite.');
 			await props.onRefresh();
 		} catch (err) {
 			setNotice(toErrorMessage(err));
@@ -196,7 +196,7 @@ export function AgentsView(props: AgentsViewProps) {
 		setNotice(null);
 		try {
 			await deleteRoutingPolicyApi(id);
-			setNotice(`Politika ${id} odstraněna.`);
+			setNotice(`Policy ${id} removed.`);
 			await props.onRefresh();
 		} catch (err) {
 			setNotice(toErrorMessage(err));
@@ -216,7 +216,7 @@ export function AgentsView(props: AgentsViewProps) {
 				isolate: benchIsolate(),
 			});
 			setNotice(
-				`Shadow A/B Benchmark dokončen: vítěz ${res.benchmark.winner} — ${res.benchmark.verdict}`,
+				`Shadow A/B Benchmark complete: winner ${res.benchmark.winner} — ${res.benchmark.verdict}`,
 			);
 			await props.onRefresh();
 		} catch (err) {
@@ -242,12 +242,11 @@ export function AgentsView(props: AgentsViewProps) {
 				<div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							Role a vrstvené fallback strategie
+							Roles &amp; Layered Fallback Strategies
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Všechny role mají zařazenu offline vrstvu{' '}
-							<code class="font-mono text-slate-700">local-llm</code> (Ollama / LM Studio) před
-							simulátorem
+							All roles include an offline <code class="font-mono text-slate-700">local-llm</code>{' '}
+							(Ollama / LM Studio) layer before the simulator
 						</p>
 					</div>
 					<div class="flex items-center gap-2.5">
@@ -257,7 +256,7 @@ export function AgentsView(props: AgentsViewProps) {
 							onClick={() => void handleRunProbe()}
 							class="px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 						>
-							{probeBusy() ? 'Sondování...' : 'Spustit zdravotní sondu'}
+							{probeBusy() ? 'Probing...' : 'Run health probe'}
 						</button>
 						<button
 							type="button"
@@ -265,7 +264,7 @@ export function AgentsView(props: AgentsViewProps) {
 							onClick={() => handleReset('all')}
 							class="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
 						>
-							Resetovat všechny breakery
+							Reset all breakers
 						</button>
 					</div>
 				</div>
@@ -297,7 +296,7 @@ export function AgentsView(props: AgentsViewProps) {
 													{(np) => (
 														<>
 															<span class="text-slate-300">·</span>
-															<span class="font-mono text-xs text-slate-700">síť: {np().mode}</span>
+															<span class="font-mono text-xs text-slate-700">net: {np().mode}</span>
 														</>
 													)}
 												</Show>
@@ -310,26 +309,26 @@ export function AgentsView(props: AgentsViewProps) {
 												when={entry()[1].strategy === 'council'}
 												fallback={<span>{(entry()[1].backends ?? []).join(' -> ')}</span>}
 											>
-												<div>členové: {(entry()[1].members ?? []).join(', ')}</div>
+												<div>members: {(entry()[1].members ?? []).join(', ')}</div>
 												<div class="text-slate-500 mt-0.5">
-													syntéza: {(entry()[1].synthesizer ?? []).join(' -> ')}
+													synthesizer: {(entry()[1].synthesizer ?? []).join(' -> ')}
 												</div>
 											</Show>
 										</div>
 									</div>
 
-									{/* IDEA-12: Adaptive EWMA ranking row */}
+									{/* Adaptive EWMA ranking row */}
 									<Show when={adaptive().length > 0}>
 										<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-500 bg-slate-50 px-3 py-1.5 rounded border border-slate-100">
 											<span class="font-sans font-medium text-slate-600">
-												Adaptivní EWMA pořadí:
+												Adaptive EWMA ranking:
 											</span>
 											<For each={adaptive()} keyed={(sc) => sc.agentId}>
 												{(sc, idx) => (
 													<span class="tabular-nums">
 														{idx() + 1}. <strong class="text-slate-800">{sc().agentId}</strong> (
-														{Math.round(sc().score * 100)} b ·{' '}
-														{Math.round(sc().ewmaSuccessRate * 100)} % ok
+														{Math.round(sc().score * 100)} pts ·{' '}
+														{Math.round(sc().ewmaSuccessRate * 100)}% ok
 														{sc().medianTtftMs != null ? ` · ${sc().medianTtftMs}ms` : ''})
 													</span>
 												)}
@@ -343,15 +342,15 @@ export function AgentsView(props: AgentsViewProps) {
 				</div>
 			</section>
 
-			{/* IDEA-07 & IDEA-19: Routing Policy DSL & Sandbox Network Quarantine */}
+			{/* Routing Policy DSL & Sandbox Network Quarantine */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 				<div class="pb-4 border-b border-slate-100">
 					<h2 class="text-base font-semibold text-slate-900">
-						Routing Policy DSL &amp; Síťová karanténa ({props.data.routingPolicies.length})
+						Routing Policy DSL &amp; Network Quarantine ({props.data.routingPolicies.length})
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Deklarativní pravidla (glob cesty souborů + regex promptu) určují roli, izolaci, Test
-						&amp; Lint Gate a síťovou politiku OS sandboxu
+						Declarative rules (file path globs + prompt regex) determine role, isolation, Test &amp;
+						Lint Gate, and OS sandbox network policy
 					</p>
 				</div>
 
@@ -362,7 +361,7 @@ export function AgentsView(props: AgentsViewProps) {
 				>
 					<div class="lg:col-span-5">
 						<label for="pol-test-prompt" class="block text-xs font-medium text-slate-700 mb-1">
-							Testovací zadání
+							Test prompt
 						</label>
 						<input
 							id="pol-test-prompt"
@@ -374,7 +373,7 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 					<div class="lg:col-span-5">
 						<label for="pol-test-files" class="block text-xs font-medium text-slate-700 mb-1">
-							Cílové soubory (glob test)
+							Target files (glob test)
 						</label>
 						<input
 							id="pol-test-files"
@@ -390,7 +389,7 @@ export function AgentsView(props: AgentsViewProps) {
 							disabled={policyBusy()}
 							class="w-full h-9 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
 						>
-							Vyhodnotit DSL
+							Evaluate DSL
 						</button>
 					</div>
 				</form>
@@ -399,9 +398,9 @@ export function AgentsView(props: AgentsViewProps) {
 					{(dec) => (
 						<div class="p-3 text-xs bg-blue-50/70 border border-blue-200 rounded-md text-blue-950 font-mono space-y-1">
 							<div>
-								Shoda: <strong>{dec().matchedRuleName ?? 'výchozí pravidlo'}</strong> · role=
+								Match: <strong>{dec().matchedRuleName ?? 'default rule'}</strong> · role=
 								{dec().effectiveRole} · isolate={String(dec().isolate)} · gate=
-								{String(dec().runGate)} · síť={dec().networkPolicy.mode}
+								{String(dec().runGate)} · net={dec().networkPolicy.mode}
 							</div>
 							<div class="font-sans text-blue-900">{dec().reasons.join(' ')}</div>
 						</div>
@@ -412,11 +411,11 @@ export function AgentsView(props: AgentsViewProps) {
 					<table class="w-full text-left border-collapse text-xs">
 						<thead>
 							<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
-								<th class="py-2 px-3">Priorita / Název</th>
+								<th class="py-2 px-3">Priority / Name</th>
 								<th class="py-2 px-3">Glob &amp; Pattern</th>
-								<th class="py-2 px-3">Cílová role &amp; Brány</th>
-								<th class="py-2 px-3">Síťová karanténa</th>
-								<th class="py-2 px-3 text-right">Akce</th>
+								<th class="py-2 px-3">Target Role &amp; Gates</th>
+								<th class="py-2 px-3">Network Quarantine</th>
+								<th class="py-2 px-3 text-right">Actions</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100">
@@ -449,7 +448,7 @@ export function AgentsView(props: AgentsViewProps) {
 												onClick={() => void handleDeletePolicy(rule().id)}
 												class="text-red-700 hover:underline font-medium cursor-pointer"
 											>
-												Smazat
+												Delete
 											</button>
 										</td>
 									</tr>
@@ -466,20 +465,20 @@ export function AgentsView(props: AgentsViewProps) {
 				>
 					<div class="md:col-span-3">
 						<label for="new-rule-name" class="block font-medium text-slate-700 mb-1">
-							Nové pravidlo
+							New rule
 						</label>
 						<input
 							id="new-rule-name"
 							type="text"
 							value={newRuleName()}
 							onInput={(e) => setNewRuleName(e.currentTarget.value)}
-							placeholder="Např.: SQL migrace"
+							placeholder="e.g. SQL migrations"
 							class="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md"
 						/>
 					</div>
 					<div class="md:col-span-2">
 						<label for="new-rule-globs" class="block font-medium text-slate-700 mb-1">
-							Glob cesta
+							Glob path
 						</label>
 						<input
 							id="new-rule-globs"
@@ -507,7 +506,7 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 					<div class="md:col-span-2">
 						<label for="new-rule-net" class="block font-medium text-slate-700 mb-1">
-							Síť
+							Network
 						</label>
 						<select
 							id="new-rule-net"
@@ -523,14 +522,14 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 					<div class="md:col-span-2">
 						<label for="new-rule-reason" class="block font-medium text-slate-700 mb-1">
-							Odůvodnění
+							Reason
 						</label>
 						<input
 							id="new-rule-reason"
 							type="text"
 							value={newRuleReason()}
 							onInput={(e) => setNewRuleReason(e.currentTarget.value)}
-							placeholder="Proč platí pravidlo..."
+							placeholder="Why this rule applies..."
 							class="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-md"
 						/>
 					</div>
@@ -540,21 +539,21 @@ export function AgentsView(props: AgentsViewProps) {
 							disabled={policyBusy() || !newRuleName().trim() || !newRuleReason().trim()}
 							class="w-full h-8 px-2 font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 						>
-							Přidat
+							Add
 						</button>
 					</div>
 				</form>
 			</section>
 
-			{/* IDEA-25: Shadow A/B Benchmark Runner */}
+			{/* Shadow A/B Benchmark Runner */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 				<div class="pb-4 border-b border-slate-100">
 					<h2 class="text-base font-semibold text-slate-900">
-						Shadow A/B Benchmark mezi agenty a harnessy ({props.data.benchmarks.length})
+						Shadow A/B Benchmark Across Agents &amp; Harnesses ({props.data.benchmarks.length})
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Paralelní porovnání dvou agentů na stejném zadání (TTFT, délka běhu, odhad ceny, diff a
-						verifikační brána)
+						Parallel comparison of two agents on the same prompt (TTFT, runtime, estimated cost,
+						diff, and verification gate)
 					</p>
 				</div>
 
@@ -564,7 +563,7 @@ export function AgentsView(props: AgentsViewProps) {
 				>
 					<div class="lg:col-span-5">
 						<label for="bench-prompt" class="block font-medium text-slate-700 mb-1">
-							Zadání pro A/B porovnání
+							Prompt for A/B comparison
 						</label>
 						<input
 							id="bench-prompt"
@@ -576,7 +575,7 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 					<div class="lg:col-span-2">
 						<label for="bench-a" class="block font-medium text-slate-700 mb-1">
-							Větev A
+							Branch A
 						</label>
 						<select
 							id="bench-a"
@@ -595,7 +594,7 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 					<div class="lg:col-span-2">
 						<label for="bench-b" class="block font-medium text-slate-700 mb-1">
-							Větev B
+							Branch B
 						</label>
 						<select
 							id="bench-b"
@@ -629,7 +628,7 @@ export function AgentsView(props: AgentsViewProps) {
 							disabled={benchBusy()}
 							class="w-full h-9 px-3 font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
 						>
-							{benchBusy() ? 'Porovnávám...' : 'Spustit A/B Shadow Run'}
+							{benchBusy() ? 'Comparing...' : 'Run A/B Shadow Run'}
 						</button>
 					</div>
 				</form>
@@ -639,10 +638,10 @@ export function AgentsView(props: AgentsViewProps) {
 						<table class="w-full text-left border-collapse text-xs">
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
-									<th class="py-2 px-3">Zadání</th>
-									<th class="py-2 px-3">Větev A</th>
-									<th class="py-2 px-3">Větev B</th>
-									<th class="py-2 px-3">Vítěz &amp; Zdůvodnění</th>
+									<th class="py-2 px-3">Prompt</th>
+									<th class="py-2 px-3">Branch A</th>
+									<th class="py-2 px-3">Branch B</th>
+									<th class="py-2 px-3">Winner &amp; Verdict</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100">
@@ -688,17 +687,15 @@ export function AgentsView(props: AgentsViewProps) {
 				</Show>
 			</section>
 
-			{/* IDEA-23: Active Health Probe Results */}
+			{/* Active Health Probe Results */}
 			<Show when={probeResults().length > 0}>
 				<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 					<div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
 						<div>
-							<h2 class="text-base font-semibold text-slate-900">
-								Výsledek aktivní zdravotní sondy
-							</h2>
+							<h2 class="text-base font-semibold text-slate-900">Active Health Probe Results</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Prověření CLI binárek, warm démonů, lokálního LLM (loopback) a zotavení HALF-OPEN
-								breakerů
+								Verification of CLI binaries, warm daemons, local LLM (loopback), and HALF-OPEN
+								breaker recovery
 							</p>
 						</div>
 						<Show when={probeAt()}>
@@ -714,9 +711,9 @@ export function AgentsView(props: AgentsViewProps) {
 							<thead>
 								<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
 									<th class="py-2.5 px-4">Agent</th>
-									<th class="py-2.5 px-4">Typ sondy</th>
-									<th class="py-2.5 px-4">Stav</th>
-									<th class="py-2.5 px-4 text-right">Latence</th>
+									<th class="py-2.5 px-4">Probe Type</th>
+									<th class="py-2.5 px-4">Status</th>
+									<th class="py-2.5 px-4 text-right">Latency</th>
 									<th class="py-2.5 px-4">Detail</th>
 								</tr>
 							</thead>
@@ -737,11 +734,11 @@ export function AgentsView(props: AgentsViewProps) {
 												<td class="py-2.5 px-4 font-mono text-slate-600">{item().kind}</td>
 												<td class={`py-2.5 px-4 ${tone()}`}>
 													{item().status === 'healthy'
-														? 'Zdravý'
+														? 'Healthy'
 														: item().status === 'degraded'
-															? 'Omezený'
-															: 'Nedostupný (fallback)'}
-													<Show when={item().breakerRecovered}> · breaker zotaven</Show>
+															? 'Degraded'
+															: 'Unavailable (fallback)'}
+													<Show when={item().breakerRecovered}> · breaker recovered</Show>
 												</td>
 												<td class="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
 													{item().latencyMs} ms
@@ -761,10 +758,10 @@ export function AgentsView(props: AgentsViewProps) {
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200">
 					<h2 class="text-base font-semibold text-slate-900">
-						Agenti, klouzavé kvóty (85 % pre-handoff) a circuit breakery
+						Agents, Sliding Quotas (85% Pre-Handoff) &amp; Circuit Breakers
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Sdílený stav napříč procesy MCP, A2A a ACP v SQLite WAL databázi
+						Shared state across MCP, A2A, and ACP processes in SQLite WAL database
 					</p>
 				</div>
 
@@ -773,10 +770,10 @@ export function AgentsView(props: AgentsViewProps) {
 						<thead>
 							<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
 								<th class="py-2.5 px-4">Agent</th>
-								<th class="py-2.5 px-4">Harness / Vrstva</th>
-								<th class="py-2.5 px-4">Kvóta &amp; Pre-Handoff</th>
+								<th class="py-2.5 px-4">Harness / Layer</th>
+								<th class="py-2.5 px-4">Quota &amp; Pre-Handoff</th>
 								<th class="py-2.5 px-4">Circuit Breaker</th>
-								<th class="py-2.5 px-4 text-right">Řízení breakeru</th>
+								<th class="py-2.5 px-4 text-right">Breaker Control</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 text-sm">
@@ -785,11 +782,11 @@ export function AgentsView(props: AgentsViewProps) {
 									const isOpen = () => agent().breaker.status === 'open';
 									const quotaText = () =>
 										agent().quota
-											? `${agent().quotaStatus.used}/${agent().quotaStatus.max} za ${agent().quotaStatus.windowMinutes}m`
-											: 'Bez limitu';
+											? `${agent().quotaStatus.used}/${agent().quotaStatus.max} per ${agent().quotaStatus.windowMinutes}m`
+											: 'Unlimited';
 									const costLabel = () => {
 										const cost = agent().estimatedCostPerCallUsd;
-										return cost ? `~$${cost.toFixed(2)}/volání` : 'Zdarma / lokální';
+										return cost ? `~$${cost.toFixed(2)}/call` : 'Free / local';
 									};
 									return (
 										<tr class="hover:bg-slate-50">
@@ -822,8 +819,8 @@ export function AgentsView(props: AgentsViewProps) {
 												<Show when={agent().preHandoff.level !== 'nominal'}>
 													<div class="text-amber-700 mt-0.5">
 														{agent().preHandoff.level === 'exhausted'
-															? 'Vyčerpáno -> fallback'
-															: 'Pre-handoff (>= 85 %)'}
+															? 'Exhausted -> fallback'
+															: 'Pre-handoff (>= 85%)'}
 													</div>
 												</Show>
 											</td>
@@ -841,7 +838,7 @@ export function AgentsView(props: AgentsViewProps) {
 														? `OPEN (${agent().breaker.remainingSec}s)`
 														: agent().breaker.status === 'half-open'
 															? 'HALF-OPEN'
-															: 'CLOSED (Zdravý)'}
+															: 'CLOSED (Healthy)'}
 												</div>
 												<Show when={agent().breaker.lastError}>
 													<div class="text-slate-500 truncate max-w-xs mt-0.5">
@@ -859,7 +856,7 @@ export function AgentsView(props: AgentsViewProps) {
 															onClick={() => handleTrip(agent().id)}
 															class="px-3 py-1.5 text-xs font-medium text-amber-800 bg-white border border-amber-300 hover:bg-amber-50 rounded-md cursor-pointer"
 														>
-															Simulovat výpadek
+															Simulate outage
 														</button>
 													}
 												>
@@ -869,7 +866,7 @@ export function AgentsView(props: AgentsViewProps) {
 														onClick={() => handleReset(agent().id)}
 														class="px-3 py-1.5 text-xs font-medium text-blue-700 bg-white border border-blue-300 hover:bg-blue-50 rounded-md cursor-pointer"
 													>
-														Resetovat breaker
+														Reset breaker
 													</button>
 												</Show>
 											</td>
@@ -882,16 +879,15 @@ export function AgentsView(props: AgentsViewProps) {
 				</div>
 			</section>
 
-			{/* IDEA-10: FinOps Budgets & Automatic Free/Local Fallback */}
+			{/* FinOps Budgets & Automatic Free/Local Fallback */}
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 					<div>
 						<h2 class="text-base font-semibold text-slate-900">
-							FinOps rozpočtové stropy a alarmy na harness
+							FinOps Budget Caps &amp; Per-Harness Alarms
 						</h2>
 						<p class="text-xs text-slate-500 mt-0.5">
-							Při dosažení 80 % soft varování; při 100 % tvrdé přepnutí na bezplatnou (OpenRouter
-							free) nebo lokální LLM vrstvu
+							Soft warning at 80%; hard switch to free (OpenRouter free) or local LLM layer at 100%
 						</p>
 					</div>
 					<form onSubmit={handleSaveBudget} class="flex flex-wrap items-center gap-2 text-xs">
@@ -914,7 +910,7 @@ export function AgentsView(props: AgentsViewProps) {
 						</select>
 
 						<label for="budget-daily" class="text-slate-500">
-							Den ($)
+							Day ($)
 						</label>
 						<input
 							id="budget-daily"
@@ -927,7 +923,7 @@ export function AgentsView(props: AgentsViewProps) {
 						/>
 
 						<label for="budget-weekly" class="text-slate-500">
-							Týden ($)
+							Week ($)
 						</label>
 						<input
 							id="budget-weekly"
@@ -946,7 +942,7 @@ export function AgentsView(props: AgentsViewProps) {
 								onChange={(e) => setEditHardFallback(e.currentTarget.checked)}
 								class="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
 							/>
-							<span>Auto-fallback na free/local</span>
+							<span>Auto-fallback to free/local</span>
 						</label>
 
 						<button
@@ -954,7 +950,7 @@ export function AgentsView(props: AgentsViewProps) {
 							disabled={budgetSaving()}
 							class="h-8 px-3 font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer"
 						>
-							Uložit strop
+							Save cap
 						</button>
 					</form>
 				</div>
@@ -964,10 +960,10 @@ export function AgentsView(props: AgentsViewProps) {
 						<thead>
 							<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
 								<th class="py-2.5 px-4">Harness</th>
-								<th class="py-2.5 px-4 text-right">Denní čerpání</th>
-								<th class="py-2.5 px-4 text-right">Týdenní čerpání</th>
-								<th class="py-2.5 px-4">Tvrdý fallback</th>
-								<th class="py-2.5 px-4 text-right">Stav alarmu</th>
+								<th class="py-2.5 px-4 text-right">Daily Spend</th>
+								<th class="py-2.5 px-4 text-right">Weekly Spend</th>
+								<th class="py-2.5 px-4">Hard Fallback</th>
+								<th class="py-2.5 px-4 text-right">Alarm State</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 font-mono tabular-nums">
@@ -981,22 +977,22 @@ export function AgentsView(props: AgentsViewProps) {
 												: 'text-emerald-700';
 									const alarmLabel = () =>
 										b().alarmState === 'hard-cap'
-											? 'TVRDÝ STROP (100 %)'
+											? 'HARD CAP (100%)'
 											: b().alarmState === 'soft-warning'
-												? 'Soft varování (>= 80 %)'
-												: 'V normě';
+												? 'Soft warning (>= 80%)'
+												: 'Nominal';
 									return (
 										<tr class="hover:bg-slate-50">
 											<td class="py-2.5 px-4 font-semibold text-slate-900">{b().harness}</td>
 											<td class="py-2.5 px-4 text-right text-slate-700">
 												${b().dailySpentUsd.toFixed(2)} / ${b().dailyLimitUsd.toFixed(2)} (
-												{b().dailyCalls} volání)
+												{b().dailyCalls} calls)
 											</td>
 											<td class="py-2.5 px-4 text-right text-slate-700">
 												${b().weeklySpentUsd.toFixed(2)} / ${b().weeklyLimitUsd.toFixed(2)}
 											</td>
 											<td class="py-2.5 px-4 font-sans text-slate-600">
-												{b().hardFallbackToFree ? 'Přepnout na free / local-llm' : 'Jen upozornit'}
+												{b().hardFallbackToFree ? 'Switch to free / local-llm' : 'Warn only'}
 											</td>
 											<td class={`py-2.5 px-4 text-right font-sans ${alarmTone()}`}>
 												{alarmLabel()}
@@ -1013,15 +1009,11 @@ export function AgentsView(props: AgentsViewProps) {
 			{/* 24h Telemetry Table */}
 			<section class="bg-white border border-slate-200 rounded-lg overflow-hidden">
 				<div class="px-6 py-4 border-b border-slate-200">
-					<h2 class="text-base font-semibold text-slate-900">
-						Telemetrie volání (posledních 24 h)
-					</h2>
+					<h2 class="text-base font-semibold text-slate-900">Call Telemetry (Last 24h)</h2>
 				</div>
 				<Show
 					when={props.data.telemetry.length > 0}
-					fallback={
-						<div class="p-6 text-sm text-slate-500">Zatím nebyla zaznamenána žádná volání.</div>
-					}
+					fallback={<div class="p-6 text-sm text-slate-500">No calls recorded yet.</div>}
 				>
 					<div class="overflow-x-auto">
 						<table class="w-full text-left border-collapse">
@@ -1029,9 +1021,9 @@ export function AgentsView(props: AgentsViewProps) {
 								<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
 									<th class="py-2.5 px-4">Agent</th>
 									<th class="py-2.5 px-4">Model</th>
-									<th class="py-2.5 px-4 text-right">Úspěšnost</th>
-									<th class="py-2.5 px-4 text-right">Průměrný TTFT</th>
-									<th class="py-2.5 px-4 text-right">Průměrná doba</th>
+									<th class="py-2.5 px-4 text-right">Success Rate</th>
+									<th class="py-2.5 px-4 text-right">Avg TTFT</th>
+									<th class="py-2.5 px-4 text-right">Avg Duration</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-xs font-mono tabular-nums">
