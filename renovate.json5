@@ -1,0 +1,48 @@
+{
+	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
+	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+	packageRules: [
+		{
+			matchUpdateTypes: ['minor', 'patch'],
+			groupName: 'dependencies (non-major)',
+			schedule: ['before 6am on monday'],
+		},
+		{
+			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
+			groupName: 'trivy',
+		},
+		{
+			matchDepNames: ['hk', 'aqua:jdx/hk', 'jdx/hk'],
+			groupName: 'hk',
+		},
+	],
+	customManagers: [
+		{
+			customType: 'regex',
+			managerFilePatterns: ['/^\\.github/workflows/ci\\.yml$/'],
+			matchStrings: ['MSB_VERSION:\\s*[\'"](?<currentValue>[^\'"]+)[\'"]'],
+			depNameTemplate: 'superradcompany/microsandbox',
+			datasourceTemplate: 'github-releases',
+			extractVersionTemplate: '^v(?<version>.+)$',
+		},
+		{
+			customType: 'regex',
+			managerFilePatterns: ['/^\\.github/workflows/security\\.yml$/'],
+			matchStrings: ['version:\\s*v(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
+			depNameTemplate: 'aquasecurity/trivy',
+			datasourceTemplate: 'github-releases',
+			extractVersionTemplate: '^v(?<version>.+)$',
+		},
+		{
+			customType: 'regex',
+			managerFilePatterns: ['/^hk\\.pkl$/'],
+			matchStrings: [
+				'github\\.com/jdx/hk/releases/download/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/hk@',
+				'/hk@(?<currentValue>\\d+\\.\\d+\\.\\d+)#/',
+			],
+			depNameTemplate: 'jdx/hk',
+			datasourceTemplate: 'github-releases',
+			extractVersionTemplate: '^v(?<version>.+)$',
+		},
+	],
+}

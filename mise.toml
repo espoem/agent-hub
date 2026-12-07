@@ -1,0 +1,17 @@
+# Repository-pinned tooling for local development and CI (updated by Renovate).
+[tools]
+node = "26.13.1"
+bun = "1.4.4"
+hk = "2.14.0"
+pkl = "0.33.1"
+actionlint = "1.7.12"
+shellcheck = "0.11.0"
+zizmor = "1.33.1"
+gitleaks = "8.30.1"
+trivy = "0.76.2"
+"npm:@anthropic-ai/sandbox-runtime" = "0.0.83"
+
+[env]
+_.path = ["{{config_root}}/node_modules/.bin"]
+DO_NOT_TRACK = "1"
+DISABLE_TELEMETRY = "1"

@@ -1,0 +1,207 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DO_NOT_TRACK: '1'
+  DISABLE_TELEMETRY: '1'
+
+jobs:
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: actionlint shellcheck zizmor hk pkl
+          cache: true
+      - name: Run actionlint
+        run: actionlint
+      - name: Run zizmor
+        run: zizmor --no-progress .github/workflows
+      - name: Validate hk hooks config
+        run: hk validate
+
+  changes:
+    name: Detect sandbox changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sandbox: ${{ steps.filter.outputs.sandbox }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Evaluate sandbox smoke trigger
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "sandbox=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid PR commit SHA range" >&2
+            exit 1
+          fi
+          if git diff --name-only "${BASE_SHA}...${HEAD_SHA}" | grep -Eq '^(src/core/(sandbox|bestOfN)|scripts/sandbox-smoke\.ts|\.github/workflows/|mise\.toml$|mise\.lock$|\.mise/locks/)'; then
+            echo "sandbox=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sandbox=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Verify (${{ matrix.os }})
+    needs: [changes]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      MSB_VERSION: '0.8.4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: ${{ needs.changes.outputs.sandbox == 'true' && 'node bun npm:@anthropic-ai/sandbox-runtime' || 'node bun' }}
+          cache: true
+      - name: Cache Bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint, typecheck, and format check
+        run: npm run lint
+      - name: Run core tests
+        run: npm test
+      - name: Build frontend and backend
+        run: npm run build
+      - name: Built-artifact runtime smoke check
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -f dist/mcp-app.html
+          test -f dist-server/server.mjs
+          test -f dist-server/cli.mjs
+          SMOKE_DIR="$(mktemp -d)"
+          SERVER_PID=""
+          cleanup() {
+            if [[ -n "$SERVER_PID" ]]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+            fi
+            rm -rf "$SMOKE_DIR"
+          }
+          trap cleanup EXIT
+          export AGENT_HUB_HOME="$SMOKE_DIR"
+          export AGENT_HUB_DB="$SMOKE_DIR/agent-hub.sqlite"
+          PORT=3199 AGENT_HUB_HOST=127.0.0.1 NODE_ENV=production node dist-server/server.mjs >"$SMOKE_DIR/server.log" 2>&1 &
+          SERVER_PID=$!
+          if ! curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors \
+            http://127.0.0.1:3199/api/health | tee "$SMOKE_DIR/health.json"; then
+            cat "$SMOKE_DIR/server.log" >&2
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const body = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (body.ok !== true) throw new Error("Expected ok === true from /api/health");
+          ' "$SMOKE_DIR/health.json"
+          node dist-server/cli.mjs --stats
+          node dist-server/cli.mjs --verify-chain | node -e '
+            const fs = require("node:fs");
+            const res = JSON.parse(fs.readFileSync(0, "utf8"));
+            if (res.valid !== true) throw new Error("Expected valid === true from --verify-chain");
+          '
+      - name: Install Linux sandbox prerequisites
+        if: needs.changes.outputs.sandbox == 'true' && runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          shopt -s nullglob
+          for profile in /etc/apparmor.d/*bwrap*; do
+            if [[ -f "$profile" ]]; then
+              sudo apparmor_parser -R "$profile" || true
+            fi
+          done
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod a+rw /dev/kvm
+          fi
+      - name: Install pinned Microsandbox CLI (msb)
+        if: needs.changes.outputs.sandbox == 'true'
+        env:
+          TARGET_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET_OS" == "Linux" ]]; then
+            ASSET="microsandbox-linux-x86_64.tar.gz"
+          else
+            ASSET="microsandbox-darwin-aarch64.tar.gz"
+          fi
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          BASE_URL="https://github.com/superradcompany/microsandbox/releases/download/v${MSB_VERSION}"
+          curl --fail --silent --show-error --location --retry 3 "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
+          curl --fail --silent --show-error --location --retry 3 "$BASE_URL/checksums.sha256" -o "$TMP_DIR/checksums.sha256"
+          EXPECTED="$(awk -v file="$ASSET" '$2 == file { print $1 }' "$TMP_DIR/checksums.sha256")"
+          if [[ -z "$EXPECTED" ]]; then
+            echo "Checksum entry not found for $ASSET" >&2
+            exit 1
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL="$(sha256sum "$TMP_DIR/$ASSET" | awk '{ print $1 }')"
+          else
+            ACTUAL="$(shasum -a 256 "$TMP_DIR/$ASSET" | awk '{ print $1 }')"
+          fi
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "Checksum mismatch for $ASSET: expected $EXPECTED got $ACTUAL" >&2
+            exit 1
+          fi
+          INSTALL_DIR="$HOME/.local/microsandbox"
+          rm -rf "$INSTALL_DIR"
+          mkdir -p "$INSTALL_DIR"
+          tar -xzf "$TMP_DIR/$ASSET" -C "$INSTALL_DIR"
+          chmod +x "$INSTALL_DIR/msb"
+          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
+      - name: Run sandbox smoke verification
+        if: needs.changes.outputs.sandbox == 'true'
+        run: npx tsx scripts/sandbox-smoke.ts --require-ci-backends

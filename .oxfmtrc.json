@@ -13,6 +13,8 @@
 		"data",
 		"public",
 		"bun.lock",
+		"mise.lock",
+		".mise",
 		"*.md"
 	]
 }

@@ -1,0 +1,45 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+local excluded = List(".mise/**", "mise.lock", "bun.lock", "dist/**", "dist-server/**", "data/**", "public/**")
+
+local linters = new Mapping<String, Step> {
+	["oxfmt"] = (Builtins.oxfmt) {
+		glob = List("**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,jsonc,json5,css,yml,yaml}")
+		exclude = excluded
+	}
+	["oxlint"] = (Builtins.ox_lint) {
+		exclude = excluded
+		depends = List("oxfmt")
+	}
+	["typecheck"] {
+		glob = List("**/*.{ts,tsx,mts,cts}")
+		exclude = excluded
+		depends = List("oxfmt")
+		check = "tsc --noEmit"
+	}
+	["actionlint"] = Builtins.actionlint
+	["zizmor"] = (Builtins.zizmor) {
+		check = "zizmor --no-progress {{ files }}"
+	}
+}
+
+hooks {
+	["pre-commit"] {
+		fix = true
+		stash = "git"
+		steps = new Mapping<String, Step> {
+			...linters
+			["gitleaks-staged"] {
+				check = "gitleaks git --staged --no-banner --config .gitleaks.toml"
+			}
+		}
+	}
+	["check"] {
+		steps = linters
+	}
+	["fix"] {
+		fix = true
+		steps = linters
+	}
+}
