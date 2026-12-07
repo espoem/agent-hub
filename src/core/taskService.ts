@@ -4,13 +4,17 @@ import {
 	buildRootTaskEnvelope,
 	stripProvenanceBanners,
 } from './contextFirewall';
+import { DispatchInvariantError, validateDispatchInvariants } from './dispatchPlanner';
 import { HttpError, toErrorMessage } from './errors';
+import { assertCanNest, type VerifiedLease } from './nestingLease';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
 import { runTaskWithIsolation } from './runner';
 import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
 import type { HubStore } from './store';
 import type {
 	ContextMode,
+	EffortLevel,
+	EscalationReason,
 	ExecutionHooks,
 	ExecutionRequest,
 	ExecutionResult,
@@ -35,7 +39,11 @@ export interface DispatchTaskInput {
 	sourceHarness: HarnessId;
 	route?: ExecutionRoute;
 	contextMode?: ContextMode;
+	effort?: EffortLevel;
+	reviewTargetTaskId?: string;
+	allowSimulator?: boolean;
 	depth?: number;
+	activeLease?: VerifiedLease | null;
 	constraints?: string[];
 	deliverable?: string;
 	decisionIds?: string[];
@@ -81,6 +89,99 @@ export async function dispatchAndPersistTask(
 
 	const route: ExecutionRoute = input.route ?? 'ephemeral';
 	const contextMode: ContextMode = input.contextMode ?? 'minimal_handoff';
+	const buildRejectedDispatch = (
+		message: string,
+		escalationReason?: EscalationReason,
+	): DispatchTaskOutput => {
+		const failedAt = new Date().toISOString();
+		const failedResult: ExecutionResult = {
+			ok: false,
+			canceled: false,
+			escalationReason,
+			text: message,
+		};
+		const failedTask: TaskRecord = {
+			id: taskId,
+			contextId,
+			state: 'failed',
+			role: roleName ?? input.agent ?? null,
+			sourceHarness: input.sourceHarness,
+			handledBy: null,
+			outputText: message,
+			diffText: '',
+			statusText: message.slice(0, 180),
+			pending: null,
+			history: [
+				{ messageId: randomUUID(), role: 'user', text: input.prompt },
+				{ messageId: randomUUID(), role: 'agent', text: message },
+			],
+			updatedAt: failedAt,
+		};
+		hubStore.saveTask(failedTask);
+		const envelope = buildRootTaskEnvelope({
+			task: failedTask,
+			result: failedResult,
+			route,
+			roleType: roleCfg?.roleType ?? roleName ?? input.agent ?? null,
+			dagRunId: input.dagRunId ?? null,
+		});
+		return {
+			ok: false,
+			task: failedTask,
+			result: failedResult,
+			conflicts: [],
+			envelope,
+		};
+	};
+
+	try {
+		validateDispatchInvariants({
+			roleName,
+			roleCfg,
+			req: {
+				effort: input.effort,
+				route,
+				isolate: input.isolate,
+				requireApproval: input.requireApproval,
+				readOnly: roleCfg?.readOnly,
+			},
+		});
+	} catch (err) {
+		if (err instanceof DispatchInvariantError) {
+			const escReason: EscalationReason | undefined =
+				err.code === 'no_valid_model_available'
+					? 'no_valid_model_available'
+					: err.code === 'read_only_write_conflict'
+						? 'read_only_invariance_violation'
+						: undefined;
+			return buildRejectedDispatch(err.message, escReason);
+		}
+		throw err;
+	}
+
+	const authoritativeDepth = input.activeLease ? input.activeLease.depth : (input.depth ?? 0);
+	const authoritativeParentRunId = input.activeLease
+		? input.activeLease.workerRunId
+		: input.parentRunId;
+
+	if (input.activeLease || authoritativeDepth > 0 || authoritativeParentRunId) {
+		const rootTaskForTree = input.activeLease?.rootTaskId ?? taskId;
+		const activeDescendants = hubStore.countNestedRunsForRootTask(rootTaskForTree);
+		const callerRoleType = input.activeLease?.roleType ?? roleCfg?.roleType ?? null;
+		const callerRoute = input.activeLease?.route ?? route;
+		const decision = assertCanNest({
+			depth: authoritativeDepth,
+			maxDepth: cfg.defaults.maxDepth,
+			roleType: callerRoleType,
+			route: callerRoute,
+			readOnly: Boolean(roleCfg?.readOnly && !input.activeLease),
+			activeDescendants,
+			maxNestedRunsPerTask: cfg.defaults.maxNestedRunsPerTask,
+		});
+		if (!decision.allowed) {
+			return buildRejectedDispatch(decision.message, 'nesting_denied');
+		}
+	}
 	let effectivePrompt = input.prompt;
 	if (
 		input.contextMode
@@ -129,12 +230,15 @@ export async function dispatchAndPersistTask(
 	const reqObj: ExecutionRequest = {
 		taskId,
 		dagRunId: input.dagRunId,
-		parentRunId: input.parentRunId,
+		parentRunId: authoritativeParentRunId,
 		role: roleName,
 		agent: input.agent,
 		route,
 		contextMode,
-		depth: input.depth,
+		effort: input.effort,
+		reviewTargetTaskId: input.reviewTargetTaskId,
+		allowSimulator: input.allowSimulator,
+		depth: authoritativeDepth,
 		prompt: effectivePrompt,
 		cwd: input.cwd,
 		contextId,
@@ -152,12 +256,14 @@ export async function dispatchAndPersistTask(
 	const result = await runTaskWithIsolation(cfg, reqObj, hooks, hubStore);
 	const cleanOutputText = stripProvenanceBanners(result.text);
 	const nowIso = new Date().toISOString();
-	const effectiveRequireApproval = Boolean(
-		input.requireApproval
-		?? result.policyDecision?.requireApproval
-		?? roleCfg?.requireApproval
-		?? false,
-	);
+	const effectiveRequireApproval = roleCfg?.readOnly
+		? false
+		: Boolean(
+				input.requireApproval
+				?? result.policyDecision?.requireApproval
+				?? roleCfg?.requireApproval
+				?? false,
+			);
 	const effectiveRole = result.policyDecision?.effectiveRole ?? roleName ?? input.agent ?? null;
 	const roleType = roleCfg?.roleType ?? effectiveRole;
 

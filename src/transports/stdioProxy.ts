@@ -52,6 +52,7 @@ export async function forwardMcpJsonRpcToDaemon(
 	payload: Record<string, unknown>,
 	opts: {
 		token?: string;
+		runToken?: string;
 		fetchImpl?: typeof fetch;
 		signal?: AbortSignal;
 	} = {},
@@ -64,6 +65,10 @@ export async function forwardMcpJsonRpcToDaemon(
 	const token = (opts.token ?? process.env.AGENT_HUB_TOKEN ?? '').trim();
 	if (token) {
 		headers.Authorization = `Bearer ${token}`;
+	}
+	const runToken = (opts.runToken ?? process.env.AGENT_HUB_RUN_TOKEN ?? '').trim();
+	if (runToken) {
+		headers['X-Agent-Hub-Run-Token'] = runToken;
 	}
 
 	const doFetch = opts.fetchImpl ?? fetch;
@@ -114,6 +119,10 @@ export async function forwardMcpJsonRpcToDaemon(
  * in-memory per-vendor FIFO queue, one WarmPool, one CronScheduler, and live Web UI SSE)
  * instead of spawning an isolated duplicate server process.
  */
+function writeJsonLine(output: NodeJS.WritableStream, obj: unknown): void {
+	output.write(`${JSON.stringify(obj)}\n`);
+}
+
 export function startMcpStdioBridge(
 	daemonBaseUrl: string,
 	opts: {
@@ -130,10 +139,6 @@ export function startMcpStdioBridge(
 		const rl = createInterface({ input, crlfDelay: Infinity });
 		const inFlight = new Set<Promise<void>>();
 
-		const writeLine = (obj: unknown) => {
-			output.write(`${JSON.stringify(obj)}\n`);
-		};
-
 		rl.on('line', (line) => {
 			const trimmed = line.trim();
 			if (!trimmed) return;
@@ -141,7 +146,7 @@ export function startMcpStdioBridge(
 			try {
 				parsed = JSON.parse(trimmed);
 			} catch {
-				writeLine({
+				writeJsonLine(output, {
 					jsonrpc: '2.0',
 					id: null,
 					error: { code: -32700, message: 'Neplatný JSON-RPC vstup.' },
@@ -161,11 +166,11 @@ export function startMcpStdioBridge(
 						fetchImpl: opts.fetchImpl,
 					});
 					for (const resp of responses) {
-						writeLine(resp);
+						writeJsonLine(output, resp);
 					}
 				} catch (err) {
 					if (msg.id !== undefined && msg.id !== null) {
-						writeLine({
+						writeJsonLine(output, {
 							jsonrpc: '2.0',
 							id: msg.id,
 							error: {

@@ -22,6 +22,7 @@ import {
 } from '../core/contextFirewall';
 import { DagNodeSpecSchema, executeDagPlan } from '../core/dag';
 import { HarnessIdSchema, toErrorMessage } from '../core/errors';
+import { assertCanNest, defaultLeaseRegistry, type VerifiedLease } from '../core/nestingLease';
 import { ContextModeSchema, ExecutionRouteSchema } from '../core/orchestrationConfig';
 import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
@@ -202,7 +203,10 @@ function structuredToolResult<T extends Record<string, unknown>>(payload: T, isE
 	};
 }
 
-export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000'): McpServer {
+export function createAgentHubMcpServer(
+	publicBaseUrl = 'http://localhost:3000',
+	options: { activeLease?: VerifiedLease | null } = {},
+): McpServer {
 	const sessionKey = `mcp-${randomUUID().slice(0, 8)}`;
 	const subscribedUris = subscriptionRegistry.registerSession(sessionKey);
 
@@ -492,6 +496,18 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					.boolean()
 					.optional()
 					.describe('Pozastavit v INPUT_REQUIRED a vyžadovat review_patch'),
+				effort: z
+					.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+					.optional()
+					.describe('Požadovaná úroveň effortu modelu'),
+				review_target_task_id: z
+					.string()
+					.optional()
+					.describe('ID úkolu autora pro vyloučení kolize u nezávislého review / poroty'),
+				parent_run_id: z
+					.string()
+					.optional()
+					.describe('Volitelné ID rodičovského běhu (ignorováno při aktivním Nesting Lease)'),
 				exclude_agents: z.array(z.string()).optional(),
 			},
 			outputSchema: RootTaskEnvelopeMcpOutputSchema,
@@ -499,7 +515,9 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		},
 		async (args) => {
 			const cfgDoc = loadConfig();
-			if (getRuntimeContext().depth >= cfgDoc.defaults.maxDepth) {
+			const activeLease = options.activeLease ?? null;
+			const runtimeDepth = getRuntimeContext().depth;
+			if (!activeLease && runtimeDepth >= cfgDoc.defaults.maxDepth) {
 				return {
 					isError: true,
 					content: [{ type: 'text', text: 'Rekurzivní delegace zakázána (maxDepth dosažen).' }],
@@ -528,6 +546,11 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 				sourceHarness,
 				route: args.route,
 				contextMode: args.context_mode,
+				effort: args.effort,
+				reviewTargetTaskId: args.review_target_task_id,
+				depth: activeLease ? activeLease.depth : runtimeDepth,
+				parentRunId: activeLease ? activeLease.workerRunId : undefined,
+				activeLease,
 				constraints: args.constraints,
 				targetFiles: args.target_files,
 				deliverable: args.deliverable,
@@ -1185,6 +1208,27 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 		},
 		async ({ objective, context_id, abort_on_failure, nodes }) => {
 			const cfgDoc = loadConfig();
+			const activeLease = options.activeLease ?? null;
+			const currentDepth = activeLease ? activeLease.depth : getRuntimeContext().depth;
+			if (activeLease || currentDepth > 0) {
+				const decision = assertCanNest({
+					depth: currentDepth,
+					maxDepth: cfgDoc.defaults.maxDepth,
+					roleType: activeLease?.roleType ?? 'orchestrator',
+					route: activeLease?.route ?? 'durable',
+					readOnly: false,
+					activeDescendants: activeLease
+						? store.countNestedRunsForRootTask(activeLease.rootTaskId)
+						: undefined,
+					maxNestedRunsPerTask: cfgDoc.defaults.maxNestedRunsPerTask,
+				});
+				if (!decision.allowed) {
+					return {
+						isError: true,
+						content: [{ type: 'text', text: decision.message }],
+					};
+				}
+			}
 			const run = await executeDagPlan(
 				store,
 				cfgDoc,
@@ -1194,7 +1238,12 @@ export function createAgentHubMcpServer(publicBaseUrl = 'http://localhost:3000')
 					abortOnFailure: abort_on_failure ?? true,
 					nodes,
 				},
-				(nodeReq) => runTaskWithIsolation(cfgDoc, nodeReq),
+				(nodeReq) =>
+					runTaskWithIsolation(cfgDoc, {
+						...nodeReq,
+						depth: activeLease ? activeLease.depth : currentDepth,
+						parentRunId: activeLease ? activeLease.workerRunId : nodeReq.parentRunId,
+					}),
 			);
 			const envelope = buildDagRootEnvelope(run);
 			return structuredToolResult(
@@ -1242,8 +1291,28 @@ export async function handleMcpHttpRequest(
 	req: Request,
 	res: Response,
 	publicBaseUrl: string,
+	options: { activeLease?: VerifiedLease | null } = {},
 ): Promise<void> {
-	const server = createAgentHubMcpServer(publicBaseUrl);
+	const activeLease = options.activeLease ?? null;
+	if (activeLease && typeof req.body === 'object' && req.body !== null) {
+		const rpc = req.body as { id?: unknown; method?: string; params?: { name?: string } };
+		if (rpc.method === 'tools/call') {
+			const toolName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
+			if (!defaultLeaseRegistry.isToolAllowed(activeLease, toolName)) {
+				res.status(403).json({
+					jsonrpc: '2.0',
+					id: rpc.id ?? null,
+					error: {
+						code: -32003,
+						message: `Tool "${toolName}" is not permitted for scoped Nesting Lease.`,
+					},
+				});
+				return;
+			}
+		}
+	}
+
+	const server = createAgentHubMcpServer(publicBaseUrl, { activeLease });
 	const transport = new StreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 	});

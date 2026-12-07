@@ -1567,7 +1567,7 @@ export function resolveModelAndEffort(
 		source = 'default';
 	}
 
-	const allowedSorted = [...new Set(modelMeta.allowedEfforts)].sort(
+	const allowedSorted = [...new Set(modelMeta.allowedEfforts)].toSorted(
 		(a, b) => EFFORT_LEVELS.indexOf(a) - EFFORT_LEVELS.indexOf(b),
 	);
 	if (allowedSorted.length === 0) {

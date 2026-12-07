@@ -101,7 +101,7 @@ export function RoadmapView() {
 		});
 
 		const mode = sortBy();
-		return [...list].sort((a, b) => {
+		return list.toSorted((a, b) => {
 			if (mode === 'importance')
 				return b.importance - a.importance || b.feasibility - a.feasibility;
 			if (mode === 'feasibility')
@@ -128,7 +128,7 @@ export function RoadmapView() {
 		});
 
 		const mode = prodSortBy();
-		return [...list].sort((a, b) => {
+		return list.toSorted((a, b) => {
 			if (mode === 'importance')
 				return b.importance - a.importance || b.feasibility - a.feasibility;
 			if (mode === 'feasibility')

@@ -11,7 +11,9 @@
 		"suspicious": "warn"
 	},
 	"rules": {
-		"oxc/no-async-endpoint-handlers": "off"
+		"oxc/no-async-endpoint-handlers": "off",
+		"import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+		"eslint/no-underscore-dangle": ["warn", { "allow": ["_meta"] }]
 	},
 	"ignorePatterns": ["dist", "dist-server", "node_modules", ".playwright-cli", "data", "public"]
 }

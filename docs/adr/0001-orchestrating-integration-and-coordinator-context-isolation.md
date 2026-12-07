@@ -1,8 +1,8 @@
 # ADR-0001: Orchestrating integration and isolated coordinator context
 
-- **Status:** Accepted (Phases 1–2 settled; Phases 3–6 proposed)
+- **Status:** Accepted (Phases 1–3 settled; Phases 4–6 proposed)
 - **Date:** 2026-12-04
-- **Updated:** 2026-12-06
+- **Updated:** 2026-12-07
 - **Scope:** `agent-hub` core (`src/core/*`, `src/transports/mcpServer.ts`, `config/*`), SQLite schema, and canonical project instructions (`AGENTS.md`, `.agents/`)
 
 ## Context
@@ -129,16 +129,20 @@ flowchart LR
 
 ## Decision 3: Execution governance, cross-family review, and deterministic lanes
 
-1. **Nesting depth (`max_depth: 5`) and `read_only` invariance.**
-   - Raise `defaults.maxDepth` from `2` to `5`, but enforce `can_nest` at dispatch time: only `role_type === 'orchestrator'` running on `route === 'durable'` may spawn child workers, and depth `5` is strictly a leaf (`depth < 5`).
-   - Enforce `read_only: true` roles (`dispatcher`, `scout`, `researcher`, `verifier`, `reviewer`, `juror`, `challenger`, `advisor`, `visual`) by denying file writes at sandbox/tool policy level and running a post-execution working-tree invariance check (`git status --porcelain` diff against pre-run snapshot) for `verifier` when bash test execution is enabled.
-2. **Cross-family and PoLL blind review.**
-   - Multi-family runtimes (`opencode`, `pi`, `copilot`): `reviewer` and `challenger` must resolve to a `capable` model whose `modelFamily` differs from the author's `modelFamily` recorded in `provenance_ledger`.
-   - Single-family runtimes (`antigravity`, single-provider `claude-code`, `codex`, `amp`): enforce a distinct `model` or `tier` in a fresh isolated session.
-   - PoLL `blind_eval` (`juror` panel): select 3 to 4 disjoint-family `cheap` or `standard` models, invoke in `blind_eval` mode, cap remediation at 2 fresh rounds, and escalate to `EscalationPayload` (`unresolved_disagreement`) if blockers persist after round 2.
-   - Post-fallback collision check: after any fallback inside `executeAgent` or `runRole`, verify the executed `model` and `family` against the author provenance; if fallback landed on the author's `model` or `family` and another eligible candidate exists, re-dispatch explicitly.
-   - Multi-harness parallel invocations remain gated by `tosCompliance.ts` per-vendor FIFO queues (`maxConcurrentCalls: 1` for consumer subscriptions) so cross-family panels execute concurrently across distinct vendors without triggering same-vendor concurrent session bans.
-3. **High-risk triggers, anti-parallelism stop rules, and deterministic `lane-check`.**
+1. **Pre-dispatch `resolveDispatchPlan()`, runtime flag injection, and Layer 2 catalog probing.**
+   - Single pre-dispatch `resolveDispatchPlan()` removes implicit and invalid dispatch states: rejects contradictory requests fail-closed (`readOnly` combined with `requireApproval` or write isolation, disallowed `route` outside `roleProfile.routing.routes`, or unvalidated `effort`), resolves an immutable `{ runtime, backendId, model, family, tier, effort, runtimeEffort, clamped }` plan via `resolveModelAndEffort()` + `resolveFallbackChain()` before spawning, and persists that exact resolved plan in `provenance_ledger` (no post-hoc `cfg.models?.[0]` guessing).
+   - Declarative `modelArgs`, `effortArgs`, and `modelPrefix` templates on `ExecutorBackendConfig` replace hardcoded CLI flags (including removing `opencode-go`'s static `--model` arg) and are validated to prevent duplicate flags; API backends (`openrouter`, `local-llm`) inject `reasoning` / `reasoning_effort` only when the resolved catalog model declares `capabilities: ['thinking']`.
+   - Bounded Layer 2 `RuntimeCatalogProvider` live probing (3s timeout, 15 min SQLite TTL) strictly skips models absent from a fresh live catalog while falling back gracefully to stale cache or Layer 1 static defaults on probe error or timeout (`catalog.probe_fallback` audit event).
+   - Implicit `hub-simulator` fallbacks are removed: `hub-simulator` runs only when explicitly listed in a test or custom `roleProfile.backends` or when `AGENT_HUB_ALLOW_SIMULATOR=1`; production dispatches with zero verified candidates fail closed with `EscalationPayload` (`reason: 'no_valid_model_available'`).
+2. **Hardened Nesting Lease (`max_depth: 5`), structured state machine, and `read_only` Working-Tree Invariance.**
+   - Extend `worker_runs.status` with `'running'`, inserting each attempt row before spawn and updating to terminal status on exit, with daemon startup crash recovery marking orphaned `'running'` rows `'failed'`.
+   - Replace honor-system depth/parent env variables with a capability-based **Nesting Lease** (`ActiveLeaseRegistry` storing only SHA-256 token hashes in memory, never in SQLite or logs) governed by a structured `NestingDecision` discriminated union: issued solely to `role_type === 'orchestrator'` on `route === 'durable'` with `depth + 1 < 5`, revoked in `finally` with parent `AbortController` cascade to active children, bounded by `maxNestedRunsPerTask = 32` per root task tree, and restricted to nesting-safe MCP tools (`delegate_role`, `dag_execute`, `task_list`, `task_inspect`, `memory_query`, `memory_write`) while ignoring caller-supplied `depth` or `parent_run_id`. Non-nesting workers receive no lease, have `AGENT_HUB_TOKEN` removed from child env, and receive empty MCP configs where the CLI supports it (`claude --strict-mcp-config`).
+   - *Localhost trust boundary caveat*: full out-of-process containment preventing arbitrary local third-party CLIs from reaching `127.0.0.1:3000/mcp` unauthenticated requires setting `AGENT_HUB_TOKEN` or enabling OS network sandboxing (`deny-all`).
+   - Enforce `read_only: true` **Role Profiles** in two layers: reject/deny sandbox writes and patch-approval worktree generation pre-run, and diff `git status --porcelain` before and after execution on git repositories, failing closed (`read_only_invariance_violation` with exact dirty paths and a `read_only.violation` event) without destructive `git reset`.
+   - Cover dispatch validation, nesting lease states/fan-out/expiry, read-only invariance, cross-family collisions, and PoLL round termination with deterministic property-based test matrices.
+3. **Cross-family `independent_review` and PoLL `blind_eval` jury (replacing identity-leaking `council`).**
+   - Replace identity-leaking `### Pohled #N (${o.by})` council formatting with structured `independent_review` (`reviewer`/`challenger`: `capable` model with `family !== author.family` on multi-family runtimes or distinct `model`/`tier` on single-family runtimes, plus explicit post-fallback collision re-dispatch) and **PoLL Jury** `blind_eval` (`juror`: 3 to 4 `cheap` or `standard` disjoint-family models via `prepareBlindEvalEnvelope()`, `review_rounds` row in `in_progress`, strict Zod-validated JSON juror votes with fenced-JSON fallback, capped at 2 fresh rounds, escalating `EscalationPayload` with `unresolved_disagreement` when blockers lack consensus or no majority winner emerges after round 2), throttled per vendor by `tosCompliance.ts` FIFO queues.
+4. **High-risk triggers, anti-parallelism stop rules, and deterministic `lane-check`.**
    - Evaluate `high_risk_triggers` (`security_sensitive`, `public_contract`, `migration`, `architectural`, `broad_scope`, `unresolved_disagreement`) plus diff thresholds (`> 300` changed lines, `> 5` modified files, UI or CLI behavior changes) after implementation waves to trigger Pattern 5 (`Team of reviewers`).
    - Port `lane-check` (`plan`, `audit`, and `stop-check` logic from `~/.agents/tools/lane-check.ts`) into `src/core/laneCheck.ts` and wire it into `dag.ts` and `policies.ts`:
      - Pre-spawn `plan`: reject overlapping write globs, shared lockfiles/manifests (`package.json`, `bun.lock`, `Cargo.lock`, `go.mod`, and peers), same-wave `dependsOn` edges, and parallel splitting of `bugfix` or `sequential_plan` tasks.

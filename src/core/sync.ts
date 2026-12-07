@@ -140,6 +140,12 @@ export interface InstructionTarget {
 	status: 'create' | 'update' | 'unchanged';
 }
 
+function formatMemorySectionList(items: MemoryEntry[], emptyText: string): string {
+	return items.length > 0
+		? items.map((m) => `- **${m.title}** _(${m.sourceHarness})_: ${m.content}`).join('\n')
+		: `- ${emptyText}`;
+}
+
 export function buildProjectInstructions(
 	memories: MemoryEntry[],
 	cfg: HubConfig,
@@ -157,22 +163,20 @@ export function buildProjectInstructions(
 		return `- \`${roleId}\` (${rc.strategy}${rc.isolate ? ', git worktree + INPUT_REQUIRED' : ''}): ${chain}`;
 	});
 
-	const formatList = (items: MemoryEntry[], emptyText: string) =>
-		items.length > 0
-			? items.map((m) => `- **${m.title}** _(${m.sourceHarness})_: ${m.content}`).join('\n')
-			: `- ${emptyText}`;
-
 	const body = [
 		'<!-- Generated from Agent Hub Unified Memory (IDEA-16) -->',
 		'',
 		'## Architektonická omezení a pravidla',
-		formatList(constraints, 'Žádná explicitní omezení zatím nebyla zaznamenána.'),
+		formatMemorySectionList(constraints, 'Žádná explicitní omezení zatím nebyla zaznamenána.'),
 		'',
 		'## Klíčová rozhodnutí projektu',
-		formatList(decisions, 'Žádná architektonická rozhodnutí zatím nebyla zaznamenána.'),
+		formatMemorySectionList(
+			decisions,
+			'Žádná architektonická rozhodnutí zatím nebyla zaznamenána.',
+		),
 		'',
 		'## Ověřené vzory a fakta',
-		formatList(patterns.slice(0, 8), 'Zatím bez záznamů.'),
+		formatMemorySectionList(patterns.slice(0, 8), 'Zatím bez záznamů.'),
 		'',
 		'## Role a fallback řetězce Agent Hubu',
 		...roleLines,

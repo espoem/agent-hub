@@ -638,7 +638,7 @@ export const THINK_TANK_ROUND_2_IDEAS: ProdCouncilIdea[] = RAW_PROD_IDEAS.map((i
 		compositeScore,
 	};
 })
-	.sort((a, b) => {
+	.toSorted((a, b) => {
 		if (b.compositeScore !== a.compositeScore) return b.compositeScore - a.compositeScore;
 		if (b.importance !== a.importance) return b.importance - a.importance;
 		return b.feasibility - a.feasibility;
