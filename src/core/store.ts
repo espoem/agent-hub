@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { debuglog } from 'node:util';
 import { resolveHubPaths } from './daemon';
 import {
@@ -13,12 +13,7 @@ import {
 	type FinOpsBudgetRecord,
 	type FinOpsBudgetStatus,
 } from './finops';
-import {
-	computeLocalEmbedding,
-	cosineSimilarity,
-	DEFAULT_ROUTING_POLICIES,
-	type TelemetrySample,
-} from './policies';
+import { computeLocalEmbedding, DEFAULT_ROUTING_POLICIES, type TelemetrySample } from './policies';
 import { parseUnifiedDiffHunks } from './patchReview';
 import { computeNextCronRun } from './scheduler';
 import {
@@ -186,6 +181,26 @@ export interface AddMemoryInput {
 	boundCommit?: string | null;
 }
 
+interface MemoryVectorCache {
+	dataVersion: number;
+	memEpoch: number;
+	count: number;
+	dim: number;
+	vectors: Float64Array;
+	ids: string[];
+	scopes: string[];
+	contextIds: (string | null)[];
+	pinned: Uint8Array;
+}
+
+interface EventChainCache {
+	dataVersion: number;
+	mutEpoch: number;
+	verifiedUpToId: number;
+	verifiedCount: number;
+	headHash: string;
+}
+
 export class HubStore {
 	#db: DatabaseSync | null = null;
 	#explicitDbPath: string | null;
@@ -194,6 +209,29 @@ export class HubStore {
 	#emitter = new EventEmitter();
 	#txDepth = 0;
 	#pendingEvents: UnifiedEvent[] = [];
+	#stmts = new Map<string, StatementSync>();
+	#memVectorCache: MemoryVectorCache | null = null;
+	#eventChainCache: EventChainCache | null = null;
+
+	#stmt(sql: string): StatementSync {
+		let stmt = this.#stmts.get(sql);
+		if (!stmt) {
+			stmt = this.db.prepare(sql);
+			this.#stmts.set(sql, stmt);
+		}
+		return stmt;
+	}
+
+	#readCoherency(tbl: 'memories' | 'events_mut'): { dataVersion: number; epoch: number } {
+		const dvRow = this.#stmt('PRAGMA data_version').get() as { data_version?: number } | undefined;
+		const epRow = this.#stmt('SELECT epoch FROM temp._ahub_mut_epoch WHERE tbl = ?').get(tbl) as
+			| { epoch?: number }
+			| undefined;
+		return {
+			dataVersion: Number(dvRow?.data_version ?? 0),
+			epoch: Number(epRow?.epoch ?? 0),
+		};
+	}
 
 	constructor(dbPath?: string) {
 		this.#explicitDbPath = dbPath ?? null;
@@ -600,6 +638,29 @@ export class HubStore {
 
 		this.#migrateLegacyNames(db);
 		this.#migrateToCoordinatorContextV3(db);
+		// Connection-local TEMP triggers track same-connection raw SQL mutations without touching sqlite_master or user_version
+		db.exec(`
+      CREATE TEMP TABLE IF NOT EXISTS _ahub_mut_epoch (
+        tbl TEXT PRIMARY KEY,
+        epoch INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO _ahub_mut_epoch (tbl, epoch) VALUES ('memories', 0), ('events_mut', 0);
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_ins AFTER INSERT ON memories BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_upd AFTER UPDATE ON memories BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_del AFTER DELETE ON memories BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_evt_upd AFTER UPDATE ON events BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'events_mut';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_evt_del AFTER DELETE ON events BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'events_mut';
+      END;
+    `);
 		this.#db = db;
 		this.recoverStaleRunningWorkerRuns();
 		this.pruneWorkerRuns();
@@ -859,6 +920,9 @@ export class HubStore {
 	}
 
 	close(): void {
+		this.#stmts.clear();
+		this.#memVectorCache = null;
+		this.#eventChainCache = null;
 		if (this.#db) {
 			this.#db.close();
 			this.#db = null;
@@ -903,9 +967,9 @@ export class HubStore {
 					: metaDlp.redacted;
 			const metadataJson = JSON.stringify(safeMetadata);
 
-			const lastRow = this.db
-				.prepare('SELECT event_hash FROM events ORDER BY id DESC LIMIT 1')
-				.get() as { event_hash?: string } | undefined;
+			const lastRow = this.#stmt('SELECT event_hash FROM events ORDER BY id DESC LIMIT 1').get() as
+				| { event_hash?: string }
+				| undefined;
 			const prevHash = lastRow?.event_hash || GENESIS_HASH;
 			const eventHash = computeEventHash(prevHash, {
 				timestamp,
@@ -920,27 +984,25 @@ export class HubStore {
 				metadataJson,
 			});
 
-			const res = this.db
-				.prepare(`
+			const res = this.#stmt(`
           INSERT INTO events (timestamp, trace_id, task_id, context_id, harness, agent_id, event_type, severity, message, duration_ms, metadata_json, prev_hash, event_hash, dlp_redactions)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-				.run(
-					timestamp,
-					traceId,
-					input.taskId ?? null,
-					input.contextId ?? null,
-					input.harness,
-					input.agentId ?? null,
-					input.eventType,
-					severity,
-					safeMessage,
-					input.durationMs != null ? Math.round(input.durationMs) : null,
-					metadataJson,
-					prevHash,
-					eventHash,
-					dlpRedactions,
-				);
+        `).run(
+				timestamp,
+				traceId,
+				input.taskId ?? null,
+				input.contextId ?? null,
+				input.harness,
+				input.agentId ?? null,
+				input.eventType,
+				severity,
+				safeMessage,
+				input.durationMs != null ? Math.round(input.durationMs) : null,
+				metadataJson,
+				prevHash,
+				eventHash,
+				dlpRedactions,
+			);
 
 			const event: UnifiedEvent = {
 				id: Number(res.lastInsertRowid),
@@ -966,10 +1028,77 @@ export class HubStore {
 	}
 
 	verifyEventChain(): ChainVerificationReport {
-		const rows = this.db.prepare('SELECT * FROM events ORDER BY id ASC').all() as Array<
-			Record<string, unknown>
-		>;
-		return verifyHashChainRecords(
+		const { dataVersion, epoch: mutEpoch } = this.#readCoherency('events_mut');
+		const stats = this.#stmt(
+			'SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id FROM events',
+		).get() as { cnt?: number; max_id?: number } | undefined;
+		const totalCount = Number(stats?.cnt ?? 0);
+		const maxId = Number(stats?.max_id ?? 0);
+
+		const cache = this.#eventChainCache;
+		if (cache && cache.dataVersion === dataVersion && cache.mutEpoch === mutEpoch) {
+			if (totalCount === cache.verifiedCount && maxId === cache.verifiedUpToId) {
+				return {
+					valid: true,
+					checkedCount: totalCount,
+					brokenIds: [],
+					headHash: cache.headHash,
+					verifiedAt: new Date().toISOString(),
+				};
+			}
+			if (maxId > cache.verifiedUpToId && totalCount > cache.verifiedCount) {
+				const deltaRows = this.#stmt(
+					'SELECT id, timestamp, trace_id, task_id, context_id, harness, agent_id, event_type, severity, message, metadata_json, prev_hash, event_hash FROM events WHERE id > ? ORDER BY id ASC',
+				).all(cache.verifiedUpToId) as Array<Record<string, unknown>>;
+				if (deltaRows.length === totalCount - cache.verifiedCount) {
+					let expectedPrev = cache.headHash;
+					let deltaValid = true;
+					for (const r of deltaRows) {
+						const fields = {
+							timestamp: String(r.timestamp),
+							traceId: String(r.trace_id),
+							taskId: r.task_id ? String(r.task_id) : null,
+							contextId: r.context_id ? String(r.context_id) : null,
+							harness: String(r.harness),
+							agentId: r.agent_id ? String(r.agent_id) : null,
+							eventType: String(r.event_type),
+							severity: String(r.severity),
+							message: String(r.message),
+							metadataJson: String(r.metadata_json ?? '{}'),
+						};
+						const computed = computeEventHash(expectedPrev, fields);
+						const rowPrev = String(r.prev_hash ?? '');
+						const rowHash = String(r.event_hash ?? '');
+						if (rowPrev !== expectedPrev || rowHash !== computed) {
+							deltaValid = false;
+							break;
+						}
+						expectedPrev = rowHash;
+					}
+					if (deltaValid) {
+						this.#eventChainCache = {
+							dataVersion,
+							mutEpoch,
+							verifiedUpToId: maxId,
+							verifiedCount: totalCount,
+							headHash: expectedPrev,
+						};
+						return {
+							valid: true,
+							checkedCount: totalCount,
+							brokenIds: [],
+							headHash: expectedPrev,
+							verifiedAt: new Date().toISOString(),
+						};
+					}
+				}
+			}
+		}
+
+		const rows = this.#stmt(
+			'SELECT id, timestamp, trace_id, task_id, context_id, harness, agent_id, event_type, severity, message, metadata_json, prev_hash, event_hash FROM events ORDER BY id ASC',
+		).all() as Array<Record<string, unknown>>;
+		const report = verifyHashChainRecords(
 			rows.map((r) => ({
 				id: Number(r.id),
 				timestamp: String(r.timestamp),
@@ -986,6 +1115,16 @@ export class HubStore {
 				eventHash: String(r.event_hash ?? ''),
 			})),
 		);
+		this.#eventChainCache = report.valid
+			? {
+					dataVersion,
+					mutEpoch,
+					verifiedUpToId: maxId,
+					verifiedCount: totalCount,
+					headHash: report.headHash,
+				}
+			: null;
+		return report;
 	}
 
 	getDlpSummary(): { totalRedactedSecrets: number; eventsWithRedactions: number } {
@@ -1178,8 +1317,12 @@ export class HubStore {
 
 	importMemoriesBatch(entries: MemoryEntry[]): { imported: number; skippedDuplicates: number } {
 		return this.runInTransaction(() => {
-			const existing = this.queryMemories({ limit: 200 });
-			const sigs = new Set(existing.map((m) => `${m.scope}|${m.title}|${m.content}`));
+			const existingRows = this.#stmt('SELECT scope, title, content FROM memories').all() as Array<{
+				scope: string;
+				title: string;
+				content: string;
+			}>;
+			const sigs = new Set(existingRows.map((m) => `${m.scope}|${m.title}|${m.content}`));
 			let imported = 0;
 			let skippedDuplicates = 0;
 
@@ -1287,6 +1430,61 @@ export class HubStore {
 		return rows.map((r) => this.#hydrateMemory(r));
 	}
 
+	countMemories(): number {
+		const row = this.#stmt('SELECT COUNT(*) AS cnt FROM memories').get() as
+			| { cnt?: number }
+			| undefined;
+		return Number(row?.cnt ?? 0);
+	}
+
+	#ensureMemoryVectorCache(): MemoryVectorCache {
+		const { dataVersion, epoch: memEpoch } = this.#readCoherency('memories');
+		const existing = this.#memVectorCache;
+		if (existing && existing.dataVersion === dataVersion && existing.memEpoch === memEpoch) {
+			return existing;
+		}
+
+		const rows = this.#stmt(
+			`SELECT id, scope, context_id, pinned, embedding_json,
+        CASE WHEN embedding_json IS NULL OR embedding_json = '[]' OR embedding_json = '' THEN title ELSE NULL END AS title,
+        CASE WHEN embedding_json IS NULL OR embedding_json = '[]' OR embedding_json = '' THEN content ELSE NULL END AS content,
+        CASE WHEN embedding_json IS NULL OR embedding_json = '[]' OR embedding_json = '' THEN tags_json ELSE NULL END AS tags_json
+       FROM memories ORDER BY rowid ASC`,
+		).all() as Array<Record<string, unknown>>;
+
+		const count = rows.length;
+		const dim = computeLocalEmbedding('probe').length;
+		const vectors = new Float64Array(count * dim);
+		const ids: string[] = [];
+		const scopes: string[] = [];
+		const contextIds: (string | null)[] = [];
+		const pinned = new Uint8Array(count);
+
+		for (let i = 0; i < count; i++) {
+			const r = rows[i]!;
+			ids.push(String(r.id));
+			scopes.push(String(r.scope));
+			contextIds.push(r.context_id ? String(r.context_id) : null);
+			pinned[i] = Number(r.pinned) === 1 ? 1 : 0;
+
+			let vec = safeJsonParse<number[]>(r.embedding_json, []);
+			if (vec.length !== dim) {
+				const tags = safeJsonParse<string[]>(r.tags_json, []);
+				vec = computeLocalEmbedding(
+					`${String(r.title ?? '')} ${String(r.content ?? '')} ${tags.join(' ')}`,
+				);
+			}
+			const base = i * dim;
+			for (let d = 0; d < dim; d++) {
+				vectors[base + d] = vec[d] ?? 0;
+			}
+		}
+
+		const cache = { dataVersion, memEpoch, count, dim, vectors, ids, scopes, contextIds, pinned };
+		this.#memVectorCache = cache;
+		return cache;
+	}
+
 	/**
 	 * Hybrid FTS5 (BM25) + Local Vector Cosine Similarity search over unified memory.
 	 */
@@ -1318,11 +1516,9 @@ export class HubStore {
 		if (tokens.length > 0) {
 			const ftsExpr = tokens.map((t) => `"${t}"*`).join(' OR ');
 			try {
-				const ftsRows = this.db
-					.prepare(
-						'SELECT memory_id, bm25(memories_fts, 0.0, 4.0, 2.0, 1.5) AS rank FROM memories_fts WHERE memories_fts MATCH ? LIMIT 100',
-					)
-					.all(ftsExpr) as Array<{ memory_id: string; rank: number }>;
+				const ftsRows = this.#stmt(
+					'SELECT memory_id, bm25(memories_fts, 0.0, 4.0, 2.0, 1.5) AS rank FROM memories_fts WHERE memories_fts MATCH ? LIMIT 100',
+				).all(ftsExpr) as Array<{ memory_id: string; rank: number }>;
 				for (const r of ftsRows) {
 					// SQLite bm25 returns negative values (more negative = stronger match),
 					// and can be 0 on tiny corpora (N <= 2 where ln((N-n+0.5)/(n+0.5)) == 0).
@@ -1335,45 +1531,79 @@ export class HubStore {
 			}
 		}
 
-		const where: string[] = [];
-		const params: (string | number)[] = [];
-		if (opts.scope && opts.scope !== 'all') {
-			where.push('scope = ?');
-			params.push(opts.scope);
-		}
-		if (opts.contextId) {
-			where.push("(context_id = ? OR scope = 'global' OR scope = 'project')");
-			params.push(opts.contextId);
-		}
-
-		const allRows = this.db
-			.prepare(`SELECT * FROM memories ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`)
-			.all(...params) as Array<Record<string, unknown>>;
-
+		const cache = this.#ensureMemoryVectorCache();
 		const queryVec = computeLocalEmbedding(trimmed);
-		const results: HybridMemoryResult[] = [];
+		const filterScope = opts.scope && opts.scope !== 'all' ? opts.scope : null;
+		const filterCtx = opts.contextId ?? null;
+		const { count, dim, vectors, ids, scopes, contextIds, pinned } = cache;
 
-		for (const r of allRows) {
-			const entry = this.#hydrateMemory(r);
-			const emb = safeJsonParse<number[]>(r.embedding_json, []);
-			const vec =
-				emb.length > 0
-					? emb
-					: computeLocalEmbedding(`${entry.title} ${entry.content} ${entry.tags.join(' ')}`);
-			const bm25Score = bm25Scores.get(entry.id) ?? 0;
-			const vectorScore = Math.round(cosineSimilarity(queryVec, vec) * 1000) / 1000;
+		const scored: Array<{
+			id: string;
+			pinned: number;
+			bm25Score: number;
+			vectorScore: number;
+			hybridScore: number;
+		}> = [];
+
+		for (let i = 0; i < count; i++) {
+			const scope = scopes[i]!;
+			if (filterScope && scope !== filterScope) continue;
+			if (filterCtx && contextIds[i] !== filterCtx && scope !== 'global' && scope !== 'project') {
+				continue;
+			}
+
+			let dot = 0;
+			const base = i * dim;
+			for (let d = 0; d < dim; d++) {
+				dot += queryVec[d]! * vectors[base + d]!;
+			}
+			const cos = Math.max(0, Math.min(1, Math.round(dot * 10_000) / 10_000));
+			const bm25Score = bm25Scores.get(ids[i]!) ?? 0;
+			const vectorScore = Math.round(cos * 1000) / 1000;
 			const hybridScore = Math.round((bm25Score * 0.6 + vectorScore * 0.4) * 1000) / 1000;
 			if (bm25Score > 0 || vectorScore >= 0.08) {
-				results.push({ entry, bm25Score, vectorScore, hybridScore });
+				scored.push({
+					id: ids[i]!,
+					pinned: pinned[i]!,
+					bm25Score,
+					vectorScore,
+					hybridScore,
+				});
 			}
 		}
 
-		return results
+		if (scored.length === 0) return [];
+
+		const top = scored
 			.toSorted((a, b) => {
 				if (b.hybridScore !== a.hybridScore) return b.hybridScore - a.hybridScore;
-				return Number(b.entry.pinned) - Number(a.entry.pinned);
+				return b.pinned - a.pinned;
 			})
 			.slice(0, limit);
+
+		const placeholders = top.map(() => '?').join(', ');
+		const hydratedRows = this.db
+			.prepare(`SELECT * FROM memories WHERE id IN (${placeholders})`)
+			.all(...top.map((t) => t.id)) as Array<Record<string, unknown>>;
+		const byId = new Map<string, MemoryEntry>();
+		for (const r of hydratedRows) {
+			const entry = this.#hydrateMemory(r);
+			byId.set(entry.id, entry);
+		}
+
+		const results: HybridMemoryResult[] = [];
+		for (const item of top) {
+			const entry = byId.get(item.id);
+			if (entry) {
+				results.push({
+					entry,
+					bm25Score: item.bm25Score,
+					vectorScore: item.vectorScore,
+					hybridScore: item.hybridScore,
+				});
+			}
+		}
+		return results;
 	}
 
 	/**
@@ -1383,50 +1613,101 @@ export class HubStore {
 		repoDir: string = process.cwd(),
 		nowMs: number = Date.now(),
 	): { checked: number; newlyStale: number; staleIds: string[] } {
-		const all = this.queryMemories({ limit: 200 });
-		let newlyStale = 0;
+		const rows = this.#stmt(
+			'SELECT id, title, context_id, version, expires_at, bound_files_json, bound_commit, stale, stale_reason FROM memories ORDER BY pinned DESC, updated_at DESC LIMIT 200',
+		).all() as Array<Record<string, unknown>>;
+
 		const staleIds: string[] = [];
+		const existsCache = new Map<string, boolean>();
+		const commitDiffCache = new Map<string, Set<string>>();
+		let resolvedHeadSha: string | null | undefined;
+		const getHeadSha = (): string | null => {
+			if (resolvedHeadSha === undefined) {
+				resolvedHeadSha = resolveGitHeadSha(repoDir);
+			}
+			return resolvedHeadSha;
+		};
 
-		const upd = this.db.prepare(
-			'UPDATE memories SET stale = 1, stale_reason = ?, updated_at = ? WHERE id = ?',
-		);
-		const nowIso = new Date(nowMs).toISOString();
+		const pendingUpdates: Array<{
+			id: string;
+			title: string;
+			contextId: string | null;
+			version: number;
+			reason: string;
+		}> = [];
 
-		for (const mem of all) {
+		for (const r of rows) {
+			const id = String(r.id);
+			const expiresAt = r.expires_at ? String(r.expires_at) : null;
+			const boundFiles = safeJsonParse<string[]>(r.bound_files_json, []);
+			const boundCommit = r.bound_commit ? String(r.bound_commit) : null;
 			let reason: string | null = null;
-			if (mem.expiresAt && Date.parse(mem.expiresAt) <= nowMs) {
-				reason = `TTL expired (${mem.expiresAt.slice(0, 16)}).`;
-			} else if (mem.boundFiles.length > 0) {
-				const missing = mem.boundFiles.filter((f) => !existsSync(resolve(repoDir, f)));
+
+			if (expiresAt && Date.parse(expiresAt) <= nowMs) {
+				reason = `TTL expired (${expiresAt.slice(0, 16)}).`;
+			} else if (boundFiles.length > 0) {
+				const missing: string[] = [];
+				for (const f of boundFiles) {
+					const abs = resolve(repoDir, f);
+					let ok = existsCache.get(abs);
+					if (ok === undefined) {
+						ok = existsSync(abs);
+						existsCache.set(abs, ok);
+					}
+					if (!ok) missing.push(f);
+				}
 				if (missing.length > 0) {
 					reason = `Bound files no longer exist: ${missing.join(', ')}`;
-				} else if (mem.boundCommit) {
-					const changedSince = getChangedFilesSinceCommit(repoDir, mem.boundCommit);
-					const hit = mem.boundFiles.filter((f) => changedSince.has(f));
+				} else if (boundCommit) {
+					let changedSince = commitDiffCache.get(boundCommit);
+					if (!changedSince) {
+						changedSince = getChangedFilesSinceCommit(repoDir, boundCommit, getHeadSha());
+						commitDiffCache.set(boundCommit, changedSince);
+					}
+					const hit = boundFiles.filter((f) => changedSince.has(f));
 					if (hit.length > 0) {
-						reason = `Bound files changed since commit ${mem.boundCommit}: ${hit.join(', ')}`;
+						reason = `Bound files changed since commit ${boundCommit}: ${hit.join(', ')}`;
 					}
 				}
 			}
 
 			if (reason) {
-				staleIds.push(mem.id);
-				if (!mem.stale || mem.staleReason !== reason) {
-					upd.run(reason, nowIso, mem.id);
-					newlyStale += 1;
-					this.appendEvent({
-						contextId: mem.contextId,
-						harness: 'ui',
-						eventType: 'memory.stale_detected',
-						severity: 'warn',
-						message: `Memory "${mem.title}" marked stale: ${reason}`,
-						metadata: { memoryId: mem.id, version: mem.version, reason },
+				staleIds.push(id);
+				const wasStale = Number(r.stale ?? 0) === 1;
+				const prevReason = r.stale_reason ? String(r.stale_reason) : null;
+				if (!wasStale || prevReason !== reason) {
+					pendingUpdates.push({
+						id,
+						title: String(r.title),
+						contextId: r.context_id ? String(r.context_id) : null,
+						version: Number(r.version ?? 1),
+						reason,
 					});
 				}
 			}
 		}
 
-		return { checked: all.length, newlyStale, staleIds };
+		if (pendingUpdates.length > 0) {
+			const nowIso = new Date(nowMs).toISOString();
+			const upd = this.#stmt(
+				'UPDATE memories SET stale = 1, stale_reason = ?, updated_at = ? WHERE id = ?',
+			);
+			this.runInTransaction(() => {
+				for (const item of pendingUpdates) {
+					upd.run(item.reason, nowIso, item.id);
+					this.appendEvent({
+						contextId: item.contextId,
+						harness: 'ui',
+						eventType: 'memory.stale_detected',
+						severity: 'warn',
+						message: `Memory "${item.title}" marked stale: ${item.reason}`,
+						metadata: { memoryId: item.id, version: item.version, reason: item.reason },
+					});
+				}
+			});
+		}
+
+		return { checked: rows.length, newlyStale: pendingUpdates.length, staleIds };
 	}
 
 	/**
@@ -2170,11 +2451,12 @@ export class HubStore {
 		};
 		const prev = this.getUnifiedContextHistory(contextId, maxHistory);
 		const next = [...prev, safeTurn].slice(-maxHistory);
-		this.saveSession(
+		this.#saveSessionInternal(
 			contextId,
 			'__unified__',
 			{ history: next, lastHarness: turn.harness ?? null },
 			maxHistory,
+			true,
 		);
 		if (dlp.totalRedacted > 0) {
 			this.appendEvent({
@@ -2196,15 +2478,26 @@ export class HubStore {
 		data: { nativeSessionId?: string | null; history?: ChatTurn[]; lastHarness?: HarnessId | null },
 		maxHistory = 24,
 	): void {
+		this.#saveSessionInternal(contextId, agentId, data, maxHistory, false);
+	}
+
+	#saveSessionInternal(
+		contextId: string,
+		agentId: string,
+		data: { nativeSessionId?: string | null; history?: ChatTurn[]; lastHarness?: HarnessId | null },
+		maxHistory: number,
+		alreadyRedacted: boolean,
+	): void {
 		if (!contextId) return;
 		const trimmed = Array.isArray(data.history)
-			? data.history.slice(-maxHistory).map((t) => ({
-					...t,
-					content: redactSecrets(t.content).redacted,
-				}))
+			? alreadyRedacted
+				? data.history.slice(-maxHistory)
+				: data.history.slice(-maxHistory).map((t) => ({
+						...t,
+						content: redactSecrets(t.content).redacted,
+					}))
 			: [];
-		this.db
-			.prepare(`
+		this.#stmt(`
         INSERT INTO sessions (context_id, agent_id, native_session_id, last_harness, history_json, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(context_id, agent_id) DO UPDATE SET
@@ -2212,15 +2505,14 @@ export class HubStore {
           last_harness = COALESCE(excluded.last_harness, sessions.last_harness),
           history_json = excluded.history_json,
           updated_at = excluded.updated_at
-      `)
-			.run(
-				contextId,
-				agentId,
-				data.nativeSessionId ?? null,
-				data.lastHarness ?? null,
-				JSON.stringify(trimmed),
-				Date.now(),
-			);
+      `).run(
+			contextId,
+			agentId,
+			data.nativeSessionId ?? null,
+			data.lastHarness ?? null,
+			JSON.stringify(trimmed),
+			Date.now(),
+		);
 	}
 
 	listActiveContexts(limit = 20): Array<{
@@ -2322,9 +2614,20 @@ export class HubStore {
 	}
 
 	listTasks(limit = 30): TaskRecord[] {
+		const rows = this.#stmt('SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?').all(
+			limit,
+		) as Array<Record<string, unknown>>;
+		return rows.map((r) => this.#hydrateTask(r));
+	}
+
+	listTasksByStates(states: TaskState[], limit = 30): TaskRecord[] {
+		if (states.length === 0) return [];
+		const placeholders = states.map(() => '?').join(', ');
 		const rows = this.db
-			.prepare('SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?')
-			.all(limit) as Array<Record<string, unknown>>;
+			.prepare(
+				`SELECT * FROM tasks WHERE state IN (${placeholders}) ORDER BY updated_at DESC LIMIT ?`,
+			)
+			.all(...states, limit) as Array<Record<string, unknown>>;
 		return rows.map((r) => this.#hydrateTask(r));
 	}
 
@@ -2469,8 +2772,12 @@ export class HubStore {
 				throw new Error(`Checkpoint "${id}" not found.`);
 			}
 
-			const existing = this.queryMemories({ limit: 200 });
-			const sigs = new Set(existing.map((m) => `${m.scope}|${m.title}|${m.content}`));
+			const existingRows = this.#stmt('SELECT scope, title, content FROM memories').all() as Array<{
+				scope: string;
+				title: string;
+				content: string;
+			}>;
+			const sigs = new Set(existingRows.map((m) => `${m.scope}|${m.title}|${m.content}`));
 			let restoredMemories = 0;
 			let skippedMemories = 0;
 
@@ -3907,17 +4214,10 @@ export class HubStore {
 		return rows.map((r) => this.#hydrateReviewRound(r));
 	}
 
-	hasActiveBlindReviewRound(taskId: string): boolean {
-		const row = this.db
-			.prepare("SELECT 1 FROM review_rounds WHERE task_id = ? AND status = 'in_progress' LIMIT 1")
-			.get(taskId);
-		return Boolean(row);
-	}
-
 	listActiveBlindReviewTaskIds(): string[] {
-		const rows = this.db
-			.prepare("SELECT DISTINCT task_id FROM review_rounds WHERE status = 'in_progress'")
-			.all() as Array<{ task_id: string }>;
+		const rows = this.#stmt(
+			"SELECT DISTINCT task_id FROM review_rounds WHERE status = 'in_progress'",
+		).all() as Array<{ task_id: string }>;
 		return rows.map((r) => r.task_id);
 	}
 
@@ -3959,48 +4259,60 @@ export class HubStore {
 		const where: string[] = [];
 		const args: Array<string | number> = [];
 		if (opts?.state) {
-			where.push('state = ?');
+			where.push('t.state = ?');
 			args.push(opts.state);
 		}
 		if (opts?.contextId) {
-			where.push('context_id = ?');
+			where.push('t.context_id = ?');
 			args.push(opts.contextId);
 		}
 		args.push(limit);
 
 		const rows = this.db
-			.prepare(
-				`SELECT * FROM tasks ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT ?`,
-			)
+			.prepare(`
+        SELECT
+          t.id,
+          t.context_id,
+          t.state,
+          t.role,
+          t.diff_text,
+          t.pending_json,
+          t.updated_at,
+          (SELECT COUNT(*) FROM worker_runs wr WHERE wr.task_id = t.id) AS runs_count,
+          EXISTS(
+            SELECT 1 FROM review_rounds rr WHERE rr.task_id = t.id AND rr.status = 'in_progress'
+          ) AS blind_active
+        FROM tasks t
+        ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY t.updated_at DESC
+        LIMIT ?
+      `)
 			.all(...args) as Array<Record<string, unknown>>;
 
-		const activeBlindSet = new Set(this.listActiveBlindReviewTaskIds());
-		const countRunsStmt = this.db.prepare(
-			'SELECT COUNT(*) AS cnt FROM worker_runs WHERE task_id = ?',
-		);
-
 		return rows.map((row) => {
-			const t = this.#hydrateTask(row);
-			const runsCount = Number((countRunsStmt.get(t.id) as { cnt?: number })?.cnt ?? 0);
+			const state = String(row.state) as TaskState;
+			const pending = row.pending_json
+				? safeJsonParse<TaskRecord['pending']>(row.pending_json, null)
+				: null;
+			const diffText = String(row.diff_text ?? '');
 			const changedFilesCount =
-				t.pending?.changedFiles.length
-				?? (t.diffText ? parseUnifiedDiffHunks(t.diffText).length : 0);
+				pending?.changedFiles.length ?? (diffText ? parseUnifiedDiffHunks(diffText).length : 0);
 			const escalationReason =
-				t.state === 'input-required'
-					? t.pending?.gateReport && !t.pending.gateReport.passed
+				state === 'input-required'
+					? pending?.gateReport && !pending.gateReport.passed
 						? 'high_risk_gate'
 						: 'patch_approval'
 					: null;
 			return {
-				taskId: t.id,
-				contextId: t.contextId,
-				state: t.state,
-				role: t.role,
+				taskId: String(row.id),
+				contextId: String(row.context_id),
+				state,
+				role: row.role ? String(row.role) : null,
 				escalationReason,
 				changedFilesCount,
-				runsCount,
-				blindReviewActive: activeBlindSet.has(t.id),
-				updatedAt: t.updatedAt,
+				runsCount: Number(row.runs_count ?? 0),
+				blindReviewActive: Number(row.blind_active ?? 0) === 1,
+				updatedAt: String(row.updated_at),
 			};
 		});
 	}
@@ -4243,22 +4555,82 @@ export class HubStore {
 	}
 }
 
-function getGitHeadShort(repoDir: string): string | null {
+const GIT_DIFF_CACHE_MAX = 256;
+const gitDiffCache = new Map<string, Set<string>>();
+
+function resolveGitHeadSha(repoDir: string): string | null {
 	try {
-		const out = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+		const dotGit = join(repoDir, '.git');
+		if (existsSync(dotGit)) {
+			let gitDir = dotGit;
+			if (statSync(dotGit).isFile()) {
+				const ptr = readFileSync(dotGit, 'utf8').trim();
+				if (ptr.startsWith('gitdir:')) {
+					gitDir = resolve(repoDir, ptr.slice(7).trim());
+				}
+			}
+			const headFile = join(gitDir, 'HEAD');
+			if (existsSync(headFile)) {
+				const headContent = readFileSync(headFile, 'utf8').trim();
+				if (/^[a-f0-9]{40}$/i.test(headContent)) return headContent;
+				if (headContent.startsWith('ref:')) {
+					const refName = headContent.slice(4).trim();
+					const refPath = join(gitDir, refName);
+					if (existsSync(refPath)) {
+						const sha = readFileSync(refPath, 'utf8').trim();
+						if (/^[a-f0-9]{40}$/i.test(sha)) return sha;
+					}
+					const packedPath = join(gitDir, 'packed-refs');
+					if (existsSync(packedPath)) {
+						for (const line of readFileSync(packedPath, 'utf8').split(/\r?\n/)) {
+							if (line.startsWith('#') || line.startsWith('^')) continue;
+							const [sha, name] = line.trim().split(' ');
+							if (name === refName && sha && /^[a-f0-9]{40}$/i.test(sha)) return sha;
+						}
+					}
+				}
+			}
+		}
+	} catch {
+		// fall back to git rev-parse
+	}
+	try {
+		const out = execFileSync('git', ['rev-parse', 'HEAD'], {
 			cwd: repoDir,
 			encoding: 'utf8',
 			stdio: ['ignore', 'pipe', 'ignore'],
 			timeout: 3000,
 		}).trim();
-		return out || null;
+		return /^[a-f0-9]{40}$/i.test(out) ? out : null;
 	} catch {
 		return null;
 	}
 }
 
-function getChangedFilesSinceCommit(repoDir: string, commitSha: string): Set<string> {
+function getGitHeadShort(repoDir: string): string | null {
+	const full = resolveGitHeadSha(repoDir);
+	if (full) return full.slice(0, 7);
+	return null;
+}
+
+function getChangedFilesSinceCommit(
+	repoDir: string,
+	commitSha: string,
+	headSha: string | null = null,
+): Set<string> {
 	if (!/^[a-f0-9]{6,40}$/i.test(commitSha)) return new Set();
+	if (headSha && headSha.toLowerCase().startsWith(commitSha.toLowerCase())) {
+		return new Set();
+	}
+	const cacheKey = headSha ? `${repoDir}\0${commitSha}\0${headSha}` : null;
+	if (cacheKey) {
+		const cached = gitDiffCache.get(cacheKey);
+		if (cached) {
+			gitDiffCache.delete(cacheKey);
+			gitDiffCache.set(cacheKey, cached);
+			return cached;
+		}
+	}
 	try {
 		const out = execFileSync('git', ['diff', '--name-only', `${commitSha}..HEAD`], {
 			cwd: repoDir,
@@ -4266,12 +4638,20 @@ function getChangedFilesSinceCommit(repoDir: string, commitSha: string): Set<str
 			stdio: ['ignore', 'pipe', 'ignore'],
 			timeout: 4000,
 		});
-		return new Set(
+		const files = new Set(
 			out
 				.split(/\r?\n/)
 				.map((l) => l.trim())
 				.filter(Boolean),
 		);
+		if (cacheKey) {
+			if (gitDiffCache.size >= GIT_DIFF_CACHE_MAX) {
+				const oldestKey = gitDiffCache.keys().next().value;
+				if (oldestKey !== undefined) gitDiffCache.delete(oldestKey);
+			}
+			gitDiffCache.set(cacheKey, files);
+		}
+		return files;
 	} catch {
 		return new Set();
 	}
@@ -4315,9 +4695,3 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
 }
 
 export const store = new HubStore();
-export function hasConfigFile(configPath = getDefaultConfigPath()): boolean {
-	return existsSync(configPath);
-}
-export function getDefaultDbDir(): string {
-	return join(process.cwd(), 'data');
-}

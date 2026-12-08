@@ -387,7 +387,7 @@ export async function dispatchAndPersistTask(
 				cleanOutputText =
 					`${cleanOutputText}\n\n### Pattern 5 High-Risk Gate (${triggerList})\n${pattern5Verdict}`.trim();
 				const conflicts = detectWorktreeConflicts(
-					hubStore.listTasks(40),
+					hubStore.listTasksByStates(['working', 'input-required'], 40),
 					result.changedFiles ?? [],
 					taskId,
 				);
@@ -451,7 +451,7 @@ export async function dispatchAndPersistTask(
 
 	if (result.ok && result.workspace && result.diff && effectiveRequireApproval) {
 		const conflicts = detectWorktreeConflicts(
-			hubStore.listTasks(40),
+			hubStore.listTasksByStates(['working', 'input-required'], 40),
 			result.changedFiles ?? [],
 			taskId,
 		);
@@ -732,7 +732,11 @@ export async function reviewPendingTaskPatch(
 	}
 
 	const nextFiles = revised.changedFiles?.length ? revised.changedFiles : task.pending.changedFiles;
-	const conflicts = detectWorktreeConflicts(hubStore.listTasks(40), nextFiles, task.id);
+	const conflicts = detectWorktreeConflicts(
+		hubStore.listTasksByStates(['working', 'input-required'], 40),
+		nextFiles,
+		task.id,
+	);
 	const nextPending: PendingPatch = {
 		...task.pending,
 		diff: revised.diff || task.pending.diff,

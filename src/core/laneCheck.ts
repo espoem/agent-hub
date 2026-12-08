@@ -70,12 +70,9 @@ export function normalizeGlob(raw: string): string {
 }
 
 export function normalizeRelPath(raw: string): string {
-	return raw
-		.trim()
-		.replaceAll('\\', '/')
-		.replace(/\/+/g, '/')
-		.replace(/^\.\//, '')
-		.replace(/^\/+/, '');
+	let out = raw.trim().replaceAll('\\', '/').replace(/\/+/g, '/');
+	while (out.startsWith('./')) out = out.slice(2);
+	return out.replace(/^\/+/, '');
 }
 
 /**
@@ -87,9 +84,9 @@ export function validateOwnsGlob(raw: string): string | null {
 	if (!trimmed) return 'ownership glob must not be empty';
 	if (trimmed.includes('\0')) return `ownership glob "${raw}" contains null byte`;
 	if (trimmed.startsWith('!')) return `ownership glob "${raw}" must not use "!" negation`;
-	if (trimmed.startsWith('/'))
-		return `ownership glob "${raw}" must be repository-relative, not absolute`;
 	const normalized = trimmed.replaceAll('\\', '/');
+	if (normalized.startsWith('/'))
+		return `ownership glob "${raw}" must be repository-relative, not absolute`;
 	const segments = normalized.split('/');
 	if (segments.some((s) => s === '..')) {
 		return `ownership glob "${raw}" must not traverse parent directories ("..")`;
@@ -114,10 +111,63 @@ function findInnermostBrace(text: string): [number, number, string] | null {
 	return null;
 }
 
+function rewriteExtglobsForOverlap(pattern: string): string {
+	// Convert exact alternation extglobs `@(a|b)` into `{a,b}` for brace expansion,
+	// and fail-closed over-approximate `!(...)`, `?(...)`, `*(...)`, `+(...)` to `*`
+	// so `globsOverlap` never produces a false negative against picomatch.
+	let out = '';
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i]!;
+		if (ch === '\\' && i + 1 < pattern.length) {
+			out += ch + pattern[++i]!;
+			continue;
+		}
+		if (
+			(ch === '@' || ch === '!' || ch === '?' || ch === '*' || ch === '+')
+			&& pattern[i + 1] === '('
+		) {
+			let depth = 1;
+			let j = i + 2;
+			while (j < pattern.length && depth > 0) {
+				if (pattern[j] === '\\') {
+					j += 2;
+					continue;
+				}
+				if (pattern[j] === '(') depth++;
+				else if (pattern[j] === ')') depth--;
+				j++;
+			}
+			if (depth === 0) {
+				const inner = pattern.slice(i + 2, j - 1);
+				if (ch === '@' && !inner.includes('(') && !inner.includes(',')) {
+					out += `{${inner.replaceAll('|', ',')}}`;
+				} else {
+					out += '*';
+				}
+				i = j - 1;
+				continue;
+			}
+		}
+		out += ch;
+	}
+	return out;
+}
+
+function widenRemainingBraces(pattern: string): string {
+	let cur = pattern;
+	let match = findInnermostBrace(cur);
+	while (match) {
+		cur = `${cur.slice(0, match[0])}*${cur.slice(match[1] + 1)}`;
+		match = findInnermostBrace(cur);
+	}
+	return cur;
+}
+
 function expandBraces(pattern: string, maxVariants = 64): string[] {
-	const results: string[] = [pattern];
+	const results: string[] = [rewriteExtglobsForOverlap(pattern)];
 	const expanded: string[] = [];
-	while (results.length > 0 && expanded.length < maxVariants) {
+	let overflowed = false;
+	while (results.length > 0) {
 		const cur = results.shift()!;
 		const match = findInnermostBrace(cur);
 		if (!match) {
@@ -127,10 +177,18 @@ function expandBraces(pattern: string, maxVariants = 64): string[] {
 		const [start, end, body] = match;
 		const prefix = cur.slice(0, start);
 		const suffix = cur.slice(end + 1);
-		for (const alt of body.split(',')) {
-			if (results.length + expanded.length >= maxVariants) break;
+		const alts = body.split(',');
+		if (results.length + expanded.length + alts.length > maxVariants) {
+			overflowed = true;
+			expanded.push(widenRemainingBraces(cur));
+			continue;
+		}
+		for (const alt of alts) {
 			results.push(`${prefix}${alt}${suffix}`);
 		}
+	}
+	if (overflowed) {
+		return [...new Set(expanded)];
 	}
 	return expanded.length > 0 ? expanded : [pattern];
 }
@@ -690,7 +748,11 @@ export function parsePatchTouchedFiles(diffText: string): {
 	let hasSymlinkMode = false;
 
 	const recordCandidate = (raw: string) => {
-		const unquoted = raw.replace(/^"(.*)"$/, '$1').trim();
+		const withoutTabMeta = raw.split('\t')[0] ?? raw;
+		const unquoted = withoutTabMeta
+			.trim()
+			.replace(/^"(.*)"$/, '$1')
+			.trim();
 		if (!unquoted || unquoted === '/dev/null') return;
 		const stripped = unquoted.replace(/^(?:a|b)\//, '');
 		if (stripped.startsWith('/') || stripped.split('/').includes('..') || stripped.includes('\0')) {
@@ -706,7 +768,9 @@ export function parsePatchTouchedFiles(diffText: string): {
 			continue;
 		}
 		if (line.startsWith('diff --git ')) {
-			const match = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+			const match =
+				line.match(/^diff --git "a\/(.+?)" "b\/(.+)"$/)
+				?? line.match(/^diff --git a\/(.+?) b\/(.+)$/);
 			if (match) {
 				recordCandidate(match[1]!);
 				recordCandidate(match[2]!);
