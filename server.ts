@@ -1439,7 +1439,18 @@ async function startServer() {
 		});
 	} else {
 		const distDir = path.resolve(process.cwd(), 'dist');
-		app.use(express.static(distDir));
+		app.use(
+			express.static(distDir, {
+				setHeaders: (res, filePath) => {
+					// MCP App hosts (Antigravity, Claude Code, Copilot) load module scripts and CSS
+					// from an isolated sandboxed iframe origin via <script type="module" crossorigin>.
+					if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+						res.setHeader('Access-Control-Allow-Origin', '*');
+						res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+					}
+				},
+			}),
+		);
 		app.get('/mcp-app.html', (_req, res) => {
 			res.sendFile(path.join(distDir, 'mcp-app.html'));
 		});
