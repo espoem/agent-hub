@@ -1275,11 +1275,19 @@ export function deepMergeOrchestration<T>(base: T, override: unknown): T {
 	if (override === undefined) return cloneValue(base);
 	if (Array.isArray(override)) return cloneValue(override) as unknown as T;
 	if (isPlainObject(base) && isPlainObject(override)) {
-		const result: Record<string, unknown> = cloneValue(base);
+		const result: Record<string, unknown> = {};
+		for (const [key, baseVal] of Object.entries(base)) {
+			if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+			if (Object.hasOwn(override, key) && override[key] !== undefined) {
+				result[key] = deepMergeOrchestration(baseVal, override[key]);
+			} else {
+				result[key] = cloneValue(baseVal);
+			}
+		}
 		for (const [key, val] of Object.entries(override)) {
 			if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-			if (val === undefined) continue;
-			result[key] = key in result ? deepMergeOrchestration(result[key], val) : cloneValue(val);
+			if (val === undefined || Object.hasOwn(base, key)) continue;
+			result[key] = cloneValue(val);
 		}
 		return result as T;
 	}

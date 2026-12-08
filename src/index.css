@@ -21,3 +21,31 @@
 .tabular-nums {
 	font-variant-numeric: tabular-nums;
 }
+
+/* State-cached SPA tabs: skip layout/paint while preserving DOM & scroll state */
+.spa-view.inactive {
+	content-visibility: hidden;
+	position: absolute;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+@supports not (content-visibility: hidden) {
+	.spa-view.inactive {
+		display: none;
+	}
+}
+
+/* Below-the-fold long feed rows (only applied to index >= 12) */
+.deferred-row {
+	content-visibility: auto;
+	contain-intrinsic-size: auto none auto 48px;
+}
+
+/* Native top-layer modal dialog backdrop */
+dialog.cmd-dialog::backdrop {
+	background-color: rgb(15 23 42 / 0.45);
+	backdrop-filter: blur(2px);
+}

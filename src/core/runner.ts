@@ -2160,6 +2160,9 @@ async function runRaceStrategy(
 			return;
 		}
 
+		if (winnerId === agentId) {
+			winnerId = null;
+		}
 		if (!res.canceled) errors.push(`${agentId}: ${res.text}`);
 		if (winnerId === null && launchedCount < eligible.length) {
 			clearHedgeTimer();

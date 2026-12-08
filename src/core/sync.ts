@@ -506,6 +506,32 @@ export function neutralizeManagedMarkers(text: string): {
 	return { sanitized, replacedCount };
 }
 
+function findTrailingOpenFence(text: string): { char: '`' | '~'; length: number } | null {
+	let activeFence: { char: '`' | '~'; length: number } | null = null;
+	for (const lineText of text.split(/\r?\n/)) {
+		if (!activeFence) {
+			const openMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lineText);
+			if (openMatch) {
+				const marker = openMatch[1];
+				const rest = openMatch[2];
+				if (!(marker[0] === '`' && rest.includes('`'))) {
+					activeFence = { char: marker[0] as '`' | '~', length: marker.length };
+				}
+			}
+		} else {
+			const closeMatch = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lineText);
+			if (
+				closeMatch
+				&& closeMatch[1][0] === activeFence.char
+				&& closeMatch[1].length >= activeFence.length
+			) {
+				activeFence = null;
+			}
+		}
+	}
+	return activeFence;
+}
+
 export function applyManagedBlock(
 	existingContent: string | null,
 	defaultHeader: string,
@@ -515,7 +541,11 @@ export function applyManagedBlock(
 	| { ok: false; content: string; status: 'error'; error: string } {
 	const eol = existingContent !== null && existingContent.includes('\r\n') ? '\r\n' : '\n';
 	const { sanitized, replacedCount } = neutralizeManagedMarkers(managedBody);
-	const normalizedBody = sanitized.replace(/\r?\n/g, eol).trimEnd();
+	let normalizedBody = sanitized.replace(/\r?\n/g, eol).trimEnd();
+	const bodyOpenFence = findTrailingOpenFence(normalizedBody);
+	if (bodyOpenFence) {
+		normalizedBody = `${normalizedBody}${eol}${bodyOpenFence.char.repeat(bodyOpenFence.length)}`;
+	}
 	const fencedBlock = `${MANAGED_BLOCK_START}${eol}${normalizedBody}${eol}${MANAGED_BLOCK_END}`;
 
 	if (existingContent === null) {
@@ -551,15 +581,20 @@ export function applyManagedBlock(
 		};
 	}
 
+	const existingOpenFence = findTrailingOpenFence(existingContent);
+	const closedExisting = existingOpenFence
+		? `${existingContent.endsWith('\n') ? existingContent : `${existingContent}${eol}`}${existingOpenFence.char.repeat(existingOpenFence.length)}${eol}`
+		: existingContent;
+
 	let nextContent: string;
-	if (!existingContent) {
+	if (!closedExisting) {
 		nextContent = `${fencedBlock}${eol}`;
-	} else if (existingContent.endsWith(`${eol}${eol}`) || existingContent.endsWith('\n\n')) {
-		nextContent = `${existingContent}${fencedBlock}${eol}`;
-	} else if (existingContent.endsWith('\n')) {
-		nextContent = `${existingContent}${eol}${fencedBlock}${eol}`;
+	} else if (closedExisting.endsWith(`${eol}${eol}`) || closedExisting.endsWith('\n\n')) {
+		nextContent = `${closedExisting}${fencedBlock}${eol}`;
+	} else if (closedExisting.endsWith('\n')) {
+		nextContent = `${closedExisting}${eol}${fencedBlock}${eol}`;
 	} else {
-		nextContent = `${existingContent}${eol}${eol}${fencedBlock}${eol}`;
+		nextContent = `${closedExisting}${eol}${eol}${fencedBlock}${eol}`;
 	}
 
 	return {

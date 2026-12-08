@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { BundleValidationError, HttpError, toErrorMessage } from './errors';
+import { runRole } from './runner';
 import { decryptMemoryBundle, encryptMemoryBundle, redactSecrets } from './security';
 import { getDefaultDbPath, HubStore } from './store';
 import { dispatchAndPersistTask, reviewPendingTaskPatch } from './taskService';
@@ -237,5 +238,66 @@ describe('Code review hardening invariants', () => {
 		const circular: Record<string, unknown> = {};
 		circular.self = circular;
 		assert.equal(typeof toErrorMessage(circular), 'string');
+	});
+
+	it('falls back in race strategy when first-token winner prints stdout then exits non-zero', async () => {
+		const { store, dir } = makeTempStore();
+		try {
+			const raceCfg: HubConfig = {
+				...TEST_CFG,
+				backends: {
+					...TEST_CFG.backends,
+					'failing-cli': {
+						type: 'cli',
+						harness: 'opencode',
+						layer: 'execution-fast',
+						description: 'Emits stdout chunk then exits 1',
+						cmd: process.execPath,
+						args: ['-e', "process.stdout.write('simulated limit error'); process.exit(1);"],
+						timeoutMs: 5_000,
+					},
+				},
+				roleProfiles: {
+					scout: {
+						strategy: 'race',
+						hedgeDelayMs: 5_000,
+						description: 'Test race fallback',
+						readOnly: true,
+						backends: ['failing-cli', 'local-simulator'],
+					},
+				},
+			};
+
+			const result = await runRole(
+				raceCfg,
+				{
+					role: 'scout',
+					prompt: 'Check fallback after stdout error chunk',
+					cwd: dir,
+					contextId: 'ctx-race-fallback',
+					traceId: 'trace-race-fallback',
+					sourceHarness: 'antigravity',
+				},
+				{},
+				store,
+			);
+
+			assert.equal(result.ok, true);
+			assert.equal(result.handledBy, 'local-simulator');
+			assert.ok(
+				(result.fallbackTrace ?? []).some((e) => e.includes('failing-cli')),
+				'fallbackTrace should record the failing first-token candidate',
+			);
+		} finally {
+			store.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('uses --server rather than removed --attach for opencode warm daemon attachArgs', () => {
+		const agentsCfg = JSON.parse(readFileSync(join(process.cwd(), 'config/agents.json'), 'utf8'));
+		const attachArgs: string[] = agentsCfg.backends?.['opencode-go']?.warm?.attachArgs ?? [];
+		assert.ok(attachArgs.includes('--server'), 'expected --server in opencode-go warm.attachArgs');
+		assert.ok(!attachArgs.includes('--attach'), 'removed --attach flag must not be present');
 	});
 });

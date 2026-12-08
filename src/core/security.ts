@@ -69,13 +69,24 @@ const DLP_RULES: DlpRule[] = [
 		id: 'ENV_SECRET_ASSIGNMENT',
 		pattern:
 			/\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY)[A-Z0-9_]*\s*=\s*["']?)([^\s"'\n]{8,})(["']?)/g,
-		replace: (_match, prefix, _secret, suffix) =>
-			`${String(prefix ?? '')}[REDACTED:ENV_SECRET]${String(suffix ?? '')}`,
+		replace: (match, prefix, secret, suffix) => {
+			if (String(secret ?? '').startsWith('[REDACTED:')) {
+				return String(match ?? '');
+			}
+			return `${String(prefix ?? '')}[REDACTED:ENV_SECRET]${String(suffix ?? '')}`;
+		},
 	},
 ];
 
+// Shortest possible match across DLP_RULES is 14 chars (e.g. `TOKEN=12345678`).
+const DLP_MIN_MATCH_LEN = 14;
+// Pure literal-anchor prefilter co-located with DLP_RULES: every rule above requires
+// at least one of these substrings, guaranteeing 0% false negatives on the fast path.
+const DLP_FAST_PREFILTER =
+	/-----BEGIN |sk-|AIza|gh[pousr]_|github_pat_|A(?:KI|SI)A|eyJ|[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]:|API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY/;
+
 export function redactSecrets(input: string): DlpRedactionResult {
-	if (!input) {
+	if (!input || input.length < DLP_MIN_MATCH_LEN || !DLP_FAST_PREFILTER.test(input)) {
 		return { redacted: input, matches: [], totalRedacted: 0 };
 	}
 	let output = input;
@@ -85,8 +96,11 @@ export function redactSecrets(input: string): DlpRedactionResult {
 	for (const rule of DLP_RULES) {
 		let count = 0;
 		output = output.replace(rule.pattern, (...args) => {
-			count += 1;
-			return rule.replace(...args);
+			const replacement = rule.replace(...args);
+			if (replacement !== args[0]) {
+				count += 1;
+			}
+			return replacement;
 		});
 		if (count > 0) {
 			matches.push({ rule: rule.id, count });
@@ -103,22 +117,35 @@ export function redactUnknownObject(value: Record<string, unknown>): {
 	rules: string[];
 } {
 	let totalRedacted = 0;
-	const rulesSet = new Set<string>();
+	let rulesSet: Set<string> | null = null;
 
 	const walk = (node: unknown): unknown => {
 		if (typeof node === 'string') {
+			if (node.length < DLP_MIN_MATCH_LEN || !DLP_FAST_PREFILTER.test(node)) {
+				return node;
+			}
 			const res = redactSecrets(node);
-			totalRedacted += res.totalRedacted;
-			for (const m of res.matches) rulesSet.add(m.rule);
+			if (res.totalRedacted > 0) {
+				totalRedacted += res.totalRedacted;
+				rulesSet ??= new Set<string>();
+				for (const m of res.matches) rulesSet.add(m.rule);
+			}
 			return res.redacted;
 		}
 		if (Array.isArray(node)) {
-			return node.map((item) => walk(item));
+			const out: unknown[] = [];
+			for (let i = 0; i < node.length; i++) {
+				out.push(walk(node[i]));
+			}
+			return out;
 		}
 		if (node && typeof node === 'object') {
+			const src = node as Record<string, unknown>;
 			const out: Record<string, unknown> = {};
-			for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-				out[k] = walk(v);
+			for (const k in src) {
+				if (Object.hasOwn(src, k)) {
+					out[k] = walk(src[k]);
+				}
 			}
 			return out;
 		}
@@ -128,7 +155,7 @@ export function redactUnknownObject(value: Record<string, unknown>): {
 	return {
 		redacted: walk(value) as Record<string, unknown>,
 		totalRedacted,
-		rules: [...rulesSet],
+		rules: rulesSet ? [...rulesSet] : [],
 	};
 }
 

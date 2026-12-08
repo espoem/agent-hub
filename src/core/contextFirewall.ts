@@ -155,11 +155,13 @@ export function scrubUnifiedDiffHeaders(diffText: string): {
 	let inHunk = false;
 	let strippedHeadersCount = 0;
 
-	for (const line of lines) {
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!;
 		const isDiffBoundary =
 			line.startsWith('diff --git ')
 			|| line.startsWith('--- a/')
-			|| line.startsWith('--- /dev/null');
+			|| line.startsWith('--- /dev/null')
+			|| (line.startsWith('--- ') && i + 1 < lines.length && lines[i + 1]!.startsWith('+++ '));
 
 		if (!seenDiffStart) {
 			if (isDiffBoundary) {
@@ -208,7 +210,7 @@ export function scrubUnifiedDiffHeaders(diffText: string): {
 	}
 
 	return {
-		scrubbedDiff: out.join('\n').trim(),
+		scrubbedDiff: out.join('\n').replace(/^\n+/, '').replace(/\n+$/, ''),
 		strippedHeadersCount,
 	};
 }
@@ -242,7 +244,7 @@ function scanNonDiffSectionsForLeaks(
 	for (const rawTok of forbiddenTokens) {
 		const tok = rawTok.trim();
 		if (tok.length < 3) continue;
-		const re = new RegExp(`\\b${escapeRegExp(tok)}\\b`, 'i');
+		const re = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(tok)}(?![A-Za-z0-9])`, 'i');
 		if (re.test(combined)) {
 			leaks.add(`provenance:${tok}`);
 		}
@@ -516,6 +518,11 @@ export function buildContextEnvelope(
 			return res.redacted;
 		});
 
+		const deliverableRes = parsed.expectedDeliverable
+			? redactSecrets(stripProvenanceBanners(parsed.expectedDeliverable))
+			: null;
+		if (deliverableRes) redactionsCount += deliverableRes.totalRedacted;
+
 		const handoffRes = parsed.handoffSummary
 			? redactSecrets(stripProvenanceBanners(parsed.handoffSummary))
 			: null;
@@ -525,7 +532,7 @@ export function buildContextEnvelope(
 			goal: goalRes.redacted,
 			constraints,
 			targetFiles: parsed.targetFiles,
-			...(parsed.expectedDeliverable ? { expectedDeliverable: parsed.expectedDeliverable } : {}),
+			...(deliverableRes ? { expectedDeliverable: deliverableRes.redacted } : {}),
 			...(parsed.cwd ? { cwd: parsed.cwd } : {}),
 			settledDecisions,
 			boundaries: parsed.boundaries,

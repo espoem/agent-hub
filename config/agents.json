@@ -31,7 +31,7 @@
 				"deniedDomains": [],
 				"denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
 				"denyWrite": [".env", ".git/hooks"],
-				"extraAllowWrite": []
+				"extraAllowWrite": ["~/.local/share/opencode/log"]
 			},
 			"microsandbox": {
 				"enabled": true,
@@ -477,7 +477,7 @@
 				"cmd": "opencode",
 				"args": ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
 				"healthUrl": "http://127.0.0.1:4096/global/health",
-				"attachArgs": ["--attach", "http://127.0.0.1:4096"],
+				"attachArgs": ["--server", "http://127.0.0.1:4096"],
 				"idleShutdownMs": 600000
 			},
 			"models": [

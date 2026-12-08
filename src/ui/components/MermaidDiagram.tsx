@@ -1,27 +1,33 @@
-import mermaid from 'mermaid';
 import { createEffect, createSignal, Show } from 'solid-js';
 
-let mermaidInitialized = false;
+type MermaidApi = (typeof import('mermaid'))['default'];
+
+let mermaidLoader: Promise<MermaidApi> | null = null;
 let renderCounter = 0;
 
-function ensureMermaidInit() {
-	if (mermaidInitialized) return;
-	mermaid.initialize({
-		startOnLoad: false,
-		securityLevel: 'strict',
-		theme: 'neutral',
-		fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
-		flowchart: {
-			useMaxWidth: true,
-			htmlLabels: false,
-			curve: 'basis',
-		},
-		sequence: {
-			useMaxWidth: true,
-			wrap: true,
-		},
-	});
-	mermaidInitialized = true;
+function loadMermaid(): Promise<MermaidApi> {
+	if (!mermaidLoader) {
+		mermaidLoader = import('mermaid').then((mod) => {
+			const api = mod.default;
+			api.initialize({
+				startOnLoad: false,
+				securityLevel: 'strict',
+				theme: 'neutral',
+				fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
+				flowchart: {
+					useMaxWidth: true,
+					htmlLabels: false,
+					curve: 'basis',
+				},
+				sequence: {
+					useMaxWidth: true,
+					wrap: true,
+				},
+			});
+			return api;
+		});
+	}
+	return mermaidLoader;
 }
 
 function mountSafeSvg(container: HTMLDivElement, svgMarkup: string, title: string): boolean {
@@ -62,11 +68,10 @@ export function MermaidDiagram(props: MermaidDiagramProps) {
 			let cancelled = false;
 			setRendering(true);
 			setRenderError(null);
-			ensureMermaidInit();
 
 			const uniqueId = `mmd-${id.replace(/[^a-zA-Z0-9_-]/g, '')}-${++renderCounter}`;
-			void mermaid
-				.render(uniqueId, code)
+			void loadMermaid()
+				.then((api) => api.render(uniqueId, code))
 				.then(({ svg }) => {
 					if (cancelled || !hostEl) return;
 					const ok = mountSafeSvg(hostEl, svg, title);

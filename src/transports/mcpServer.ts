@@ -370,11 +370,7 @@ export function createAgentHubMcpServer(
 				{
 					uri: 'patches://agent-hub/pending',
 					mimeType: 'application/json',
-					text: JSON.stringify(
-						store.listTasks(30).filter((t) => t.state === 'input-required'),
-						null,
-						2,
-					),
+					text: JSON.stringify(store.listTasksByStates(['input-required'], 30), null, 2),
 				},
 			],
 		}),
@@ -428,7 +424,7 @@ export function createAgentHubMcpServer(
 		},
 		async () => {
 			const cfgDoc = loadConfig();
-			const pendingApprovals = store.listTasks(30).filter((t) => t.state === 'input-required');
+			const pendingApprovals = store.listTasksByStates(['input-required'], 30);
 			const hunksByTask: Record<string, ReturnType<typeof parseUnifiedDiffHunks>> = {};
 			for (const task of pendingApprovals) {
 				const diff = task.pending?.diff || task.diffText || '';
@@ -444,7 +440,7 @@ export function createAgentHubMcpServer(
 				})),
 				roleProfilesCount: Object.keys(cfgDoc.roleProfiles).length,
 				pendingApprovals,
-				memoriesCount: store.queryMemories({ limit: 200 }).length,
+				memoriesCount: store.countMemories(),
 				checkpointsCount: store.listCheckpoints(100).length,
 				recentRunsCount,
 				dagRunsCount,
