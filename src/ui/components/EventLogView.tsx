@@ -302,9 +302,9 @@ export function EventLogView(props: EventLogViewProps) {
 							</thead>
 							<tbody class="divide-y divide-slate-100 text-xs">
 								<For each={filtered()} keyed={(e) => e.id}>
-									{(ev) => (
+									{(ev, idx) => (
 										<>
-											<tr class="hover:bg-slate-50">
+											<tr class={`hover:bg-slate-50 ${idx() >= 12 ? 'deferred-row' : ''}`}>
 												<td class="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap tabular-nums">
 													{formatTime(ev().timestamp)}
 												</td>
