@@ -2447,7 +2447,7 @@ export class HubStore {
           last_error = excluded.last_error,
           updated_at = excluded.updated_at
       `)
-			.run(key, now + cooldownSec * 1000, reason, now);
+			.run(key, now + cooldownSec * 1000, sanitizeEventText(reason, 240).text, now);
 
 		this.appendEvent({
 			harness: 'ui',
