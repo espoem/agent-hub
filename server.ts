@@ -1336,6 +1336,7 @@ async function startServer() {
 			allowWriteDirs: backend?.allowWriteDirs,
 			extraAllowedDomains: backend?.allowedDomains,
 			allowLocalBinding: Boolean(backend?.warm || backend?.allowLocalBinding),
+			enableWeakerNetworkIsolation: Boolean(backend?.enableWeakerNetworkIsolation),
 		});
 		res.json(preview);
 	});

@@ -1235,11 +1235,17 @@ test('Invariant [Parity]: sandbox preview carries every per-backend write dir, d
 				),
 				binding: rng.bool(),
 				localOnly: rng.bool(),
+				weaker: rng.bool(),
+				inference: rng.pick([true, false, undefined] as const),
 			}),
-			property: ({ dirs, domains, binding, localOnly }) => {
+			property: ({ dirs, domains, binding, localOnly, weaker, inference }) => {
 				const networkPolicy: SandboxNetworkPolicy = localOnly
-					? { mode: 'localhost-only' }
-					: { mode: 'allowlist', allowedHosts: ['registry.npmjs.org'] };
+					? { mode: 'localhost-only', allowInferenceEgress: inference }
+					: {
+							mode: 'allowlist',
+							allowedHosts: ['registry.npmjs.org'],
+							allowInferenceEgress: inference,
+						};
 				const preview = previewSandboxInvocation({
 					mode: 'srt',
 					workDir,
@@ -1248,21 +1254,34 @@ test('Invariant [Parity]: sandbox preview carries every per-backend write dir, d
 					allowWriteDirs: dirs,
 					extraAllowedDomains: domains,
 					allowLocalBinding: binding,
+					enableWeakerNetworkIsolation: weaker,
 				});
 				assert.equal(preview.effectiveBackend, 'srt');
 				const artifact = JSON.parse(preview.configArtifactContent ?? '{}');
 				const live = buildSrtSettings(workDir, dirs, networkPolicy, DEFAULT_SANDBOX_CONFIG.srt, {
 					extraAllowedDomains: domains,
 					allowLocalBinding: binding,
+					enableWeakerNetworkIsolation: weaker,
 				});
 				assert.deepEqual(artifact, live, 'preview must be the exact live policy');
 				for (const d of dirs) {
 					assert.ok(live.filesystem.allowWrite.includes(d), `preview lost write dir ${d}`);
 				}
 				for (const d of domains) {
-					assert.ok(live.network.allowedDomains.includes(d), `preview lost domain ${d}`);
+					assert.equal(
+						live.network.allowedDomains.includes(d),
+						inference !== false,
+						inference === false
+							? `strict inference egress must drop ${d}`
+							: `preview lost domain ${d}`,
+					);
 				}
 				if (binding || localOnly) assert.equal(live.network.allowLocalBinding, true);
+				assert.equal(
+					live.enableWeakerNetworkIsolation === true,
+					weaker,
+					'weaker network isolation must round-trip exactly',
+				);
 				return true;
 			},
 		});

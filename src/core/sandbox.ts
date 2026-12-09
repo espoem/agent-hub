@@ -621,6 +621,7 @@ export function buildSrtSettings(
 	opts?: {
 		extraAllowedDomains?: string[];
 		allowLocalBinding?: boolean;
+		enableWeakerNetworkIsolation?: boolean;
 	},
 ): {
 	network: {
@@ -633,6 +634,7 @@ export function buildSrtSettings(
 		allowWrite: string[];
 		denyWrite: string[];
 	};
+	enableWeakerNetworkIsolation?: boolean;
 } {
 	const mode = networkPolicy?.mode ?? 'allowlist';
 	let baseAllowedDomains: string[] = [];
@@ -651,7 +653,13 @@ export function buildSrtSettings(
 
 	const deniedDomains = sanitizeDomainPatterns(srtCfg.deniedDomains);
 	const deniedSet = new Set(deniedDomains);
-	const backendDomains = sanitizeDomainPatterns(opts?.extraAllowedDomains ?? []);
+	// A strict deny-all (allowInferenceEgress: false) is reserved for roles that
+	// must run without any provider egress, e.g. local-model scouts. Default
+	// keeps the dispatched harness's own control-plane endpoints reachable.
+	const backendDomains =
+		networkPolicy?.allowInferenceEgress === false
+			? []
+			: sanitizeDomainPatterns(opts?.extraAllowedDomains ?? []);
 	const allowedDomains = [...new Set([...baseAllowedDomains, ...backendDomains])].filter(
 		(domain) => !deniedSet.has(domain),
 	);
@@ -677,6 +685,7 @@ export function buildSrtSettings(
 			allowWrite,
 			denyWrite: [...new Set(srtCfg.denyWrite)],
 		},
+		...(opts?.enableWeakerNetworkIsolation ? { enableWeakerNetworkIsolation: true } : {}),
 	};
 }
 
@@ -945,6 +954,7 @@ export function wrapWithSandbox(
 		allowWriteDirs?: string[];
 		extraAllowedDomains?: string[];
 		allowLocalBinding?: boolean;
+		enableWeakerNetworkIsolation?: boolean;
 		networkPolicy?: SandboxNetworkPolicy;
 		sandboxConfig?: Partial<SandboxRuntimeConfig> | null;
 		persistSrtSettings?: boolean;
@@ -978,6 +988,7 @@ export function wrapWithSandbox(
 			{
 				extraAllowedDomains: opts.extraAllowedDomains,
 				allowLocalBinding: opts.allowLocalBinding,
+				enableWeakerNetworkIsolation: opts.enableWeakerNetworkIsolation,
 			},
 		);
 		mkdirSync(WS_ROOT, { recursive: true });
@@ -1062,6 +1073,7 @@ export function previewSandboxInvocation(opts: {
 	allowWriteDirs?: string[];
 	extraAllowedDomains?: string[];
 	allowLocalBinding?: boolean;
+	enableWeakerNetworkIsolation?: boolean;
 }): SandboxPreviewResult {
 	const cfg = normalizeSandboxConfig(opts.sandboxConfig);
 	const workDir = opts.workDir || process.cwd();
@@ -1102,6 +1114,7 @@ export function previewSandboxInvocation(opts: {
 		const settings = buildSrtSettings(workDir, opts.allowWriteDirs ?? [], netPolicy, cfg.srt, {
 			extraAllowedDomains: opts.extraAllowedDomains,
 			allowLocalBinding: opts.allowLocalBinding,
+			enableWeakerNetworkIsolation: opts.enableWeakerNetworkIsolation,
 		});
 		const argv = [
 			cfg.srt.binaryPath,

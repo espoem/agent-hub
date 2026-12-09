@@ -376,6 +376,8 @@ export interface ExecutorBackendConfig {
 	env?: Record<string, string>;
 	allowWriteDirs?: string[];
 	allowLocalBinding?: boolean;
+	/** Lets srt reach trustd so Go/Security-framework CLIs can verify its MITM CA (macOS). */
+	enableWeakerNetworkIsolation?: boolean;
 	allowedDomains?: string[];
 	warm?: WarmDaemonConfig;
 	models?: string[];
@@ -518,6 +520,8 @@ export type NetworkPolicyMode = 'deny-all' | 'localhost-only' | 'allowlist' | 'u
 export interface SandboxNetworkPolicy {
 	mode: NetworkPolicyMode;
 	allowedHosts?: string[];
+	/** false = strict deny-all with no harness inference exception (default true). */
+	allowInferenceEgress?: boolean;
 }
 
 export interface VerificationCheckResult {

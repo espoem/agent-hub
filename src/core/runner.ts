@@ -538,6 +538,7 @@ async function runCliAgent(
 				allowWriteDirs: cfg.allowWriteDirs ?? [],
 				extraAllowedDomains: cfg.allowedDomains ?? [],
 				allowLocalBinding: Boolean(cfg.warm || cfg.allowLocalBinding),
+				enableWeakerNetworkIsolation: Boolean(cfg.enableWeakerNetworkIsolation),
 				networkPolicy: req.networkPolicy,
 				sandboxConfig,
 			})
