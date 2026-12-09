@@ -122,16 +122,26 @@ export const ContextEnvelopeInputSchema = z.discriminatedUnion('contextMode', [
 
 export type ContextEnvelopeInput = z.infer<typeof ContextEnvelopeInputSchema>;
 
-const PROVENANCE_BANNER_LINE_RE =
-	/^\[handled by(?:\s+race winner)?:\s*[^\]]+\]\s*$|^\[fallback log:\s*[^\]]+\]\s*$/gim;
-
 /**
- * Removes legacy provenance banners (`[handled by: ...]`, `[fallback log: ...]`) cleanly.
+ * Removes legacy provenance banners (`[handled by: ...]`, `[fallback log: ...]`) cleanly in O(n) time
+ * without polynomial regex backtracking.
  */
 export function stripProvenanceBanners(text: string): string {
-	return text
-		.replace(PROVENANCE_BANNER_LINE_RE, '')
-		.replace(/^\s*\n{2,}/, '')
+	const lines = text.split('\n');
+	const kept: string[] = [];
+	for (const line of lines) {
+		const trimmed = line.trim();
+		const lower = trimmed.toLowerCase();
+		const singleBracket = trimmed.endsWith(']') && trimmed.indexOf(']') === trimmed.length - 1;
+		const isHandledBanner =
+			singleBracket
+			&& (lower.startsWith('[handled by:') || lower.startsWith('[handled by race winner:'));
+		const isFallbackBanner = singleBracket && lower.startsWith('[fallback log:');
+		if (isHandledBanner || isFallbackBanner) continue;
+		kept.push(line);
+	}
+	return kept
+		.join('\n')
 		.replace(/\n{3,}/g, '\n\n')
 		.trim();
 }

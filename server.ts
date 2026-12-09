@@ -382,8 +382,26 @@ async function startServer() {
 		});
 	});
 
-	// Enforce Bearer authentication across all remaining /api/* read & mutation endpoints when configured
-	app.use('/api', (req, res, next) => {
+	const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+	const apiRateLimit: express.RequestHandler = (req, res, next) => {
+		const key = req.ip || 'loopback';
+		const now = Date.now();
+		const bucket = apiRateBuckets.get(key);
+		if (!bucket || bucket.resetAt <= now) {
+			apiRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+			next();
+			return;
+		}
+		bucket.count += 1;
+		if (bucket.count > 600) {
+			res.status(429).json({ error: 'Rate limit exceeded. Retry shortly.' });
+			return;
+		}
+		next();
+	};
+
+	// Enforce rate limiting & Bearer authentication across all remaining /api/* read & mutation endpoints when configured
+	app.use('/api', apiRateLimit, (req, res, next) => {
 		if (req.path === '/health') {
 			next();
 			return;
@@ -581,11 +599,18 @@ async function startServer() {
 		res.json({ lanes: getHarnessQueueSnapshot() });
 	});
 
+	const HttpCoordinateSchema = CoordinateInputSchema.omit({
+		evalCmd: true,
+		cwd: true,
+	}).extend({
+		mode: z.enum(['auto', 'single', 'dag', 'review']).default('auto'),
+	});
+
 	// --- Dispatch Role / Agent Execution ---
-	app.post('/api/coordinate', requireAuth, async (req, res, next) => {
+	app.post('/api/coordinate', apiRateLimit, requireAuth, async (req, res, next) => {
 		try {
 			const data = parseBody(
-				CoordinateInputSchema,
+				HttpCoordinateSchema,
 				{
 					...((req.body && typeof req.body === 'object' ? req.body : {}) as Record<
 						string,
@@ -599,7 +624,7 @@ async function startServer() {
 				'Invalid coordinate payload.',
 			);
 			const cfg = loadConfig();
-			const result = await coordinateTask(data, cfg, store);
+			const result = await coordinateTask({ ...data, cwd: process.cwd() }, cfg, store);
 			res.json({
 				ok: result.ok,
 				resolvedMode: result.resolvedMode,
