@@ -682,7 +682,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			},
 		],
 		tips: [
-			'Without external CLI binaries installed, the hub safely falls back to the built-in `local-simulator` or local `Ollama` (`local-llm`), so every workflow works out of the box.',
+			'Without external CLI binaries installed, the hub safely falls back to the built-in `local-simulator`, so every workflow works out of the box. The `local-llm` backend (Ollama) stays defined in `config/agents.json` for opt-in use but is not part of the default role chains.',
 			'Live events update automatically over SSE without manual page refreshes.',
 		],
 	},

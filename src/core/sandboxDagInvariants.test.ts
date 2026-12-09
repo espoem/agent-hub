@@ -8,10 +8,11 @@ import {
 	buildSeatbeltProfile,
 	buildSrtSettings,
 	DEFAULT_SANDBOX_CONFIG,
+	previewSandboxInvocation,
 	wrapWithSandbox,
 } from './sandbox';
 import { HubStore, loadConfig } from './store';
-import type { ExecutionRequest } from './types';
+import type { ExecutionRequest, SandboxNetworkPolicy } from './types';
 
 function expandHome(p: string): string {
 	if (p === '~') return homedir();
@@ -206,6 +207,100 @@ describe('Sandbox srt/seatbelt & DAG route invariants (dag-6b3a986a regression p
 					);
 				}
 			}
+		} finally {
+			store.close();
+		}
+	});
+
+	it('seatbelt profiles stay valid SBPL for loopback policies and previews match live per-backend declarations', () => {
+		const policies: SandboxNetworkPolicy[] = [
+			{ mode: 'localhost-only' },
+			{ mode: 'allowlist', allowedHosts: ['127.0.0.1', 'example.com'] },
+		];
+		for (const policy of policies) {
+			const profile = buildSeatbeltProfile('/tmp/demo-ws', [], policy);
+			assert.ok(
+				!profile.includes('127.0.0.1:*'),
+				'SBPL network addresses accept only "*" or "localhost" — a literal 127.0.0.1:* invalidates the profile',
+			);
+			assert.ok(profile.includes('localhost:*'));
+		}
+
+		// ~/.cache is writable under srt by default (parity with the seatbelt profile).
+		const srtDefault = buildSrtSettings(
+			'/tmp/demo-ws',
+			[],
+			{ mode: 'deny-all' },
+			DEFAULT_SANDBOX_CONFIG.srt,
+		);
+		assert.ok(srtDefault.filesystem.allowWrite.includes(join(homedir(), '.cache')));
+
+		// Preview forwards per-backend declarations instead of an empty policy.
+		const preview = previewSandboxInvocation({
+			mode: 'srt',
+			workDir: '/tmp/demo-ws',
+			allowWriteDirs: ['~/.gemini'],
+			extraAllowedDomains: ['*.googleapis.com'],
+			allowLocalBinding: true,
+		});
+		const settings = JSON.parse(preview.configArtifactContent) as {
+			filesystem: { allowWrite: string[] };
+			network: { allowedDomains: string[]; allowLocalBinding: boolean };
+		};
+		assert.ok(settings.filesystem.allowWrite.includes(join(homedir(), '.gemini')));
+		assert.ok(settings.network.allowedDomains.includes('*.googleapis.com'));
+		assert.equal(settings.network.allowLocalBinding, true);
+
+		// Backends whose CLIs bind a loopback listener declare it in shipped config.
+		assert.equal(cfg.backends.antigravity?.allowLocalBinding, true);
+		assert.equal(cfg.backends['opencode-openrouter-free']?.allowLocalBinding, true);
+		assert.ok(cfg.backends['claude-sub']?.allowWriteDirs?.includes('~/.claude.json'));
+	});
+
+	it('skips later DAG waves when previous waves produced no completed outputs', async () => {
+		const store = new HubStore(':memory:');
+		try {
+			let calls = 0;
+			const result = await executeDagPlan(
+				store,
+				cfg,
+				{
+					objective: 'Skip downstream wave when upstream fails',
+					abortOnFailure: false,
+					nodes: [
+						{
+							id: 'upstream',
+							title: 'Upstream',
+							role: 'scout',
+							prompt: 'fail please',
+							dependsOn: [],
+							isolate: false,
+						},
+						{
+							id: 'downstream',
+							title: 'Downstream council',
+							role: 'juror',
+							prompt: 'review nothing',
+							dependsOn: ['upstream'],
+							isolate: false,
+						},
+					],
+				},
+				async () => {
+					calls += 1;
+					return {
+						ok: false,
+						skipped: true,
+						taskId: 't-fail',
+						text: 'boom',
+						durationMs: 1,
+					};
+				},
+			);
+			assert.equal(calls, 1, 'downstream node must not execute over empty upstream output');
+			assert.equal(result.nodeResults[0]?.status, 'failed');
+			assert.equal(result.nodeResults[1]?.status, 'skipped');
+			assert.equal(result.status, 'failed');
 		} finally {
 			store.close();
 		}

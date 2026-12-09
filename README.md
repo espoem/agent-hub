@@ -29,7 +29,7 @@ bun install
 npm run dev
 ```
 
-Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` outside `/api/health`, `/mcp`, and `/a2a`), `OPENROUTER_API_KEY` (for `openrouter-free`), `PORT` / `AGENT_HUB_PORT`, `AGENT_HUB_HOST`, `AGENT_HUB_HOME`, and `AGENT_HUB_DB`. See [.env.example](.env.example) and [Operations runbook](docs/RUNBOOK.md) for all environment variables.
+Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` outside `/api/health`, `/mcp`, and `/a2a`), `OPENROUTER_API_KEY` (for `openrouter-free`), `OPENCODE_PASSWORD` (shared password for the `opencode` warm daemon on `127.0.0.1:4096`), `PORT` / `AGENT_HUB_PORT`, `AGENT_HUB_HOST`, `AGENT_HUB_HOME`, and `AGENT_HUB_DB`. See [.env.example](.env.example) and [Operations runbook](docs/RUNBOOK.md) for all environment variables.
 
 ## Scripts and CLI
 

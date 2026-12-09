@@ -8,7 +8,10 @@ import type {
 
 export const DEFAULT_HARNESS_QUEUE_CONFIG: Required<HarnessQueueConfig> = {
 	maxQueueDepth: 16,
-	maxQueueWaitMs: 120_000,
+	// Must exceed the longest perattempt holder timeout (240s CLI configs):
+	// with concurrency 1, a wait shorter than the holder's runtime guarantees a
+	// queue timeout for every waiter behind a long-running holder.
+	maxQueueWaitMs: 300_000,
 };
 
 export interface HarnessQueueAcquireOptions {
@@ -20,6 +23,8 @@ export interface HarnessQueueAcquireOptions {
 	minIntervalMs: number;
 	maxQueueDepth?: number;
 	maxQueueWaitMs?: number;
+	/** Expected holder runtime; used for deadline-aware queue ETAs. */
+	holderTimeoutMs?: number;
 	signal?: AbortSignal;
 	onQueued?: (info: {
 		harness: HarnessId;
@@ -50,6 +55,7 @@ interface ActiveSlot {
 	contextId: string;
 	origin: ExecutionOrigin;
 	startedAt: string;
+	deadlineAtMs: number | null;
 }
 
 interface QueuedWaiter {
@@ -59,6 +65,7 @@ interface QueuedWaiter {
 	origin: ExecutionOrigin;
 	maxConcurrent: number;
 	minIntervalMs: number;
+	holderTimeoutMs?: number;
 	enqueuedAtMs: number;
 	enqueuedAtIso: string;
 	signal?: AbortSignal;
@@ -135,7 +142,13 @@ export class HarnessQueueManager {
 
 	#grantSlot(
 		lane: QueueLane,
-		entry: { id: number; agentId: string; contextId: string; origin: ExecutionOrigin },
+		entry: {
+			id: number;
+			agentId: string;
+			contextId: string;
+			origin: ExecutionOrigin;
+			holderTimeoutMs?: number;
+		},
 		waitedMs: number,
 		wasQueued: boolean,
 	): HarnessQueueAcquireResult {
@@ -145,6 +158,10 @@ export class HarnessQueueManager {
 			contextId: entry.contextId,
 			origin: entry.origin,
 			startedAt: new Date().toISOString(),
+			deadlineAtMs:
+				entry.holderTimeoutMs != null && entry.holderTimeoutMs > 0
+					? Date.now() + entry.holderTimeoutMs
+					: null,
 		};
 		lane.active.push(slot);
 
@@ -204,6 +221,7 @@ export class HarnessQueueManager {
 						agentId: next.agentId,
 						contextId: next.contextId,
 						origin: next.origin,
+						holderTimeoutMs: next.holderTimeoutMs,
 					},
 					waitedMs,
 					true,
@@ -247,6 +265,7 @@ export class HarnessQueueManager {
 					agentId: opts.agentId,
 					contextId: opts.contextId,
 					origin: opts.origin,
+					holderTimeoutMs: opts.holderTimeoutMs,
 				},
 				0,
 				false,
@@ -263,10 +282,22 @@ export class HarnessQueueManager {
 		}
 
 		const position = lane.waiters.length + 1;
-		const estimatedWaitMs = Math.max(
-			pacingWaitMs,
-			lane.active.length > 0 ? Math.max(minIntervalMs, 1500) * position : pacingWaitMs,
-		);
+		// Deadline-aware ETA: when every active holder declared an expected
+		// runtime, estimate from the soonest holder deadline (scaled by how many
+		// admission rounds this waiter sits behind) instead of a pacing fiction.
+		let estimatedWaitMs = pacingWaitMs;
+		if (lane.active.length > 0) {
+			const deadlines = lane.active
+				.map((s) => s.deadlineAtMs)
+				.filter((d): d is number => d != null);
+			if (deadlines.length === lane.active.length) {
+				const soonestFreeMs = Math.max(0, Math.min(...deadlines) - now);
+				const rounds = Math.ceil(position / maxConcurrent);
+				estimatedWaitMs = Math.max(pacingWaitMs, soonestFreeMs * rounds);
+			} else {
+				estimatedWaitMs = Math.max(pacingWaitMs, Math.max(minIntervalMs, 1500) * position);
+			}
+		}
 		lane.totalQueued += 1;
 
 		opts.onQueued?.({
@@ -285,6 +316,7 @@ export class HarnessQueueManager {
 				origin: opts.origin,
 				maxConcurrent,
 				minIntervalMs,
+				holderTimeoutMs: opts.holderTimeoutMs,
 				enqueuedAtMs: now,
 				enqueuedAtIso: new Date(now).toISOString(),
 				signal: opts.signal,

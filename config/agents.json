@@ -19,7 +19,7 @@
 		"tosCoordinationMode": "cross-harness-official-cli",
 		"harnessQueue": {
 			"maxQueueDepth": 16,
-			"maxQueueWaitMs": 120000
+			"maxQueueWaitMs": 300000
 		},
 		"sandboxConfig": {
 			"defaultMode": "auto",
@@ -31,7 +31,7 @@
 				"deniedDomains": [],
 				"denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
 				"denyWrite": [".env", ".git/hooks"],
-				"extraAllowWrite": ["~/.local/share/opencode/log"]
+				"extraAllowWrite": ["~/.local/share/opencode/log", "~/.cache"]
 			},
 			"microsandbox": {
 				"enabled": true,
@@ -60,7 +60,7 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Selects a worker role, route, and tier for bounded work.",
-			"backends": ["opencode-go", "openrouter-free", "claude-sub", "local-llm"],
+			"backends": ["opencode-go", "openrouter-free", "claude-sub"],
 			"models": [
 				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
 				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
@@ -85,7 +85,7 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Fast local read-only search with semantic cache and hedged cross-harness race.",
-			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity", "local-llm"],
+			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity"],
 			"models": [
 				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
 				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
@@ -188,7 +188,7 @@
 			"isolationMode": "worktree",
 			"requireApproval": true,
 			"description": "Isolated implementation in git worktree and OS sandbox with INPUT_REQUIRED approval gate.",
-			"backends": ["claude-sub", "antigravity", "opencode-go", "pi", "copilot", "local-llm"],
+			"backends": ["claude-sub", "antigravity", "opencode-go", "pi", "copilot"],
 			"models": [
 				{ "runtime": "claude-code", "model": "claude-sonnet-5-5" },
 				{ "runtime": "antigravity", "model": "gemini-4-hydrogen" },
@@ -307,7 +307,7 @@
 			"modelTier": "capable",
 			"effort": "high",
 			"description": "Complex debugging, architecture design, and cross-module boundary definition.",
-			"backends": ["antigravity", "claude-sub", "pi", "opencode-go", "copilot", "local-llm"],
+			"backends": ["antigravity", "claude-sub", "pi", "opencode-go", "copilot"],
 			"models": [
 				{ "runtime": "antigravity", "model": "gemini-4-neon" },
 				{ "runtime": "claude-code", "model": "claude-opus-5-5" },
@@ -443,7 +443,7 @@
 			"readOnlyArgs": ["--permission-mode", "plan"],
 			"disableMcpArgs": ["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"],
 			"resumeArgs": ["--resume", "{sessionId}"],
-			"allowWriteDirs": ["~/.claude"],
+			"allowWriteDirs": ["~/.claude", "~/.claude.json"],
 			"allowedDomains": ["api.anthropic.com"],
 			"models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
 			"estimatedCostPerCallUsd": 0.14,
@@ -461,6 +461,7 @@
 			"args": ["-p", "{prompt}", "--output-format", "text"],
 			"resumeArgs": ["--session", "{sessionId}"],
 			"allowWriteDirs": ["~/.gemini"],
+			"allowLocalBinding": true,
 			"allowedDomains": ["*.googleapis.com", "*.google.com", "oauth2.googleapis.com"],
 			"models": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
 			"estimatedCostPerCallUsd": 0.08,
@@ -561,6 +562,7 @@
 				"~/.local/share/opencode",
 				"~/.local/state/opencode"
 			],
+			"allowLocalBinding": true,
 			"allowedDomains": ["openrouter.ai", "api.openrouter.ai"],
 			"models": ["deepseek-v4.1-flash", "glm-5.3-flash", "hy4-flash"],
 			"estimatedCostPerCallUsd": 0,

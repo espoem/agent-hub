@@ -807,6 +807,58 @@ const GATEWAY_QUOTA_EXHAUSTED_RE =
 const RATE_LIMIT_RE =
 	/\b(429|rate[_\s-]?limit|too\s+many\s+requests|quota|exhausted|credit|overloaded|capacity|resource_exhausted|502|503|504)\b/i;
 
+// Permanent per-key limits ($0.00 of $0.00, "does not reset") never recover on a
+// timer — retrying every 30m just re-trips. Must be checked before the 401/403
+// ToS branch, which would otherwise mislabel them as account lockouts.
+const PERMANENT_KEY_LIMIT_RE =
+	/\bkey\s+limit\s+exceeded\b|\bapi[-\s]?key\s+limit\b[^.]*\bdoes\s+not\s+reset\b/i;
+
+// Subscription-plan quotas (Claude weekly limit, OpenCode Go monthly limit) reset
+// on a known horizon, not in seconds — a generic 60–300s breaker cooldown just
+// hammers the provider until the real reset time.
+const SUBSCRIPTION_QUOTA_RE =
+	/\b(weekly\s+limit|monthly\s+limit|usage\s+limit\s+reached|hit\s+your\s+\w+\s+limit|resets?\s+in\s+\d+\s*[dhm]\b|resets?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)/i;
+
+// Local filesystem / daemon-wiring failures (sandbox EPERM on a log file, warm
+// daemon demanding a password, unreachable loopback server) are infra/config
+// errors — not account ToS suspensions, however the vendor phrases them.
+const FS_OR_DAEMON_INFRA_RE =
+	/(EPERM|operation not permitted|PermissionDenied\s*:\s*FileSystem|FileSystem\.(?:open|mkdir|write)|could not reach server at https?:\/\/|requires a password|OPENCODE_PASSWORD|Was there a typo in the url or port)/i;
+
+/**
+ * Parses subscription-quota reset hints ("resets in 5d 16h", "resets 1am",
+ * "reset in 2h 30m") into a cooldown, clamped to [60s, 7d]. Returns null when
+ * the text carries no parseable reset horizon.
+ */
+export function parseQuotaResetMs(text: string): number | null {
+	const rel =
+		/resets?\s+in\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?)?\s*)?(?:(\d+)\s*m(?:in(?:utes?)?)?)?/i.exec(
+			text,
+		);
+	if (rel && (rel[1] || rel[2] || rel[3])) {
+		const ms =
+			Number(rel[1] ?? 0) * 86_400_000
+			+ Number(rel[2] ?? 0) * 3_600_000
+			+ Number(rel[3] ?? 0) * 60_000;
+		return Math.min(Math.max(ms, 60_000), 7 * 86_400_000);
+	}
+	const abs = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
+	if (abs) {
+		let hour = Number(abs[1]);
+		const minute = Number(abs[2] ?? 0);
+		const meridiem = abs[3]?.toLowerCase();
+		if (meridiem === 'pm' && hour < 12) hour += 12;
+		if (meridiem === 'am' && hour === 12) hour = 0;
+		if (hour > 23 || minute > 59) return null;
+		const now = Date.now();
+		const next = new Date(now);
+		next.setHours(hour, minute, 0, 0);
+		if (next.getTime() <= now) next.setDate(next.getDate() + 1);
+		return Math.min(Math.max(next.getTime() - now, 60_000), 7 * 86_400_000);
+	}
+	return null;
+}
+
 /**
  * Classifies HTTP/CLI provider errors so ToS/auth rejections and exhausted free-tier gateways
  * immediately trip protective lockouts instead of hammering retries and risking an account ban.
@@ -817,6 +869,36 @@ export function classifyProviderError(
 	rawErrorText: string,
 ): ProviderErrorClassification {
 	const text = rawErrorText || '';
+
+	if (PERMANENT_KEY_LIMIT_RE.test(text)) {
+		return {
+			category: 'gateway_quota_exhausted',
+			abortRemainingChain: true,
+			immediateTrip: true,
+			recommendedCooldownMs: 86_400_000,
+			reason: `Permanent API key limit exhausted for ${harness} — the key limit does not reset on a timer; raise the key limit or rotate the key, then clear the breaker.`,
+		};
+	}
+
+	if (SUBSCRIPTION_QUOTA_RE.test(text)) {
+		return {
+			category: 'gateway_quota_exhausted',
+			abortRemainingChain: true,
+			immediateTrip: true,
+			recommendedCooldownMs: parseQuotaResetMs(text) ?? 3_600_000,
+			reason: `Subscription quota exhausted for ${harness} — backing off until the plan reset horizon instead of retrying on the generic breaker cooldown.`,
+		};
+	}
+
+	if (FS_OR_DAEMON_INFRA_RE.test(text)) {
+		return {
+			category: 'transient',
+			abortRemainingChain: false,
+			immediateTrip: true,
+			recommendedCooldownMs: 300_000,
+			reason: `Local filesystem / daemon configuration failure for ${harness} (sandbox write, loopback server, or missing daemon password) — not a provider account lockout.`,
+		};
+	}
 
 	if (statusCode === 401 || statusCode === 403 || TOS_OR_AUTH_LOCKOUT_RE.test(text)) {
 		const antigravityNote =

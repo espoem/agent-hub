@@ -196,6 +196,7 @@ const ShadowBenchmarkSchema = z.object({
 
 const SandboxPreviewSchema = z.object({
 	mode: SandboxModeSchema,
+	agentId: z.string().trim().min(1).max(64).optional(),
 	networkPolicy: SandboxNetworkPolicySchema.optional(),
 	sandboxConfig: SandboxRuntimeConfigSchema.optional(),
 	sampleCmd: z
@@ -1321,12 +1322,19 @@ async function startServer() {
 		const data = parseBody(SandboxPreviewSchema, req.body, 'Invalid sandbox preview parameters.');
 		const cfg = loadConfig();
 		const activeConfig = data.sandboxConfig ?? store.getSandboxConfig(cfg.defaults.sandboxConfig);
+		const backend = data.agentId ? cfg.backends[data.agentId] : undefined;
+		if (data.agentId && !backend) {
+			throw new HttpError(400, `Unknown agent "${data.agentId}".`);
+		}
 		const preview = previewSandboxInvocation({
 			mode: data.mode,
 			workDir: process.cwd(),
 			networkPolicy: data.networkPolicy,
 			sandboxConfig: activeConfig,
 			sampleCmd: data.sampleCmd,
+			allowWriteDirs: backend?.allowWriteDirs,
+			extraAllowedDomains: backend?.allowedDomains,
+			allowLocalBinding: Boolean(backend?.warm || backend?.allowLocalBinding),
 		});
 		res.json(preview);
 	});

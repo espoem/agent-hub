@@ -25,6 +25,7 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Path to the SQLite WAL database. |
 | `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
 | `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
+| `OPENCODE_PASSWORD` | *(empty)* | Shared password for the `opencode` warm daemon on `127.0.0.1:4096` (`OPENCODE_SERVER_PASSWORD` is the legacy alias). `opencode serve` always requires one: without it, the server generates a random password that the hub cannot relay (it spawns the daemon with ignored stdio), so sandboxed clients fail with `requires a password`. Set any strong random value (e.g. `openssl rand -hex 32`) when using `opencode-go`, then restart the daemon. |
 | `AGENT_HUB_SELF` | *(empty)* | Self-agent ID to prevent recursive self-delegation. |
 | `AGENT_HUB_DEBUG` | `0` | Set to `1` for verbose diagnostics on `stderr`. |
 

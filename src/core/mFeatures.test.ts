@@ -382,7 +382,10 @@ test('OS Sandbox Network Quarantine enforces deny-all, localhost-only, and sanit
 
 	const localRules = buildSeatbeltNetworkRules({ mode: 'localhost-only' });
 	assert.ok(localRules.includes('(deny network*)'));
-	assert.ok(localRules.some((r) => r.includes('127.0.0.1')));
+	// SBPL accepts only "*" or "localhost" as a network address; a literal
+	// 127.0.0.1:* would make sandbox-exec reject the entire profile.
+	assert.ok(localRules.some((r) => r.includes('localhost:*')));
+	assert.ok(!localRules.some((r) => r.includes('127.0.0.1:*')));
 
 	const allowRules = buildSeatbeltNetworkRules({
 		mode: 'allowlist',

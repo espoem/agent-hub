@@ -267,6 +267,38 @@ export async function executeDagPlan(
 			continue;
 		}
 
+		// Later waves build on earlier outputs (council/integrator review them);
+		// when every previous wave failed there is nothing to build on — skip
+		// instead of burning minutes of candidate attempts over an empty context.
+		if (waveIndex > 0 && completedOutputs.size === 0) {
+			for (const nodeId of waveIds) {
+				const spec = nodeMap.get(nodeId);
+				if (!spec) continue;
+				nodeResults.push({
+					nodeId: spec.id,
+					title: spec.title,
+					role: spec.role,
+					waveIndex,
+					status: 'skipped',
+					handledBy: null,
+					handledHarness: null,
+					durationMs: 0,
+					outputPreview: 'Skipped: previous waves produced no completed outputs to build on.',
+					changedFiles: [],
+				});
+			}
+			store.appendEvent({
+				traceId: runId,
+				contextId,
+				harness: 'ui',
+				eventType: 'dag.nodes_skipped',
+				severity: 'warn',
+				message: `DAG ${runId} wave #${waveIndex + 1} skipped (${waveIds.length} node(s)): no completed outputs from previous waves.`,
+				metadata: { runId, waveIndex, nodes: waveIds },
+			});
+			continue;
+		}
+
 		const isParallelWave = waveIds.length > 1;
 		const waveOutcomes = await Promise.all(
 			waveIds.map(async (nodeId) => {

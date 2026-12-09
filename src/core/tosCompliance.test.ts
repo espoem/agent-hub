@@ -10,6 +10,7 @@ import {
 	getHarnessTosPolicy,
 	hasAntigravityCustomAgentFlag,
 	isOfficialAntigravityBinary,
+	parseQuotaResetMs,
 	parseRetryAfterMs,
 } from './tosCompliance';
 
@@ -177,6 +178,62 @@ test('classifyProviderError detects 401/403 ToS lockouts and OpenRouter free-tie
 	const copilotRate = classifyProviderError('copilot', 429, 'user_model_rate_limited');
 	assert.equal(copilotRate.category, 'gateway_quota_exhausted');
 	assert.equal(copilotRate.abortRemainingChain, true);
+});
+
+test('classifyProviderError separates subscription quotas, permanent key limits, and local infra failures from ToS lockouts', () => {
+	// Claude subscription weekly limit: quota horizon, not a 300s generic breaker trip.
+	const weekly = classifyProviderError(
+		'claude-code',
+		null,
+		"Exit 1: You've hit your weekly limit · resets 1am (Europe/Prague)",
+	);
+	assert.equal(weekly.category, 'gateway_quota_exhausted');
+	assert.equal(weekly.immediateTrip, true);
+	assert.ok(weekly.recommendedCooldownMs >= 60_000 && weekly.recommendedCooldownMs <= 86_400_000);
+
+	// OpenCode Go monthly usage limit with an explicit relative reset.
+	const monthly = classifyProviderError(
+		'opencode',
+		429,
+		'429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (monthly, resets in 5d 16h). Turn on Use balance to keep going."}',
+	);
+	assert.equal(monthly.category, 'gateway_quota_exhausted');
+	assert.equal(monthly.recommendedCooldownMs, 5 * 86_400_000 + 16 * 3_600_000);
+
+	// Permanent per-key limit behind a 403 must not be mislabelled a ToS lockout.
+	const permanentKey = classifyProviderError(
+		'openrouter',
+		403,
+		'403 Key limit exceeded (total limit). $0.00 of $0.00 used; does not reset. Limit: Per-API key limit.',
+	);
+	assert.equal(permanentKey.category, 'gateway_quota_exhausted');
+	assert.equal(permanentKey.recommendedCooldownMs, 86_400_000);
+	assert.match(permanentKey.reason, /does not reset/i);
+
+	// Local sandbox/daemon failures are infra errors however the vendor phrases them.
+	const fsDenied = classifyProviderError(
+		'opencode',
+		null,
+		'Exit 1: PlatformError: PermissionDenied: FileSystem.open (/Users/x/.local/share/opencode/log/opencode.log)',
+	);
+	assert.equal(fsDenied.category, 'transient');
+
+	const daemonPassword = classifyProviderError(
+		'opencode',
+		null,
+		'Error: Server at http://127.0.0.1:4096 requires a password; set OPENCODE_PASSWORD',
+	);
+	assert.equal(daemonPassword.category, 'transient');
+
+	const logEperm = classifyProviderError(
+		'antigravity',
+		null,
+		'Failed to redirect output for CLI: opening log file: open /Users/x/.gemini/antigravity-cli/log/cli.log: operation not permitted',
+	);
+	assert.equal(logEperm.category, 'transient');
+
+	assert.equal(parseQuotaResetMs('resets in 2h 30m'), 2 * 3_600_000 + 30 * 60_000);
+	assert.equal(parseQuotaResetMs('no reset horizon here'), null);
 });
 
 test('parseRetryAfterMs parses numeric seconds, HTTP dates, and X-RateLimit-Reset headers safely', () => {

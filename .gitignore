@@ -13,3 +13,4 @@ data/*.sqlite*
 daemon.lock
 mise.local.toml
 mise.*.local.toml
+.codebase-memory/

@@ -1351,14 +1351,19 @@ export async function runActiveHealthProbes(
 		const binPath = a.cmd ? await which(a.cmd, { nothrow: true }) : null;
 		const binFound = Boolean(binPath);
 		let warmNote = '';
+		let warmOk = true;
 		if (a.warm?.healthUrl) {
 			const warmPing = await pingLocalUrl(a.warm.healthUrl, 900);
+			warmOk = warmPing.ok;
 			warmNote = warmPing.ok
 				? ` | Warm daemon running (${a.warm.healthUrl})`
 				: ` | Warm daemon inactive (${a.warm.healthUrl})`;
 		}
+		// A half-open breaker only recovers on a genuinely healthy probe: binary
+		// presence alone must not erase exponential backoff while the warm daemon
+		// it depends on is still down or demanding credentials.
 		let recovered = false;
-		if (binFound && brState === 'half-open') {
+		if (binFound && warmOk && brState === 'half-open') {
 			onHalfOpenRecovered?.(agentId);
 			recovered = true;
 		}

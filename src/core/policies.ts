@@ -92,7 +92,7 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		sandbox: 'auto',
 		networkPolicy: { mode: 'deny-all' },
 		reason:
-			'Read-only queries are routed to the fast scout role with zero network access in the sandbox.',
+			'Read-only queries are routed to the fast scout role with deny-all sandbox network (only the dispatched harness’s own inference endpoints are allowed through).',
 	},
 ];
 
