@@ -375,6 +375,8 @@ export interface ExecutorBackendConfig {
 	unsetEnv?: string[];
 	env?: Record<string, string>;
 	allowWriteDirs?: string[];
+	allowLocalBinding?: boolean;
+	allowedDomains?: string[];
 	warm?: WarmDaemonConfig;
 	models?: string[];
 	baseUrl?: string;
