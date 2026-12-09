@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { RUNTIME_IDS } from './errors';
 import {
 	DEFAULT_ORCHESTRATION_CONFIG,
 	EFFORT_LEVELS,
@@ -30,7 +31,9 @@ export type DispatchInvariantErrorCode =
 	| 'invalid_route'
 	| 'read_only_write_conflict'
 	| 'duplicate_model_flag'
-	| 'no_valid_model_available';
+	| 'no_valid_model_available'
+	| 'unknown_backend'
+	| 'invalid_backend_harness';
 
 export class DispatchInvariantError extends Error {
 	readonly code: DispatchInvariantErrorCode;
@@ -207,6 +210,21 @@ export function isSimulatorExplicitlyEnabled(
 		...(roleCfg?.synthesizer ?? []),
 	];
 	return declaredIds.some((id) => cfgDoc.backends[id]?.type === 'simulator');
+}
+
+/**
+ * Resolves the runtime a backend dispatches through from its declared harness.
+ * Fails loudly instead of fabricating a `hub-simulator` label for non-runtime harnesses.
+ */
+export function resolveBackendRuntime(backend: Pick<ExecutorBackendConfig, 'harness'>): RuntimeId {
+	const runtime = RUNTIME_IDS.find((rt) => rt === backend.harness);
+	if (!runtime) {
+		throw new DispatchInvariantError(
+			'invalid_backend_harness',
+			`Backend harness "${backend.harness}" is not a dispatchable runtime; refusing to mislabel it as hub-simulator.`,
+		);
+	}
+	return runtime;
 }
 
 function findMatchingBackendIdsForRuntime(
@@ -423,11 +441,19 @@ export function resolveDispatchPlan(input: ResolveDispatchPlanInput): DispatchPl
 
 		for (const simId of simBackends) {
 			if (candidates.some((c) => c.backendId === simId)) continue;
-			const simModel = input.cfgDoc.backends[simId]?.models?.[0] ?? 'hub-simulator';
+			const simBackend = input.cfgDoc.backends[simId];
+			if (!simBackend) continue;
+			if (simBackend.harness !== 'hub-simulator') {
+				throw new DispatchInvariantError(
+					'invalid_backend_harness',
+					`Simulator backend "${simId}" must declare harness "hub-simulator" (got "${simBackend.harness}").`,
+				);
+			}
+			const simModel = simBackend.models?.[0] ?? 'hub-sim-v1';
 			candidates.push({
 				backendId: simId,
 				runtime: 'hub-simulator',
-				harness: 'hub-simulator',
+				harness: simBackend.harness,
 				model: simModel,
 				family: 'simulator',
 				tier: roleCfg?.modelTier ?? 'cheap',
@@ -481,23 +507,18 @@ export function resolveDirectBackendCandidate(
 ): ResolvedDispatchCandidate | null {
 	const cfg = cfgDoc.backends[backendId];
 	if (!cfg) return null;
-	const runtimeId = (Object.keys(orchCfg.runtimes) as RuntimeId[]).find((rt) => rt === cfg.harness);
+	const runtime = resolveBackendRuntime(cfg);
 	const modelId = cfg.models?.[0];
 	const roleCfg = cfgDoc.roleProfiles[roleProfileId];
 
-	if (
-		runtimeId
-		&& modelId
-		&& orchCfg.catalog.models[modelId]
-		&& orchCfg.roleProfiles[roleProfileId]
-	) {
-		const resolved = resolveModelAndEffort(orchCfg, runtimeId, roleProfileId, modelId, {
+	if (modelId && orchCfg.catalog.models[modelId] && orchCfg.roleProfiles[roleProfileId]) {
+		const resolved = resolveModelAndEffort(orchCfg, runtime, roleProfileId, modelId, {
 			taskOverride: effortOverride,
 		});
 		const meta = orchCfg.catalog.models[modelId];
 		return {
 			backendId,
-			runtime: runtimeId,
+			runtime,
 			harness: cfg.harness,
 			model: modelId,
 			family: meta.family,
@@ -514,7 +535,7 @@ export function resolveDirectBackendCandidate(
 	const fallbackEffort = effortOverride ?? roleCfg?.effort ?? 'medium';
 	return {
 		backendId,
-		runtime: runtimeId ?? 'hub-simulator',
+		runtime,
 		harness: cfg.harness,
 		model: modelId ?? backendId,
 		family: cfg.harness,

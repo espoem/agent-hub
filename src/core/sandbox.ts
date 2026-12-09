@@ -363,6 +363,13 @@ function safeRealpath(p: string): string {
 	}
 }
 
+function expandHomePath(p: string): string {
+	const home = safeRealpath(homedir());
+	if (p === '~') return home;
+	if (p.startsWith('~/')) return join(home, p.slice(2));
+	return p;
+}
+
 export function collectWorkspaceDiff(ws: WorkspaceHandle | null): {
 	diff: string;
 	changedFiles: string[];
@@ -541,8 +548,10 @@ export function buildSeatbeltProfile(
 		join(home, '.local', 'share', 'opencode'),
 		join(home, '.local', 'state', 'opencode'),
 		join(home, '.pi'),
+		join(home, '.copilot'),
+		join(home, 'Library', 'Caches', 'copilot'),
 		join(home, '.cache'),
-		...extraWriteDirs,
+		...extraWriteDirs.map(expandHomePath),
 	]
 		.filter(Boolean)
 		.map((p) => {
@@ -606,10 +615,15 @@ export function buildSrtSettings(
 	extraWriteDirs: string[] = [],
 	networkPolicy?: SandboxNetworkPolicy,
 	srtCfg: SrtSandboxConfig = DEFAULT_SANDBOX_CONFIG.srt,
+	opts?: {
+		extraAllowedDomains?: string[];
+		allowLocalBinding?: boolean;
+	},
 ): {
 	network: {
 		allowedDomains: string[];
 		deniedDomains: string[];
+		allowLocalBinding: boolean;
 	};
 	filesystem: {
 		denyRead: string[];
@@ -618,29 +632,42 @@ export function buildSrtSettings(
 	};
 } {
 	const mode = networkPolicy?.mode ?? 'allowlist';
-	let allowedDomains: string[] = [];
+	let baseAllowedDomains: string[] = [];
 	if (mode === 'deny-all') {
-		allowedDomains = [];
+		baseAllowedDomains = [];
 	} else if (mode === 'localhost-only') {
-		allowedDomains = ['localhost', '127.0.0.1'];
+		baseAllowedDomains = ['localhost', '127.0.0.1'];
 	} else if (mode === 'allowlist') {
-		allowedDomains = sanitizeDomainPatterns([
+		baseAllowedDomains = sanitizeDomainPatterns([
 			...(networkPolicy?.allowedHosts ?? []),
 			...srtCfg.allowedDomains,
 		]);
 	} else {
-		allowedDomains = sanitizeDomainPatterns(srtCfg.allowedDomains);
+		baseAllowedDomains = sanitizeDomainPatterns(srtCfg.allowedDomains);
 	}
 
 	const deniedDomains = sanitizeDomainPatterns(srtCfg.deniedDomains);
+	const deniedSet = new Set(deniedDomains);
+	const backendDomains = sanitizeDomainPatterns(opts?.extraAllowedDomains ?? []);
+	const allowedDomains = [...new Set([...baseAllowedDomains, ...backendDomains])].filter(
+		(domain) => !deniedSet.has(domain),
+	);
+	const allowLocalBinding = Boolean(opts?.allowLocalBinding || mode === 'localhost-only');
+
 	const allowWrite = [
-		...new Set([safeRealpath(workDir), '/tmp', ...srtCfg.extraAllowWrite, ...extraWriteDirs]),
+		...new Set([
+			safeRealpath(workDir),
+			'/tmp',
+			...srtCfg.extraAllowWrite.map(expandHomePath),
+			...extraWriteDirs.map(expandHomePath),
+		]),
 	].filter(Boolean);
 
 	return {
 		network: {
 			allowedDomains,
 			deniedDomains,
+			allowLocalBinding,
 		},
 		filesystem: {
 			denyRead: [...new Set(srtCfg.denyRead)],
@@ -913,6 +940,8 @@ export function wrapWithSandbox(
 		workDir?: string;
 		sandbox?: SandboxMode;
 		allowWriteDirs?: string[];
+		extraAllowedDomains?: string[];
+		allowLocalBinding?: boolean;
 		networkPolicy?: SandboxNetworkPolicy;
 		sandboxConfig?: Partial<SandboxRuntimeConfig> | null;
 		persistSrtSettings?: boolean;
@@ -943,6 +972,10 @@ export function wrapWithSandbox(
 			opts.allowWriteDirs ?? [],
 			opts.networkPolicy,
 			cfg.srt,
+			{
+				extraAllowedDomains: opts.extraAllowedDomains,
+				allowLocalBinding: opts.allowLocalBinding,
+			},
 		);
 		mkdirSync(WS_ROOT, { recursive: true });
 		const settingsPath = join(WS_ROOT, `srt-settings-${randomUUID()}.json`);

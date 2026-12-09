@@ -13,11 +13,21 @@ import type {
 	EscalationReason,
 	ExecutionRequest,
 	ExecutionResult,
+	ExecutionRoute,
 	HighRiskEvaluation,
 	HubConfig,
 	LaneTaskType,
+	RoleProfileConfig,
 	WorkspaceHandle,
 } from './types';
+
+export function resolveDagNodeRoute(roleCfg?: RoleProfileConfig): ExecutionRoute {
+	const allowed = roleCfg?.routing?.routes;
+	if (!allowed?.length || allowed.includes('durable')) return 'durable';
+	const preferred = roleCfg?.routing?.default_route;
+	if (preferred && allowed.includes(preferred)) return preferred;
+	return allowed[0];
+}
 
 const NODE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 
@@ -296,7 +306,7 @@ export async function executeDagPlan(
 						traceId: runId,
 						contextId,
 						role: validRole,
-						route: 'durable',
+						route: resolveDagNodeRoute(roleCfg),
 						contextMode: 'minimal_handoff',
 						prompt: enrichedPrompt,
 						sourceHarness: 'ui',
