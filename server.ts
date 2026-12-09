@@ -47,7 +47,7 @@ import {
 	ExecutionRouteSchema,
 } from './src/core/orchestrationConfig';
 import { detectWorktreeConflicts, parseUnifiedDiffHunks } from './src/core/patchReview';
-import { discoverPlugins } from './src/core/plugins';
+import { discoverPlugins, invalidatePluginDiscoveryCache } from './src/core/plugins';
 import {
 	defaultNetworkPolicyForRole,
 	evaluateRoutingPolicy,
@@ -58,8 +58,8 @@ import { buildHubDocumentationBundle } from './src/core/docsData';
 import { COUNCIL_MEMBERS, ROADMAP_IDEAS } from './src/core/roadmapData';
 import { PROD_COUNCIL_MEMBERS, THINK_TANK_ROUND_2_IDEAS } from './src/core/thinkTankRound2Data';
 import {
-	getAdaptiveRoleRanking,
 	getHarnessQueueSnapshot,
+	rankAllRolesAdaptive,
 	runShadowBenchmark,
 	runTaskWithIsolation,
 	warmPool,
@@ -67,6 +67,7 @@ import {
 import {
 	cleanupWorkspace,
 	confinePath,
+	invalidateSandboxProbeCache,
 	previewSandboxInvocation,
 	probeSandboxBackends,
 	SandboxModeSchema,
@@ -79,7 +80,7 @@ import {
 	encryptMemoryBundle,
 	redactSecrets,
 } from './src/core/security';
-import { loadConfig, store } from './src/core/store';
+import { getConfigVersionStamp, loadConfig, store } from './src/core/store';
 import { HUB_API_VERSION } from './src/core/daemon';
 import {
 	applyHarnessSync,
@@ -89,7 +90,12 @@ import {
 	PROMPT_TEMPLATES,
 	runActiveHealthProbes,
 } from './src/core/sync';
-import { dispatchAndPersistTask, reviewPendingTaskPatch } from './src/core/taskService';
+import {
+	CoordinateInputSchema,
+	coordinateTask,
+	dispatchAndPersistTask,
+	reviewPendingTaskPatch,
+} from './src/core/taskService';
 import { auditHubConfigTosCompliance } from './src/core/tosCompliance';
 import { mountA2aRoutes, verifyBearerToken } from './src/transports/a2aHttp';
 import {
@@ -385,15 +391,50 @@ async function startServer() {
 		requireAuth(req, res, next);
 	});
 
-	app.get('/api/overview', (_req, res) => {
-		const cfg = loadConfig();
+	let cachedOverview: {
+		key: string;
+		etag: string;
+		body: Buffer;
+		hasOpenBreaker: boolean;
+		builtAt: number;
+	} | null = null;
+	let cachedTosAudit: {
+		key: string;
+		value: ReturnType<typeof auditHubConfigTosCompliance>;
+	} | null = null;
+
+	app.get('/api/overview', (req, res) => {
 		const now = Date.now();
+		const cfgStamp = getConfigVersionStamp();
+		const dbRev = store.getOverviewRevision();
+		const warmStatus = warmPool.getStatus();
+		const queueSnap = getHarnessQueueSnapshot();
+		const subsSnap = getMcpSubscriptionSnapshot();
+		const breakerBucket = cachedOverview?.hasOpenBreaker ? Math.floor(now / 1000) : 0;
+		const cacheKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${warmStatus.length}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${breakerBucket}`;
+
+		if (cachedOverview && cachedOverview.key === cacheKey) {
+			res.setHeader('ETag', cachedOverview.etag);
+			res.setHeader('Cache-Control', 'no-cache');
+			if (req.headers['if-none-match'] === cachedOverview.etag) {
+				res.status(304).end();
+				return;
+			}
+			res.setHeader('Content-Type', 'application/json; charset=utf-8');
+			res.status(200).send(cachedOverview.body);
+			return;
+		}
+
+		const cfg = loadConfig();
 		const breakers = store.listBreakers();
 		const breakerMap = new Map(breakers.map((b) => [b.key, b]));
 		const threshold = cfg.defaults.preHandoffThreshold ?? 0.85;
+		const quotaMap = new Map<string, ReturnType<typeof store.checkQuota>>();
+		let hasOpenBreaker = false;
 
 		const backends = Object.entries(cfg.backends).map(([id, a]) => {
 			const quota = store.checkQuota(id, a.quota);
+			quotaMap.set(id, quota);
 			const preHandoff = evaluatePredictiveQuota(id, quota, threshold);
 			const br = breakerMap.get(id);
 			const breakerStatus = !br
@@ -403,6 +444,7 @@ async function startServer() {
 					: br.open_until > 0
 						? 'half-open'
 						: 'closed';
+			if (breakerStatus === 'open') hasOpenBreaker = true;
 			return {
 				id,
 				...a,
@@ -433,17 +475,28 @@ async function startServer() {
 			.map((a) => a.preHandoff);
 
 		const routingPolicies = store.listRoutingPolicies();
-		const adaptiveScores: Record<string, ReturnType<typeof getAdaptiveRoleRanking>['scores']> = {};
+		const adaptiveScores = rankAllRolesAdaptive(cfg, store, quotaMap);
 		const roleNetworkPolicies: Record<string, ReturnType<typeof defaultNetworkPolicyForRole>> = {};
 		for (const roleName of Object.keys(cfg.roleProfiles)) {
-			adaptiveScores[roleName] = getAdaptiveRoleRanking(cfg, roleName, store).scores;
 			roleNetworkPolicies[roleName] = defaultNetworkPolicyForRole(
 				roleName,
 				cfg.roleProfiles[roleName],
 			);
 		}
 
-		res.json({
+		const tosMode = store.getTosCoordinationMode(cfg.defaults.tosCoordinationMode);
+		const tosKey = `${cfgStamp}|${tosMode}|${process.env.OPENROUTER_API_KEY ? '1' : '0'}`;
+		const tosCompliance =
+			cachedTosAudit && cachedTosAudit.key === tosKey
+				? cachedTosAudit.value
+				: (() => {
+						const value = auditHubConfigTosCompliance(cfg, process.env, tosMode);
+						cachedTosAudit = { key: tosKey, value };
+						return value;
+					})();
+
+		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
+		const payload = {
 			runtime: {
 				nodeVersion: process.version,
 				platform: process.platform,
@@ -459,7 +512,7 @@ async function startServer() {
 			defaults: cfg.defaults,
 			roleProfiles: cfg.roleProfiles,
 			backends,
-			warmPool: warmPool.getStatus(),
+			warmPool: warmStatus,
 			telemetry,
 			tasks,
 			pendingApprovals: tasks.filter((t) => t.state === 'input-required'),
@@ -481,18 +534,28 @@ async function startServer() {
 			schedulerActive: scheduler.isRunning,
 			benchmarks: store.listBenchmarks(15),
 			plugins: discoverPlugins('plugins', process.cwd()),
-			mcpSubscriptions: getMcpSubscriptionSnapshot(),
-			tosCompliance: auditHubConfigTosCompliance(
-				cfg,
-				process.env,
-				store.getTosCoordinationMode(cfg.defaults.tosCoordinationMode),
-			),
-			harnessQueue: getHarnessQueueSnapshot(),
-			sandboxConfig: store.getSandboxConfig(cfg.defaults.sandboxConfig),
-			sandboxProbes: probeSandboxBackends(store.getSandboxConfig(cfg.defaults.sandboxConfig)),
+			mcpSubscriptions: subsSnap,
+			tosCompliance,
+			harnessQueue: queueSnap,
+			sandboxConfig,
+			sandboxProbes: probeSandboxBackends(sandboxConfig),
 			dagRuns: store.listDagRuns(15),
 			federationPeers: store.listFederationPeers(),
-		});
+		};
+
+		const body = Buffer.from(JSON.stringify(payload), 'utf8');
+		const etag = `W/"ov-${dbRev}-${cfgStamp}-${body.length}"`;
+		const finalKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${warmStatus.length}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${hasOpenBreaker ? Math.floor(now / 1000) : 0}`;
+		cachedOverview = { key: finalKey, etag, body, hasOpenBreaker, builtAt: now };
+
+		res.setHeader('ETag', etag);
+		res.setHeader('Cache-Control', 'no-cache');
+		if (req.headers['if-none-match'] === etag) {
+			res.status(304).end();
+			return;
+		}
+		res.setHeader('Content-Type', 'application/json; charset=utf-8');
+		res.status(200).send(body);
 	});
 
 	// --- Per-Harness ToS Compliance Audit & Coordination Mode ---
@@ -519,6 +582,35 @@ async function startServer() {
 	});
 
 	// --- Dispatch Role / Agent Execution ---
+	app.post('/api/coordinate', requireAuth, async (req, res, next) => {
+		try {
+			const data = parseBody(
+				CoordinateInputSchema,
+				{
+					...((req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+						string,
+						unknown
+					>),
+					sourceHarness:
+						req.body && typeof req.body === 'object' && 'sourceHarness' in req.body
+							? (req.body as Record<string, unknown>).sourceHarness
+							: 'ui',
+				},
+				'Invalid coordinate payload.',
+			);
+			const cfg = loadConfig();
+			const result = await coordinateTask(data, cfg, store);
+			res.json({
+				ok: result.ok,
+				resolvedMode: result.resolvedMode,
+				resolvedRole: result.resolvedRole,
+				envelope: result.envelope,
+			});
+		} catch (err) {
+			next(err);
+		}
+	});
+
 	app.post('/api/tasks/dispatch', requireAuth, async (req, res) => {
 		const input = parseBody(DispatchSchema, req.body, 'Invalid task parameters.');
 		const cfg = loadConfig();
@@ -914,6 +1006,8 @@ async function startServer() {
 	});
 
 	app.post('/api/plugins/reload', requireAuth, (_req, res) => {
+		invalidatePluginDiscoveryCache();
+		cachedOverview = null;
 		const snapshot = discoverPlugins('plugins', process.cwd());
 		store.appendEvent({
 			harness: 'ui',
@@ -1173,17 +1267,21 @@ async function startServer() {
 			'Invalid sandbox configuration (srt / microsandbox / container).',
 		);
 		const saved = store.saveSandboxConfig(data);
+		invalidateSandboxProbeCache();
+		cachedOverview = null;
 		res.json({
 			ok: true,
 			sandboxConfig: saved,
-			probes: probeSandboxBackends(saved),
+			probes: probeSandboxBackends(saved, { force: true }),
 		});
 	});
 
 	app.post('/api/sandbox/probe', requireAuth, (_req, res) => {
 		const cfg = loadConfig();
 		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
-		const probes = probeSandboxBackends(sandboxConfig);
+		invalidateSandboxProbeCache();
+		cachedOverview = null;
+		const probes = probeSandboxBackends(sandboxConfig, { force: true });
 		res.json({ ok: true, probes, checkedAt: new Date().toISOString() });
 	});
 

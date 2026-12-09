@@ -539,6 +539,22 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.01 },
 			},
+			'muse-ember-1.1-free': {
+				family: 'muse',
+				tier: 'cheap',
+				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				allowedEfforts: ['none', 'low', 'medium', 'high'],
+				capabilities: ['thinking'],
+				pricing: { costPerCallUsd: 0 },
+			},
+			'subq-savant-1.4-free': {
+				family: 'subq',
+				tier: 'standard',
+				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				allowedEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+				capabilities: ['thinking'],
+				pricing: { costPerCallUsd: 0 },
+			},
 			'hy4-flash': {
 				family: 'hy',
 				tier: 'cheap',
@@ -718,19 +734,24 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			provider: 'opencode-go',
 			spawn_parent: true,
 			models: {
-				cheap: 'deepseek-v4.1-flash',
-				standard: 'muse-spark-1.3-contributor',
-				capable: 'grok-4.7',
+				cheap: 'muse-ember-1.1-free',
+				standard: 'subq-savant-1.4-free',
+				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
 				cheap: [
-					'glm-5.3-flash',
+					'muse-ember-1.1-free',
+					'subq-savant-1.4-free',
 					'deepseek-v4.1-flash',
+					'glm-5.3-flash',
 					{ model: 'gpt-6-luna', effort: 'low' },
 					{ model: 'claude-haiku-5-5', effort: 'low' },
 					'hy4-flash',
 				],
 				standard: [
+					'muse-ember-1.1-free',
+					'subq-savant-1.4-free',
+					'deepseek-v4.1-flash',
 					'muse-spark-1.3-contributor',
 					'glm-5.4',
 					'minimax-m4',
@@ -738,6 +759,9 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'claude-sonnet-5-5',
 				],
 				capable: [
+					'subq-savant-1.4-free',
+					'muse-ember-1.1-free',
+					'deepseek-v4.1-flash',
 					'grok-4.7',
 					'gemini-4-neon',
 					'claude-opus-5-5',
@@ -904,10 +928,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			read_only: true,
 			strategy: 'fallback',
 			models: [
+				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
+				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
-				{ runtime: 'opencode', model: 'gpt-6-luna', effort: 'low' },
 				{ runtime: 'opencode', model: 'glm-5.3-flash' },
-				{ runtime: 'opencode', model: 'hy4-flash' },
 			],
 			routing: {
 				routes: ['ephemeral'],
@@ -927,9 +952,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			read_only: true,
 			strategy: 'race',
 			models: [
-				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'opencode', model: 'glm-5.3-flash' },
+				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -950,9 +977,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			read_only: true,
 			strategy: 'fallback',
 			models: [
+				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
+				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'opencode', model: 'glm-5.3-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
-				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {

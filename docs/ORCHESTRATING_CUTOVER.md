@@ -14,7 +14,8 @@ All suites must pass with zero lint warnings, zero errors, and zero skipped test
 
 - Forward-only **Model Catalog**, `15` **Role Profiles** (`14` `role_types` plus `visual`), canonical **Runtimes**, two-layer **Context Verifier**, fail-closed **Fallback Chain**, 7-step `effort` clamping, `max_depth: 5`, and `6` **High-Risk Triggers**.
 - **Context Firewall** isolation, zero author provenance leakage during `independent_review` and `blind_eval` **Review Rounds**, post-fallback author-collision re-dispatch, and **PoLL Jury** evaluation.
-- **Transport Parity** across MCP (`delegate_role`, `dag_execute`, `best_of_n`, `task_inspect`, `hub_app_state`), HTTP REST (`POST /api/tasks/dispatch`, `POST /api/dag/run`, `POST /api/best-of-n`), A2A (`message/send`, `tasks/get`, `tasks/cancel`, `buildAgentCard`), and ACP standalone.
+- **Transport Parity** across MCP (`coordinate`, `delegate_role`, `dag_execute`, `best_of_n`, `task_inspect`, `hub_app_state`), HTTP REST (`POST /api/coordinate`, `POST /api/tasks/dispatch`, `POST /api/dag/run`, `POST /api/best-of-n`), A2A (`message/send`, `tasks/get`, `tasks/cancel`, `buildAgentCard`), and ACP standalone.
+- Low-noise human-session coordination via `coordinate` (`main human session -> coordinator -> subagents/DAG/Best-of-N`), auto-chaining read-only `verifier` when `evaluateStopCheck()` requires verification, and returning one compact `RootTaskEnvelope`.
 - Deterministic **Lane Ownership** checks, `bugfix` and `sequential_plan` anti-parallelism stop rules, and canonical `AGENTS.md` plus `.agents/` **Managed Block** sync.
 
 ## 2. Live Dual-Run Shadow Verification Checklist

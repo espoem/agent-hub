@@ -13,10 +13,10 @@
 		"hub": "tsx src/cli/hub.ts",
 		"build": "vite build && node scripts/build-backend.mjs",
 		"preview": "vite preview",
-		"clean": "rm -rf dist dist-server server.js",
+		"clean": "rm -rf dist dist-server server.js node_modules/.cache/tsc node_modules/.cache/tests",
 		"format": "oxfmt --write .",
-		"lint": "tsc --noEmit && oxlint . && oxfmt --check .",
-		"test": "tsx --test src/core/*.test.ts"
+		"lint": "node scripts/run-lint.mjs",
+		"test": "node scripts/run-tests.mjs"
 	},
 	"dependencies": {
 		"@modelcontextprotocol/ext-apps": "^2.0.4",
@@ -48,6 +48,7 @@
 		"oxfmt": "^0.82.0",
 		"oxlint": "^1.96.0",
 		"tailwindcss": "^4.3.5",
+		"tsrs": "7.1.0-rc.2",
 		"tsx": "^4.23.15",
 		"typescript": "^7.0.2"
 	},

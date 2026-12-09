@@ -73,22 +73,23 @@ function normalizeModelEntry(
 }
 
 function dedupeEntries(entries: RuntimeCatalogModelEntry[]): RuntimeCatalogModelEntry[] {
-	const byId = new Map<string, RuntimeCatalogModelEntry>();
+	const byKey = new Map<string, RuntimeCatalogModelEntry>();
 	for (const entry of entries) {
-		const existing = byId.get(entry.id);
+		const key = `${entry.provider ?? ''}/${entry.id}`;
+		const existing = byKey.get(key);
 		if (!existing) {
-			byId.set(entry.id, entry);
+			byKey.set(key, entry);
 			continue;
 		}
 		const mergedCaps = new Set([...(existing.capabilities ?? []), ...(entry.capabilities ?? [])]);
-		byId.set(entry.id, {
+		byKey.set(key, {
 			...existing,
 			...entry,
 			capabilities: mergedCaps.size > 0 ? [...mergedCaps] : undefined,
 			contextWindow: existing.contextWindow ?? entry.contextWindow,
 		});
 	}
-	return [...byId.values()];
+	return [...byKey.values()];
 }
 
 function isNoiseLine(line: string): boolean {
@@ -382,6 +383,12 @@ export class CliRuntimeCatalogProvider implements RuntimeCatalogProvider {
 
 		const probe = CLI_PROBES[runtimeId];
 		if (!probe) {
+			return staleCached;
+		}
+		if (
+			this.#execProbe === defaultExecProbe
+			&& process.env.AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE === '1'
+		) {
 			return staleCached;
 		}
 

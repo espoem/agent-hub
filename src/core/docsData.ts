@@ -442,6 +442,11 @@ export const RUNBOOK_CHECKS: RunbookSection[] = [
 				note: 'Compiles the UI into dist/ and backend into dist-server/ (no runtime tsx needed) and starts the single central daemon.',
 			},
 			{
+				label: 'On-demand MCP auto-start (stdio-to-HTTP bridge)',
+				command: 'AGENT_HUB_HOME=/path/to/agent-hub node dist-server/cli.mjs',
+				note: 'Starts the singleton HTTP daemon on first MCP connect via ensureDaemonRunning and proxies JSON-RPC/SSE to /mcp. See docs/RUNBOOK.md for ~/.claude.json and optional macOS launchd setup.',
+			},
+			{
 				label: 'Quality checks and unit tests',
 				command: 'npm run lint && npm test',
 				note: 'Verifies TypeScript (tsc --noEmit), linter/formatter checks, and the full node:test suite.',

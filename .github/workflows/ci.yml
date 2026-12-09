@@ -23,6 +23,8 @@ env:
 jobs:
   workflow-lint:
     name: Workflow lint
+    needs: [changes]
+    if: needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -43,12 +45,14 @@ jobs:
         run: hk validate
 
   changes:
-    name: Detect sandbox changes
+    name: Detect changed scopes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
+      code: ${{ steps.filter.outputs.code }}
+      workflows: ${{ steps.filter.outputs.workflows }}
       sandbox: ${{ steps.filter.outputs.sandbox }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,7 +60,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Evaluate sandbox smoke trigger
+      - name: Evaluate change triggers
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -65,7 +69,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            echo "sandbox=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "code=true"
+              echo "workflows=true"
+              echo "sandbox=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -73,15 +81,26 @@ jobs:
             exit 1
           fi
           CHANGED_FILES="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          if grep -Eq '^(\.github/workflows/|hk\.pkl$|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
+            echo "workflows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workflows=false" >> "$GITHUB_OUTPUT"
+          fi
           if grep -Eq '^(src/core/(sandbox|bestOfN)|scripts/sandbox-smoke\.ts|\.github/workflows/|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
             echo "sandbox=true" >> "$GITHUB_OUTPUT"
           else
             echo "sandbox=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -Evq '^(\.github/workflows/|docs/|.*\.md$)' <<< "$CHANGED_FILES"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
 
   verify:
     name: Verify (${{ matrix.os }})
     needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
@@ -100,12 +119,14 @@ jobs:
         with:
           install_args: ${{ needs.changes.outputs.sandbox == 'true' && 'node bun npm:@anthropic-ai/sandbox-runtime' || 'node bun' }}
           cache: true
-      - name: Cache Bun install cache
+      - name: Cache Bun install and tsc incremental cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          path: |
+            ~/.bun/install/cache
+            node_modules/.cache/tsc
+          key: bun-tsc-${{ runner.os }}-${{ hashFiles('bun.lock', 'tsconfig.json') }}
+          restore-keys: bun-tsc-${{ runner.os }}-
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Lint, typecheck, and format check

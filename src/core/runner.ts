@@ -1933,6 +1933,31 @@ export function getAdaptiveRoleRanking(
 	return rankAgentsAdaptive(baseAgents, samples, quotaMap);
 }
 
+/**
+ * Batch adaptive ranking across all role profiles using a single telemetry scan and shared quota map.
+ * Eliminates the N+1 SQLite query amplification on `/api/overview`.
+ */
+export function rankAllRolesAdaptive(
+	cfgDoc: HubConfig,
+	hubStore: HubStore = defaultStore,
+	precomputedQuotas?: Map<string, QuotaCheck>,
+): Record<string, AdaptiveAgentScore[]> {
+	const samples = hubStore.getRecentTelemetrySamples(60);
+	const quotaMap = precomputedQuotas ?? new Map<string, QuotaCheck>();
+	if (!precomputedQuotas) {
+		for (const [agentId, aCfg] of Object.entries(cfgDoc.backends)) {
+			quotaMap.set(agentId, hubStore.checkQuota(agentId, aCfg.quota));
+		}
+	}
+	const result: Record<string, AdaptiveAgentScore[]> = {};
+	for (const [roleName, roleCfg] of Object.entries(cfgDoc.roleProfiles)) {
+		const baseAgents = roleCfg?.backends ?? roleCfg?.members ?? [];
+		result[roleName] =
+			baseAgents.length === 0 ? [] : rankAgentsAdaptive(baseAgents, samples, quotaMap).scores;
+	}
+	return result;
+}
+
 // --- Strategies: fallback (with automatic cross-harness handoff & adaptive EWMA ordering), race, council ---
 
 async function runFallbackChain(
@@ -2219,11 +2244,12 @@ async function runRaceStrategy(
 		).then(
 			(res) => handleCandidateOutcome(agentId, res),
 			(err) =>
-				handleCandidateOutcome(agentId, {
-					ok: false,
-					canceled: ctrl.signal.aborted,
-					text: toErrorMessage(err),
-				}),
+				handleCandidateOutcome(
+					agentId,
+					ctrl.signal.aborted
+						? { ok: false, canceled: true, text: toErrorMessage(err) }
+						: { ok: false, text: toErrorMessage(err) },
+				),
 		);
 	};
 
@@ -2598,7 +2624,13 @@ export async function runTaskWithIsolation(
 	}
 
 	if (diff && res.handledBy === 'local-simulator' && workspace) {
-		workspace = { ...workspace, mode: 'virtual' };
+		workspace = {
+			workDir: workspace.workDir,
+			repoDir: workspace.repoDir,
+			mode: 'virtual',
+			isGit: false,
+			baseCommit: null,
+		};
 	}
 
 	// Automatic Test & Lint Verification Gate before INPUT_REQUIRED (with 1 auto-repair turn)

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { HarnessIdSchema, toErrorMessage } from './errors';
@@ -65,6 +65,16 @@ export const PluginManifestSchema = z.object({
 	enabled: z.boolean().default(true),
 });
 
+let cachedPluginsSnapshot: {
+	key: string;
+	mtimeMs: number;
+	snapshot: PluginRegistrySnapshot;
+} | null = null;
+
+export function invalidatePluginDiscoveryCache(): void {
+	cachedPluginsSnapshot = null;
+}
+
 /**
  * Pure stateless plugin manifest loader confined strictly to `<repoRoot>/plugins/`.
  * Never executes untrusted code during discovery and prevents path traversal.
@@ -80,6 +90,16 @@ export function discoverPlugins(
 
 	if (!existsSync(safePluginsDir)) {
 		return { pluginsDir: safePluginsDir, loadedAt, plugins, errors };
+	}
+
+	const dirMtimeMs = statSync(safePluginsDir).mtimeMs;
+	const cacheKey = `${safePluginsDir}|${pluginsDirRel}`;
+	if (
+		cachedPluginsSnapshot
+		&& cachedPluginsSnapshot.key === cacheKey
+		&& cachedPluginsSnapshot.mtimeMs === dirMtimeMs
+	) {
+		return cachedPluginsSnapshot.snapshot;
 	}
 
 	const entries = readdirSync(safePluginsDir, { withFileTypes: true });
@@ -109,5 +129,12 @@ export function discoverPlugins(
 	}
 
 	const sortedPlugins = plugins.toSorted((a, b) => a.id.localeCompare(b.id));
-	return { pluginsDir: safePluginsDir, loadedAt, plugins: sortedPlugins, errors };
+	const snapshot: PluginRegistrySnapshot = {
+		pluginsDir: safePluginsDir,
+		loadedAt,
+		plugins: sortedPlugins,
+		errors,
+	};
+	cachedPluginsSnapshot = { key: cacheKey, mtimeMs: dirMtimeMs, snapshot };
+	return snapshot;
 }

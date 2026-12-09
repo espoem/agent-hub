@@ -223,12 +223,27 @@ export function App() {
 		() => true,
 		() => {
 			void loadAll();
+			let sseRefreshTimer: number | null = null;
+			const scheduleOverviewRefresh = () => {
+				if (sseRefreshTimer !== null) return;
+				sseRefreshTimer = window.setTimeout(() => {
+					sseRefreshTimer = null;
+					void loadAll();
+				}, 250);
+			};
 			const unsub = subscribeEventStream(
 				(evt) => {
 					setEvents((prev) => {
 						if (prev.some((p) => p.id === evt.id)) return prev;
 						return [evt, ...prev].slice(0, 200);
 					});
+					if (
+						/^(task\.|patch\.|breaker\.|dag\.|policy\.|plugins\.|sandbox\.|best_of_n\.)/.test(
+							evt.eventType,
+						)
+					) {
+						scheduleOverviewRefresh();
+					}
 				},
 				(connected) => setSseConnected(connected),
 			);
@@ -290,6 +305,10 @@ export function App() {
 			window.addEventListener('keydown', onKeyDown);
 
 			return () => {
+				if (sseRefreshTimer !== null) {
+					window.clearTimeout(sseRefreshTimer);
+					sseRefreshTimer = null;
+				}
 				unsub();
 				window.removeEventListener('hashchange', onHashChange);
 				window.removeEventListener('keydown', onKeyDown);
@@ -314,8 +333,7 @@ export function App() {
 				closeCommandPalette();
 			},
 		}));
-		return [
-			...navCommands,
+		const actionCommands: CommandItem[] = [
 			{
 				id: 'action-refresh',
 				label: 'Refresh Hub State',
@@ -327,6 +345,19 @@ export function App() {
 				},
 			},
 		];
+		if (pendingApprovalsCount() > 0) {
+			actionCommands.unshift({
+				id: 'action-pending-approvals',
+				label: `Review Pending Approvals (${pendingApprovalsCount()})`,
+				hint: 'Inbox',
+				keywords: 'approve reject patch pending diff review inbox',
+				run: () => {
+					selectTab('overview');
+					closeCommandPalette();
+				},
+			});
+		}
+		return [...navCommands, ...actionCommands];
 	});
 
 	const filteredCommands = createMemo(() => {

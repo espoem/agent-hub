@@ -762,10 +762,32 @@ function resolveBinary(binary: string): string | null {
 	return which.sync(binary, { nothrow: true });
 }
 
+const SANDBOX_PROBE_CACHE_TTL_MS = 30_000;
+let cachedSandboxProbe: {
+	key: string;
+	expiresAt: number;
+	probes: SandboxBackendProbe[];
+} | null = null;
+
+export function invalidateSandboxProbeCache(): void {
+	cachedSandboxProbe = null;
+}
+
 export function probeSandboxBackends(
 	rawConfig?: Partial<SandboxRuntimeConfig> | null,
+	opts?: { force?: boolean },
 ): SandboxBackendProbe[] {
 	const cfg = normalizeSandboxConfig(rawConfig);
+	const cacheKey = `${process.platform}|${process.env.PATH ?? ''}|${cfg.srt.binaryPath}:${cfg.srt.enabled}|${cfg.microsandbox.binaryPath}:${cfg.microsandbox.enabled}|${cfg.container.runtime}`;
+	const now = Date.now();
+	if (
+		!opts?.force
+		&& cachedSandboxProbe
+		&& cachedSandboxProbe.key === cacheKey
+		&& cachedSandboxProbe.expiresAt > now
+	) {
+		return cachedSandboxProbe.probes;
+	}
 	const platform = process.platform;
 	const srtPath = resolveBinary(cfg.srt.binaryPath);
 	const msbPath = resolveBinary(cfg.microsandbox.binaryPath);
@@ -847,6 +869,11 @@ export function probeSandboxBackends(
 		},
 	];
 
+	cachedSandboxProbe = {
+		key: cacheKey,
+		expiresAt: now + SANDBOX_PROBE_CACHE_TTL_MS,
+		probes,
+	};
 	return probes;
 }
 

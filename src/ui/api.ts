@@ -222,8 +222,60 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 	return data;
 }
 
-export function fetchOverview(signal?: AbortSignal): Promise<OverviewResponse> {
-	return requestJson<OverviewResponse>('/api/overview', { signal });
+let cachedOverviewEtag: string | null = null;
+let cachedOverviewData: OverviewResponse | null = null;
+
+export async function fetchOverview(signal?: AbortSignal): Promise<OverviewResponse> {
+	const headers = new Headers();
+	if (cachedOverviewEtag && cachedOverviewData) {
+		headers.set('If-None-Match', cachedOverviewEtag);
+	}
+	const res = await fetch('/api/overview', { signal, headers });
+	if (res.status === 304 && cachedOverviewData) {
+		return cachedOverviewData;
+	}
+	const raw = await res.text();
+	let data: (OverviewResponse & { error?: string }) | null = null;
+	try {
+		data = raw ? (JSON.parse(raw) as OverviewResponse & { error?: string }) : null;
+	} catch {
+		data = null;
+	}
+	if (!res.ok) {
+		throw new Error(data?.error || raw.trim().slice(0, 180) || `HTTP ${res.status}`);
+	}
+	if (data === null) {
+		throw new Error(`Unexpected non-JSON server response (HTTP ${res.status}).`);
+	}
+	const etag = res.headers.get('etag');
+	if (etag) {
+		cachedOverviewEtag = etag;
+		cachedOverviewData = data;
+	}
+	return data;
+}
+
+export function coordinateTaskApi(payload: {
+	prompt: string;
+	mode?: 'auto' | 'single' | 'dag' | 'best_of_n' | 'review';
+	role?: string;
+	contextId?: string;
+	isolate?: boolean;
+	requireApproval?: boolean;
+	autoVerify?: boolean;
+	owns?: string[];
+	evalCmd?: string;
+	n?: number;
+}) {
+	return requestJson<{
+		ok: boolean;
+		resolvedMode: 'single' | 'dag' | 'best_of_n';
+		resolvedRole: string;
+		envelope: Record<string, unknown>;
+	}>('/api/coordinate', {
+		method: 'POST',
+		body: JSON.stringify({ ...payload, sourceHarness: 'ui' }),
+	});
 }
 
 export function dispatchTask(payload: {

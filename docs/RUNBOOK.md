@@ -52,6 +52,95 @@ npm run lint
 npm test
 ```
 
+### Automatic startup
+
+Choose between on-demand startup via the built-in stdio bridge (lowest overhead, no OS service required) and a persistent macOS `launchd` login agent (for always-on Web UI, HTTP MCP, and `CronScheduler`).
+
+#### Option A: On-demand startup via stdio bridge (recommended, lowest overhead)
+
+Build the backend once (`npm run build`), then point your MCP client at the built-in stdio-to-HTTP bridge (`dist-server/cli.mjs`). On first connection, the bridge calls `ensureDaemonRunning`, spawns the detached singleton HTTP daemon (`daemon.lock`, port `3000`), polls `/api/health`, and forwards JSON-RPC and SSE traffic (including MCP Apps UI metadata) to `/mcp`.
+
+Example `~/.claude.json` entry for Claude Code (replace `<USER>` and `<REPO_PATH>` with your local paths; setting `AGENT_HUB_HOME` keeps one shared config, database, and lockfile regardless of which directory Claude Code opens in):
+
+```json
+{
+	"mcpServers": {
+		"agent-hub": {
+			"type": "stdio",
+			"command": "/Users/<USER>/.local/share/mise/shims/node",
+			"args": ["<REPO_PATH>/dist-server/cli.mjs"],
+			"env": {
+				"AGENT_HUB_HOME": "<REPO_PATH>"
+			}
+		}
+	}
+}
+```
+
+Note: `npm run hub -- --sync-harnesses --write` writes project-local `.mcp.json` with `agent-hub-http` and prunes legacy stdio keys inside project config files, leaving global `~/.claude.json` untouched.
+
+#### Option B: Persistent startup on macOS (`launchd`)
+
+If you use pure HTTP MCP configs (`agent-hub-http` at `http://127.0.0.1:3000/mcp`) or want the Web UI and `CronScheduler` running immediately at login, install a user `LaunchAgent` in `~/Library/LaunchAgents/com.espoem.agent-hub.plist`.
+
+Build the backend first (`npm run build`). Because `launchd` does not load interactive shell profiles, use the `mise` node shim (or the absolute path from `mise which node`) so Node.js >= 26 resolves reliably, and include your tool directories in `PATH` so worker agents (`claude`, `agy`, `opencode`, `git`, `srt`) are reachable. Replace `<USER>` and `<REPO_PATH>` with your local paths:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.espoem.agent-hub</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/<USER>/.local/share/mise/shims/node</string>
+		<string><REPO_PATH>/dist-server/server.mjs</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string><REPO_PATH></string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>NODE_ENV</key>
+		<string>production</string>
+		<key>HOME</key>
+		<string>/Users/<USER></string>
+		<key>PATH</key>
+		<string>/Users/<USER>/.local/share/mise/shims:/opt/homebrew/bin:/Users/<USER>/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/<USER>/Library/Logs/agent-hub.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/<USER>/Library/Logs/agent-hub.err.log</string>
+</dict>
+</plist>
+```
+
+Validate, load, and verify the service:
+
+```bash
+plutil -lint ~/Library/LaunchAgents/com.espoem.agent-hub.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.espoem.agent-hub.plist
+launchctl print "gui/$(id -u)/com.espoem.agent-hub" | grep -E 'state =|pid =|last exit code'
+
+# Verify daemon health and Claude Code MCP connection
+curl -fsS http://127.0.0.1:3000/api/health
+node dist-server/cli.mjs --status
+claude mcp list
+
+# Restart after `npm run build`
+launchctl kickstart -k "gui/$(id -u)/com.espoem.agent-hub"
+
+# Stop and unload
+launchctl bootout "gui/$(id -u)/com.espoem.agent-hub"
+```
+
 ### Routine Health & Integrity Checks
 
 ```bash

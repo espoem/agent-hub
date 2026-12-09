@@ -21,7 +21,9 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true,
+		"incremental": true,
+		"tsBuildInfoFile": "node_modules/.cache/tsc/tsconfig.tsbuildinfo",
 		"noEmit": true
 	},
-	"exclude": ["dist", "dist-server"]
+	"exclude": ["dist", "dist-server", "node_modules/.cache"]
 }

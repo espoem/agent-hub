@@ -257,7 +257,10 @@ effort:
 		const third = loadOrchestrationConfig({ homeDir, repoRoot });
 		assert.notEqual(third, first);
 		assert.equal(third.effort.by_model['custom-fast-v1'], 'low');
-		assert.equal(third.roleProfiles.scout.models.length, 4);
+		assert.equal(
+			third.roleProfiles.scout.models.length,
+			DEFAULT_ORCHESTRATION_CONFIG.roleProfiles.scout.models.length,
+		);
 	});
 
 	it('rejects custom models missing required metadata, capability mismatches, bad nesting, and single-family reviewers', () => {
@@ -601,6 +604,7 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 				'deepseek',
 				'hy',
 				'muse',
+				'subq',
 				'minimax',
 				'xai',
 				'kimi',
@@ -630,6 +634,7 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 				'deepseek',
 				'hy',
 				'muse',
+				'subq',
 				'minimax',
 				'xai',
 				'kimi',
