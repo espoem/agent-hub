@@ -203,7 +203,14 @@ export function sanitizeEventText(input: string, maxLen = 1000): SanitizedEventT
 	});
 	text = text.replace(/\n{3,}/g, '\n\n');
 	if (text.length > maxLen) {
-		text = `${text.slice(0, maxLen)}…[truncated ${text.length - maxLen} chars]`;
+		// The marker is part of the cap, not extra: callers pass maxLen as a hard
+		// bound (breaker rows, telemetry), and an over-cap result would truncate
+		// again on re-sanitize, breaking idempotence.
+		const marker = `…[truncated ${text.length - maxLen} chars]`;
+		text =
+			maxLen > marker.length
+				? `${text.slice(0, maxLen - marker.length)}${marker}`
+				: text.slice(0, maxLen);
 	}
 	return { text, redactedCount };
 }
