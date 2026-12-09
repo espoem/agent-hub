@@ -1315,6 +1315,16 @@ test('Invariant [Audit]: recordSuccess audits recovery exactly when a tripped br
 				}
 				store.recordSuccess(key);
 				assert.equal(store.checkBreaker(key).status, 'closed');
+				const row = store.listBreakers().find((b) => b.key === key);
+				if (trips === 0) {
+					assert.equal(row, undefined, 'a success without a breaker row must not create one');
+				} else {
+					assert.ok(row, 'a success must decay the breaker row, not delete it');
+					assert.equal(row.failures, 0);
+					assert.equal(row.trips, 0);
+					assert.equal(row.open_until, 0);
+					assert.ok(row.last_error.length > 0, 'last_error stays for observability');
+				}
 				const recovered = store.queryEvents({ search: 'breaker.recovered', limit: 100 });
 				assert.equal(
 					recovered.length > 0,
