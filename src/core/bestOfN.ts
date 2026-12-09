@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -52,12 +52,28 @@ export const BestOfNInputSchema = z.object({
 
 export type BestOfNConfigInput = z.input<typeof BestOfNInputSchema>;
 
+export interface EvalCommandStep {
+	bin: string;
+	args: string[];
+}
+
+export interface MetricMatcher {
+	readonly source: string;
+	readonly anchorStart: boolean;
+	readonly anchorEnd: boolean;
+	readonly prefix: string;
+	readonly suffix: string;
+	readonly allowDecimal: boolean;
+	readonly allowSign: boolean;
+}
+
 export interface BestOfNValidationResult {
 	ok: true;
 	n: number;
 	evalCmd: string;
+	evalSteps: EvalCommandStep[];
 	evalTimeoutMs: number;
-	metricRegex: RegExp | null;
+	metricRegex: MetricMatcher | null;
 }
 
 export interface BestOfNValidationError {
@@ -66,11 +82,291 @@ export interface BestOfNValidationError {
 	message: string;
 }
 
-const NESTED_QUANTIFIER_RE = /(?:\([^)]*[+*][^)]*\)[+*?{]|([+*?])\1|\}\s*[+*?])/;
+const MAX_EVAL_CHAIN_STEPS = 6;
+const MAX_EVAL_ARGS_PER_STEP = 64;
 
 /**
- * Deterministic guard for Pattern 3 Best-of-N: validates `evalCmd` syntax (`sh -n -c`),
- * enforces `2 <= N <= 5` (or `<= 20` with `allowLarge`), bounds timeout, and guards `metricRegex` against ReDoS.
+ * Explicit allowlist of non-shell executables permitted for sandboxed Best-of-N `--eval` commands.
+ * Values are constant literals so `spawnSync(..., { shell: false })` never receives a user-controlled binary or `sh -c`.
+ */
+const ALLOWED_EVAL_EXECUTABLES: ReadonlyMap<string, string> = new Map([
+	['npm', 'npm'],
+	['pnpm', 'pnpm'],
+	['yarn', 'yarn'],
+	['bun', 'bun'],
+	['node', 'node'],
+	['npx', 'npx'],
+	['tsx', 'tsx'],
+	['vitest', 'vitest'],
+	['jest', 'jest'],
+	['mocha', 'mocha'],
+	['pytest', 'pytest'],
+	['python', 'python'],
+	['python3', 'python3'],
+	['uv', 'uv'],
+	['go', 'go'],
+	['cargo', 'cargo'],
+	['make', 'make'],
+	['just', 'just'],
+	['mise', 'mise'],
+	['true', 'true'],
+	['false', 'false'],
+	['echo', 'echo'],
+]);
+
+const FORBIDDEN_UNQUOTED_SHELL_CHARS = new Set([';', '|', '`', '$', '>', '<', '(', ')', '{', '}']);
+
+/**
+ * Parses a deterministic `--eval` command string into sequential direct-argv steps (supporting `&&` chaining)
+ * without invoking a shell (`sh -c`). Rejects shell operators, subshells, redirections, and unlisted binaries.
+ */
+export function parseEvalCommand(
+	raw: string,
+): { ok: true; steps: EvalCommandStep[] } | { ok: false; error: string } {
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		return { ok: false, error: 'Command must not be empty.' };
+	}
+	if (/[\0\r\n]/.test(trimmed)) {
+		return { ok: false, error: 'Control characters and newlines are not permitted in --eval.' };
+	}
+
+	const rawSteps: string[][] = [];
+	let currentTokens: string[] = [];
+	let current = '';
+	let hasToken = false;
+	let quote: "'" | '"' | null = null;
+
+	const pushToken = () => {
+		if (hasToken) {
+			currentTokens.push(current);
+			current = '';
+			hasToken = false;
+		}
+	};
+
+	for (let i = 0; i < trimmed.length; i++) {
+		const ch = trimmed[i]!;
+		if (quote === "'") {
+			if (ch === "'") {
+				quote = null;
+			} else {
+				current += ch;
+			}
+			continue;
+		}
+		if (quote === '"') {
+			if (ch === '"') {
+				quote = null;
+			} else if (ch === '\\' && i + 1 < trimmed.length) {
+				i += 1;
+				current += trimmed[i]!;
+			} else if (ch === '$' || ch === '`') {
+				return { ok: false, error: 'Shell expansion syntax ($ or `) is not permitted in --eval.' };
+			} else {
+				current += ch;
+			}
+			continue;
+		}
+
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+			hasToken = true;
+			continue;
+		}
+		if (ch === '\\' && i + 1 < trimmed.length) {
+			i += 1;
+			current += trimmed[i]!;
+			hasToken = true;
+			continue;
+		}
+		if (ch === '&') {
+			if (trimmed[i + 1] === '&') {
+				pushToken();
+				if (currentTokens.length === 0) {
+					return { ok: false, error: 'Empty command segment before "&&".' };
+				}
+				rawSteps.push(currentTokens);
+				currentTokens = [];
+				i += 1;
+				continue;
+			}
+			return { ok: false, error: 'Background operator "&" is not permitted in --eval.' };
+		}
+		if (FORBIDDEN_UNQUOTED_SHELL_CHARS.has(ch)) {
+			return {
+				ok: false,
+				error: `Shell metacharacter "${ch}" is not permitted in --eval.`,
+			};
+		}
+		if (/\s/.test(ch)) {
+			pushToken();
+			continue;
+		}
+		current += ch;
+		hasToken = true;
+	}
+
+	if (quote !== null) {
+		return { ok: false, error: `Unclosed ${quote} quote in --eval.` };
+	}
+	pushToken();
+	if (currentTokens.length === 0) {
+		return { ok: false, error: 'Trailing "&&" without a following command.' };
+	}
+	rawSteps.push(currentTokens);
+
+	if (rawSteps.length > MAX_EVAL_CHAIN_STEPS) {
+		return {
+			ok: false,
+			error: `Too many chained --eval steps (max ${MAX_EVAL_CHAIN_STEPS}).`,
+		};
+	}
+
+	const steps: EvalCommandStep[] = [];
+	for (const tokens of rawSteps) {
+		const rawBin = tokens[0]!;
+		const bin = ALLOWED_EVAL_EXECUTABLES.get(rawBin);
+		if (!bin) {
+			return {
+				ok: false,
+				error: `Unsupported --eval executable "${rawBin}". Use a standard toolchain command (${Array.from(ALLOWED_EVAL_EXECUTABLES.keys()).join(', ')}).`,
+			};
+		}
+		const args = tokens.slice(1);
+		if (args.length > MAX_EVAL_ARGS_PER_STEP) {
+			return {
+				ok: false,
+				error: `Too many arguments for "${bin}" (max ${MAX_EVAL_ARGS_PER_STEP}).`,
+			};
+		}
+		steps.push({ bin, args });
+	}
+
+	return { ok: true, steps };
+}
+
+const NESTED_QUANTIFIER_RE = /(?:\([^)]*[+*][^)]*\)[+*?{]|([+*?])\1|\}\s*[+*?])/;
+
+const SAFE_NUMERIC_CAPTURES: ReadonlyMap<string, { allowDecimal: boolean; allowSign: boolean }> =
+	new Map([
+		['([0-9]+)', { allowDecimal: false, allowSign: false }],
+		['(\\d+)', { allowDecimal: false, allowSign: false }],
+		['([0-9.]+)', { allowDecimal: true, allowSign: false }],
+		['([0-9]+(?:\\.[0-9]+)?)', { allowDecimal: true, allowSign: false }],
+		['(\\d+(?:\\.\\d+)?)', { allowDecimal: true, allowSign: false }],
+		['([+-]?[0-9]+)', { allowDecimal: false, allowSign: true }],
+		['(-?[0-9]+)', { allowDecimal: false, allowSign: true }],
+		['([+-]?\\d+)', { allowDecimal: false, allowSign: true }],
+		['([+-]?[0-9.]+)', { allowDecimal: true, allowSign: true }],
+		['(-?[0-9.]+)', { allowDecimal: true, allowSign: true }],
+		['([0-9.-]+)', { allowDecimal: true, allowSign: true }],
+		['([+-]?\\d+(?:\\.\\d+)?)', { allowDecimal: true, allowSign: true }],
+	]);
+
+function unescapeLiteralSegment(seg: string): { ok: true; value: string } | { ok: false } {
+	let out = '';
+	for (let i = 0; i < seg.length; i++) {
+		const ch = seg[i]!;
+		if (ch === '\\') {
+			if (i + 1 >= seg.length) return { ok: false };
+			const next = seg[i + 1]!;
+			if (next === 't') {
+				out += '\t';
+			} else if (next === 's') {
+				out += ' ';
+			} else if (/[.*+?^${}()|[\]\\:=/-]/.test(next)) {
+				out += next;
+			} else {
+				return { ok: false };
+			}
+			i += 1;
+			continue;
+		}
+		if (/[.*+?^${}()|[\]]/.test(ch)) {
+			return { ok: false };
+		}
+		out += ch;
+	}
+	return { ok: true, value: out };
+}
+
+/**
+ * Compiles a safe linear-time metric pattern (e.g. `score=([0-9.]+)`) without calling `new RegExp`
+ * on user input, preventing ReDoS and regex-injection vulnerabilities.
+ */
+export function compileMetricMatcher(
+	raw: string,
+): { ok: true; matcher: MetricMatcher } | { ok: false; error: string } {
+	const trimmed = raw.trim();
+	if (trimmed.length > 120) {
+		return { ok: false, error: 'metricRegex must not exceed 120 characters.' };
+	}
+	if (NESTED_QUANTIFIER_RE.test(trimmed)) {
+		return { ok: false, error: 'metricRegex rejected due to ReDoS risk (nested quantifiers).' };
+	}
+
+	let body = trimmed;
+	let anchorStart = false;
+	let anchorEnd = false;
+	if (body.startsWith('^')) {
+		anchorStart = true;
+		body = body.slice(1);
+	}
+	if (body.endsWith('$') && !body.endsWith('\\$')) {
+		anchorEnd = true;
+		body = body.slice(0, -1);
+	}
+
+	let matchedCapture: string | null = null;
+	let captureIndex = -1;
+	let captureSpec: { allowDecimal: boolean; allowSign: boolean } | null = null;
+	for (const [token, spec] of SAFE_NUMERIC_CAPTURES) {
+		const idx = body.indexOf(token);
+		if (idx !== -1) {
+			matchedCapture = token;
+			captureIndex = idx;
+			captureSpec = spec;
+			break;
+		}
+	}
+	if (!matchedCapture || !captureSpec) {
+		return {
+			ok: false,
+			error:
+				'metricRegex must contain a simple numeric capture group such as ([0-9.]+), ([0-9]+), or ([+-]?[0-9.]+).',
+		};
+	}
+
+	const rawPrefix = body.slice(0, captureIndex);
+	const rawSuffix = body.slice(captureIndex + matchedCapture.length);
+	const prefixRes = unescapeLiteralSegment(rawPrefix);
+	const suffixRes = unescapeLiteralSegment(rawSuffix);
+	if (!prefixRes.ok || !suffixRes.ok) {
+		return {
+			ok: false,
+			error: 'metricRegex prefix/suffix may only contain literal characters and simple escapes.',
+		};
+	}
+
+	return {
+		ok: true,
+		matcher: {
+			source: trimmed,
+			anchorStart,
+			anchorEnd,
+			prefix: prefixRes.value,
+			suffix: suffixRes.value,
+			allowDecimal: captureSpec.allowDecimal,
+			allowSign: captureSpec.allowSign,
+		},
+	};
+}
+
+/**
+ * Deterministic guard for Pattern 3 Best-of-N: parses and allowlists `evalCmd` without a shell,
+ * enforces `2 <= N <= 5` (or `<= 20` with `allowLarge`), bounds timeout, and compiles `metricRegex`
+ * into a linear-time matcher.
  */
 export function validateBestOfNConfig(
 	input: BestOfNConfigInput,
@@ -99,6 +395,7 @@ export function validateBestOfNConfig(
 		};
 	}
 
+	let evalSteps: EvalCommandStep[] = [];
 	if (opts.syntaxCheck) {
 		const chk = opts.syntaxCheck(evalCmd);
 		if (!chk.ok) {
@@ -108,21 +405,20 @@ export function validateBestOfNConfig(
 				message: `Invalid --eval command syntax: ${chk.error ?? 'syntax error'}`,
 			};
 		}
+		const parsed = parseEvalCommand(evalCmd);
+		if (parsed.ok) {
+			evalSteps = parsed.steps;
+		}
 	} else {
-		try {
-			execFileSync('sh', ['-n', '-c', evalCmd], {
-				encoding: 'utf8',
-				timeout: 3000,
-				stdio: ['ignore', 'pipe', 'pipe'],
-			});
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
+		const parsed = parseEvalCommand(evalCmd);
+		if (!parsed.ok) {
 			return {
 				ok: false,
 				code: 'invalid_eval_cmd',
-				message: `Invalid --eval command syntax (sh -n): ${msg}`,
+				message: `Invalid --eval command: ${parsed.error}`,
 			};
 		}
+		evalSteps = parsed.steps;
 	}
 
 	const evalTimeoutMs = input.evalTimeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS;
@@ -138,52 +434,103 @@ export function validateBestOfNConfig(
 		};
 	}
 
-	let compiledMetric: RegExp | null = null;
+	let compiledMetric: MetricMatcher | null = null;
 	if (input.metricRegex !== undefined && input.metricRegex.trim() !== '') {
-		const rawRe = input.metricRegex.trim();
-		if (rawRe.length > 120) {
+		const metricRes = compileMetricMatcher(input.metricRegex);
+		if (!metricRes.ok) {
 			return {
 				ok: false,
 				code: 'invalid_metric_regex',
-				message: 'metricRegex must not exceed 120 characters.',
+				message: metricRes.error,
 			};
 		}
-		if (NESTED_QUANTIFIER_RE.test(rawRe)) {
-			return {
-				ok: false,
-				code: 'invalid_metric_regex',
-				message: 'metricRegex rejected due to ReDoS risk (nested quantifiers).',
-			};
-		}
-		try {
-			compiledMetric = new RegExp(rawRe, 'm');
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			return {
-				ok: false,
-				code: 'invalid_metric_regex',
-				message: `Invalid metricRegex: ${msg}`,
-			};
-		}
+		compiledMetric = metricRes.matcher;
 	}
 
 	return {
 		ok: true,
 		n,
 		evalCmd,
+		evalSteps,
 		evalTimeoutMs,
 		metricRegex: compiledMetric,
 	};
 }
 
-export function extractMetricFromOutput(output: string, regex: RegExp | null): number | null {
-	if (!regex) return null;
+function scanNumericPrefix(
+	line: string,
+	startIdx: number,
+	allowDecimal: boolean,
+	allowSign: boolean,
+): { endIdx: number; value: number } | null {
+	let i = startIdx;
+	if (allowSign && i < line.length && (line[i] === '+' || line[i] === '-')) {
+		i += 1;
+	}
+	let digits = 0;
+	let sawDot = false;
+	while (i < line.length) {
+		const code = line.charCodeAt(i);
+		if (code >= 48 && code <= 57) {
+			digits += 1;
+			i += 1;
+		} else if (allowDecimal && !sawDot && line[i] === '.') {
+			sawDot = true;
+			i += 1;
+		} else {
+			break;
+		}
+	}
+	if (digits === 0) return null;
+	const val = Number(line.slice(startIdx, i));
+	return Number.isFinite(val) ? { endIdx: i, value: val } : null;
+}
+
+export function extractMetricFromOutput(
+	output: string,
+	matcher: MetricMatcher | RegExp | null,
+): number | null {
+	if (!matcher) return null;
 	const tail = output.length > METRIC_TAIL_CHARS ? output.slice(-METRIC_TAIL_CHARS) : output;
-	const m = regex.exec(tail);
-	if (!m) return null;
-	const numStr = (m[1] ?? m[0] ?? '').trim();
-	const val = Number(numStr);
-	return Number.isFinite(val) ? val : null;
+	if (matcher instanceof RegExp) {
+		const m = matcher.exec(tail);
+		if (!m) return null;
+		const numStr = (m[1] ?? m[0] ?? '').trim();
+		const val = Number(numStr);
+		return Number.isFinite(val) ? val : null;
+	}
+
+	const lines = tail.split(/\r?\n/);
+	for (const line of lines) {
+		if (matcher.anchorStart) {
+			if (!line.startsWith(matcher.prefix)) continue;
+			const num = scanNumericPrefix(
+				line,
+				matcher.prefix.length,
+				matcher.allowDecimal,
+				matcher.allowSign,
+			);
+			if (!num) continue;
+			if (!line.startsWith(matcher.suffix, num.endIdx)) continue;
+			if (matcher.anchorEnd && num.endIdx + matcher.suffix.length !== line.length) continue;
+			return num.value;
+		}
+
+		let searchFrom = 0;
+		while (searchFrom <= line.length) {
+			const idx = matcher.prefix ? line.indexOf(matcher.prefix, searchFrom) : searchFrom;
+			if (idx === -1) break;
+			const numStart = idx + matcher.prefix.length;
+			const num = scanNumericPrefix(line, numStart, matcher.allowDecimal, matcher.allowSign);
+			if (num && line.startsWith(matcher.suffix, num.endIdx)) {
+				if (!matcher.anchorEnd || num.endIdx + matcher.suffix.length === line.length) {
+					return num.value;
+				}
+			}
+			searchFrom = idx + 1;
+		}
+	}
+	return null;
 }
 
 export function scrubEvalEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -246,7 +593,7 @@ function defaultSandboxedEvalRunner(
 	baseWorkDir: string,
 ): { runner: EvalRunnerFn; sandboxAvailable: boolean } {
 	const sandboxConfig = hubStore.getSandboxConfig(cfg.defaults.sandboxConfig);
-	const probe = wrapWithSandbox('sh', ['-c', 'true'], {
+	const probe = wrapWithSandbox('true', [], {
 		workDir: baseWorkDir,
 		sandbox: sandboxConfig.defaultMode ?? cfg.defaults.sandbox,
 		networkPolicy: { mode: 'deny-all' },
@@ -258,31 +605,59 @@ function defaultSandboxedEvalRunner(
 
 	const runner: EvalRunnerFn = ({ workDir, evalCmd, timeoutMs }) => {
 		const startedAt = Date.now();
-		const wrapped = wrapWithSandbox('sh', ['-c', evalCmd], {
-			workDir,
-			sandbox: sandboxConfig.defaultMode ?? cfg.defaults.sandbox,
-			networkPolicy: { mode: 'deny-all' },
-			sandboxConfig,
-		});
-		try {
-			const res = spawnSync(wrapped.cmd, wrapped.args, {
-				cwd: workDir,
-				env: scrubEvalEnv(),
-				encoding: 'utf8',
-				timeout: timeoutMs,
-				maxBuffer: MAX_EVAL_BUFFER_BYTES,
-				shell: false,
-			});
-			const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();
+		const parsed = parseEvalCommand(evalCmd);
+		if (!parsed.ok) {
 			return {
-				passed: res.status === 0,
-				exitCode: res.status ?? null,
-				output,
+				passed: false,
+				exitCode: 2,
+				output: `Invalid --eval command: ${parsed.error}`,
 				durationMs: Math.max(1, Date.now() - startedAt),
 			};
-		} finally {
-			wrapped.cleanup?.();
 		}
+
+		const chunks: string[] = [];
+		let lastExitCode: number | null = 0;
+
+		for (const step of parsed.steps) {
+			const elapsed = Date.now() - startedAt;
+			const remainingMs = Math.max(100, timeoutMs - elapsed);
+			const wrapped = wrapWithSandbox(step.bin, step.args, {
+				workDir,
+				sandbox: sandboxConfig.defaultMode ?? cfg.defaults.sandbox,
+				networkPolicy: { mode: 'deny-all' },
+				sandboxConfig,
+			});
+			try {
+				const res = spawnSync(wrapped.cmd, wrapped.args, {
+					cwd: workDir,
+					env: scrubEvalEnv(),
+					encoding: 'utf8',
+					timeout: remainingMs,
+					maxBuffer: MAX_EVAL_BUFFER_BYTES,
+					shell: false,
+				});
+				const stepOut = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();
+				if (stepOut) chunks.push(stepOut);
+				lastExitCode = res.status ?? null;
+				if (res.status !== 0) {
+					return {
+						passed: false,
+						exitCode: lastExitCode,
+						output: chunks.join('\n'),
+						durationMs: Math.max(1, Date.now() - startedAt),
+					};
+				}
+			} finally {
+				wrapped.cleanup?.();
+			}
+		}
+
+		return {
+			passed: lastExitCode === 0,
+			exitCode: lastExitCode,
+			output: chunks.join('\n'),
+			durationMs: Math.max(1, Date.now() - startedAt),
+		};
 	};
 
 	return { runner, sandboxAvailable };

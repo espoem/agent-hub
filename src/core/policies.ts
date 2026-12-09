@@ -469,10 +469,13 @@ export function rankAgentsAdaptive(
 // --- Deterministic Local Embedding Vectors for Hybrid FTS5 + Cosine Search ---
 
 const EMBEDDING_DIM = 96;
+const MAX_EMBEDDING_INPUT_CHARS = 16_384;
+const MAX_HASH_TOKEN_CHARS = 256;
 
 function fnv1a32(str: string): number {
 	let hash = 0x811c9dc5;
-	for (let i = 0; i < str.length; i++) {
+	const len = Math.min(str.length, MAX_HASH_TOKEN_CHARS);
+	for (let i = 0; i < len; i++) {
 		hash ^= str.charCodeAt(i);
 		hash = Math.imul(hash, 0x01000193);
 	}
@@ -491,7 +494,8 @@ function normalizeTextForVector(text: string): string {
 
 export function computeLocalEmbedding(text: string): number[] {
 	const vec = new Float64Array(EMBEDDING_DIM);
-	const norm = normalizeTextForVector(text);
+	if (typeof text !== 'string') return Array.from(vec);
+	const norm = normalizeTextForVector(text.slice(0, MAX_EMBEDDING_INPUT_CHARS));
 	if (!norm) return Array.from(vec);
 
 	const tokens = norm.split(' ').filter((t) => t.length >= 2);

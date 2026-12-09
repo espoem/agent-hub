@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import { toErrorMessage } from '../core/errors';
 import {
@@ -793,12 +794,19 @@ function executeA2aTurn(
 
 export function mountA2aRoutes(app: Express, baseUrl: string): void {
 	const normalizedBase = baseUrl.replace(/\/+$/, '');
+	const a2aRateLimit = rateLimit({
+		windowMs: 60_000,
+		limit: 600,
+		standardHeaders: 'draft-8',
+		legacyHeaders: false,
+		message: { error: 'Rate limit exceeded. Retry shortly.' },
+	});
 
 	app.get(['/.well-known/agent-card.json', '/.well-known/agent.json'], (_req, res) => {
 		res.json(buildAgentCard(loadConfig(), normalizedBase));
 	});
 
-	app.post('/message\\:send', async (req, res) => {
+	app.post('/message\\:send', a2aRateLimit, async (req, res) => {
 		if (!verifyBearerToken(req)) {
 			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 			res.status(401).json({ error: 'Unauthorized' });
@@ -826,7 +834,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 		}
 	});
 
-	app.post('/message\\:stream', (req, res) => {
+	app.post('/message\\:stream', a2aRateLimit, (req, res) => {
 		if (!verifyBearerToken(req)) {
 			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 			res.status(401).json({ error: 'Unauthorized' });
@@ -852,7 +860,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 		}
 	});
 
-	app.get('/a2a/tasks', (req, res) => {
+	app.get('/a2a/tasks', a2aRateLimit, (req, res) => {
 		if (!verifyBearerToken(req)) {
 			res.status(401).json({ error: 'Unauthorized' });
 			return;
@@ -876,7 +884,7 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 		res.type('application/a2a+json').json({ tasks: list });
 	});
 
-	app.post(['/a2a', '/a2a/jsonrpc'], async (req, res) => {
+	app.post(['/a2a', '/a2a/jsonrpc'], a2aRateLimit, async (req, res) => {
 		if (!verifyBearerToken(req)) {
 			res.status(401).json({ error: 'Unauthorized' });
 			return;
