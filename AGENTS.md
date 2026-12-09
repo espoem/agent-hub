@@ -26,8 +26,21 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 ### Verify commands
 
 - Formatter: `npm run format` (`oxfmt --write .`, tab indentation via `.oxfmtrc.json`)
-- Linter: `npm run lint` (`tsc --noEmit && oxlint . && oxfmt --check .`)
+- Linter: `npm run lint` (`node scripts/run-lint.mjs`: `tsc --noEmit`, `oxlint .`, and `oxfmt --check .` in parallel)
 - Type check: `npx tsc --noEmit` (via `npm run lint`)
-- Test: `npm test` (`tsx --test src/core/*.test.ts`)
+- Test: `npm test` (`node scripts/run-tests.mjs`: esbuild-bundles every `src/core/*.test.ts`, then `node --test` with a 120s per-test timeout)
 - Build: `npm run build` (`vite build && node scripts/build-backend.mjs`)
 - Pre-commit / workflow checks: `mise exec -- hk check --all`
+
+### Quality guardrails
+
+Rules learned from real sessions in this repository; each one is backed by something that enforces it.
+
+- Never bypass hooks with `--no-verify`. In a fresh worktree, make `node_modules` available first (`ln -s /path/to/main/node_modules` or `bun install --frozen-lockfile`), then `mise exec -- hk check --all` must pass before committing. If hooks cannot resolve a binary, fix the environment, not the commit.
+- Never commit `node_modules` (a worktree symlink once landed in a commit). Stage explicit paths; avoid `git add -A` in worktrees.
+- Every bug fix ships with a regression or property test at the seam that broke. If an existing test encodes the bug, correct the test instead of preserving it.
+- Use synthetic secrets in fixtures. Never paste a real key id, token, or account URL into a test or event.
+- Verify claims against HEAD before trusting a transcript or handoff summary; past sessions reported fixes that missed a residual path.
+- PR CI runs property tests at fixed seeds; the weekly `Property sweep` workflow explores new seeds. Reproduce a sweep failure with `AGENT_HUB_PROPERTY_SEED=<seed> npm test`.
+- `npm test` builds into a per-worktree cache under `node_modules/.cache/tests/<hash>`; never delete another checkout's cache while it is running.
+- All changes land through squash-merged PRs. Stacked PRs merge bottom-up, each retargeted to `main` after the one below merges.
