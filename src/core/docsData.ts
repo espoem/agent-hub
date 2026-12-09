@@ -517,6 +517,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 		diagnostics: [
 			'Inspect /api/overview (agents[].breaker and agents[].quotaStatus) or run `npm run hub -- --stats`.',
 			'Check the Unified Event Log for the latest failure (429, Retry-After, timeout).',
+			'A closed breaker can still list its last error: success decays the row (failures/trips reset) instead of deleting it (ADR-0005).',
 		],
 		remediation: [
 			'Let automatic fallback handle traffic (e.g., antigravity / opencode-go / local-llm) — the handoff capsule preserves context.',
@@ -560,6 +561,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 		remediation: [
 			'Switch defaultMode to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.',
 			'If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., registry.npmjs.org) instead of disabling the sandbox.',
+			'Go or Security-framework TLS clients (agy, copilot) reject srt’s MITM CA unless the backend sets `enableWeakerNetworkIsolation: true` (already set for both; ADR-0002 documents the trustd trade-off).',
 		],
 		prevention:
 			'Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) installation in CI/production provisioning scripts.',
@@ -649,7 +651,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 		],
 		remediation: [
 			'To raise a limit temporarily, adjust the daily/weekly cap in Agents & Fallbacks -> FinOps Budgets.',
-			'A clean server restart (SIGINT/SIGTERM) terminates stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).',
+			'A clean server restart (SIGINT/SIGTERM) drains in-flight requests for up to 3s, then closes remaining connections and exits 0, terminating stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).',
 		],
 		prevention:
 			'Configure a conservative `softWarnRatio` (0.8) and keep `hardFallbackToFree` enabled so budgets never overrun unexpectedly.',
