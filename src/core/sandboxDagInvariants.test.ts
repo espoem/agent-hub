@@ -141,7 +141,7 @@ describe('Sandbox srt/seatbelt & DAG route invariants (dag-6b3a986a regression p
 				`srt deny-all with backend "${backendId}" must allow "${requiredDomain}"`,
 			);
 			assert.equal(
-				srtDeny.network.allowedDomains.includes('example.com'),
+				new Set(srtDeny.network.allowedDomains).has('example.com'),
 				false,
 				'undeclared arbitrary host must remain blocked',
 			);
