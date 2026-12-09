@@ -462,6 +462,7 @@
 			"resumeArgs": ["--session", "{sessionId}"],
 			"allowWriteDirs": ["~/.gemini"],
 			"allowLocalBinding": true,
+			"enableWeakerNetworkIsolation": true,
 			"allowedDomains": ["*.googleapis.com", "*.google.com", "oauth2.googleapis.com"],
 			"models": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
 			"estimatedCostPerCallUsd": 0.08,
@@ -535,6 +536,7 @@
 			"args": ["-p", "{prompt}"],
 			"modelArgs": ["--model", "{model}"],
 			"allowWriteDirs": ["~/.copilot", "~/.config/github-copilot", "~/Library/Caches/copilot"],
+			"enableWeakerNetworkIsolation": true,
 			"allowedDomains": [
 				"github.com",
 				"api.github.com",

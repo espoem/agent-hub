@@ -27,6 +27,11 @@ export const SandboxNetworkPolicySchema = z.object({
 		)
 		.max(20)
 		.optional(),
+	/**
+	 * false = strict mode: even the dispatched harness's own inference endpoints
+	 * are denied. Only usable with local or simulator backends.
+	 */
+	allowInferenceEgress: z.boolean().optional(),
 });
 
 export const RoutingPolicyRuleSchema = z.object({
