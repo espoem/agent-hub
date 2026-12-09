@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { stripProvenanceBanners } from './contextFirewall';
-import { RUNTIME_IDS, toErrorMessage } from './errors';
+import { toErrorMessage } from './errors';
 import { evaluatePredictiveQuota } from './finops';
 import { DEFAULT_HARNESS_QUEUE_CONFIG, HarnessQueueManager } from './harnessQueue';
 import {
@@ -11,6 +11,7 @@ import {
 	buildBackendCliArgs,
 	DispatchInvariantError,
 	probeLiveCatalogsWithFallback,
+	resolveBackendRuntime,
 	resolveDirectBackendCandidate,
 	resolveDispatchPlan,
 	snapshotGitWorkingTree,
@@ -1449,16 +1450,18 @@ function resolveAttemptProvenance(
 		};
 	}
 	const cfg = cfgDoc.backends[agentId];
-	const fallbackRuntime: RuntimeId =
-		cfg && (RUNTIME_IDS as readonly string[]).includes(cfg.harness)
-			? (cfg.harness as RuntimeId)
-			: 'hub-simulator';
+	if (!cfg) {
+		throw new DispatchInvariantError(
+			'unknown_backend',
+			`resolveAttemptProvenance: backend "${agentId}" is not configured.`,
+		);
+	}
 	return {
 		backendId: agentId,
-		runtime: fallbackRuntime,
-		harness: cfg?.harness ?? 'hub-simulator',
-		model: res.model ?? cfg?.models?.[0] ?? agentId,
-		family: res.modelFamily ?? cfg?.harness ?? agentId,
+		runtime: resolveBackendRuntime(cfg),
+		harness: cfg.harness,
+		model: res.model ?? cfg.models?.[0] ?? agentId,
+		family: res.modelFamily ?? cfg.harness,
 		tier: res.modelTier ?? 'standard',
 		requestedEffort: res.effort ?? req.effort ?? 'medium',
 		effort: res.effort ?? req.effort ?? 'medium',

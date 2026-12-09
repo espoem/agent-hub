@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
+import { HARNESS_IDS } from '../../core/errors';
 import type { ChainVerificationReport } from '../../core/security';
 import type { UnifiedEvent } from '../../core/types';
 import { fetchOtlpExport, toErrorMessage, verifyAuditChain } from '../api';
@@ -18,21 +19,7 @@ const SEVERITY_OPTIONS = [
 	{ id: 'error', label: 'Error' },
 ] as const;
 
-const HARNESS_FILTERS = [
-	'all',
-	'claude-code',
-	'antigravity',
-	'opencode',
-	'pi',
-	'copilot',
-	'amp',
-	'codex',
-	'local-llm',
-	'hub-simulator',
-	'mcp',
-	'a2a',
-	'ui',
-] as const;
+const HARNESS_FILTERS: readonly string[] = ['all', ...HARNESS_IDS];
 
 const SEVERITY_TONES: Record<string, string> = {
 	info: 'text-slate-600',
