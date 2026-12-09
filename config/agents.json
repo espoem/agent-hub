@@ -60,12 +60,12 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Selects a worker role, route, and tier for bounded work.",
-			"backends": ["claude-sub", "opencode-go", "openrouter-free", "local-llm"],
+			"backends": ["opencode-go", "openrouter-free", "claude-sub", "local-llm"],
 			"models": [
-				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
-				{ "runtime": "opencode", "model": "gpt-6-luna", "effort": "low" },
-				{ "runtime": "opencode", "model": "glm-5.3-flash" },
-				{ "runtime": "opencode", "model": "hy4-flash" }
+				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
+				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
+				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" }
 			],
 			"routing": {
 				"routes": ["ephemeral"],
@@ -85,11 +85,12 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Fast local read-only search with semantic cache and hedged cross-harness race.",
-			"backends": ["claude-sub", "opencode-go", "antigravity", "openrouter-free", "local-llm"],
+			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity", "local-llm"],
 			"models": [
-				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
+				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
 				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
-				{ "runtime": "opencode", "model": "glm-5.3-flash" },
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
 				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
 			],
 			"routing": {
@@ -109,11 +110,12 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "External docs and prior art lookup returning compact findings.",
-			"backends": ["opencode-go", "claude-sub", "antigravity", "openrouter-free"],
+			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity"],
 			"models": [
-				{ "runtime": "opencode", "model": "glm-5.3-flash" },
-				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
+				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
+				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
 				{ "runtime": "opencode", "model": "deepseek-v4.1-flash" },
+				{ "runtime": "claude-code", "model": "claude-haiku-5-5" },
 				{ "runtime": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" }
 			],
 			"routing": {
@@ -481,8 +483,10 @@
 				"idleShutdownMs": 600000
 			},
 			"models": [
-				"muse-spark-1.3-contributor",
+				"muse-ember-1.1-free",
+				"subq-savant-1.4-free",
 				"deepseek-v4.1-flash",
+				"muse-spark-1.3-contributor",
 				"glm-5.3-flash",
 				"glm-5.4",
 				"grok-4.7"
@@ -522,6 +526,22 @@
 			"timeoutMs": 180000,
 			"baseCooldownMs": 180000,
 			"maxCooldownMs": 1800000
+		},
+		"opencode-openrouter-free": {
+			"type": "cli",
+			"harness": "openrouter",
+			"layer": "execution-fast",
+			"description": "OpenCode CLI routed to OpenRouter free-tier models (API-keyed, 45 RPD guard, full OpenCode tool runtime).",
+			"cmd": "opencode",
+			"args": ["run", "{prompt}"],
+			"modelPrefix": "openrouter/",
+			"modelArgs": ["--model", "{model}"],
+			"models": ["deepseek-v4.1-flash", "glm-5.3-flash", "hy4-flash"],
+			"estimatedCostPerCallUsd": 0,
+			"quota": { "maxCalls": 45, "windowMinutes": 1440 },
+			"timeoutMs": 120000,
+			"baseCooldownMs": 120000,
+			"maxCooldownMs": 900000
 		},
 		"openrouter-free": {
 			"type": "openrouter",

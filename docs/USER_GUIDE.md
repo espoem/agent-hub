@@ -30,6 +30,8 @@ agent-hub --status
 ```
 Open **`http://localhost:3000`** in your browser. The hub atomically acquires `daemon.lock` (at most one central instance runs at a time), initializes the SQLite WAL database (`AGENT_HUB_HOME`, local repo, or `~/.agent-hub/data/agent-hub.sqlite`), and connects the live event stream.
 
+To start the daemon automatically on first MCP connect without managing an OS service, point your MCP client at the built-in stdio bridge (`node <REPO_PATH>/dist-server/cli.mjs`), or install the optional macOS `launchd` agent for login startup. See [RUNBOOK.md](RUNBOOK.md#automatic-startup).
+
 ### Step 3: Run Your First Task
 1. Stay on **Overview & Dispatch** in the left navigation.
 2. Select one of the `15` **Role Profiles**:

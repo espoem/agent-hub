@@ -47,15 +47,15 @@ const STATE_LABELS: Record<string, { text: string; tone: string }> = {
 
 export function OverviewView(props: OverviewViewProps) {
 	const [role, setRole] = createSignal('implementer');
-	const [sourceHarness, setSourceHarness] = createSignal<HarnessId>('claude-code');
-	const [contextId, setContextId] = createSignal('ctx-auth-migration');
+	const [sourceHarness, setSourceHarness] = createSignal<HarnessId>('ui');
+	const [contextId, setContextId] = createSignal('');
 	const [selectedTemplateId, setSelectedTemplateId] = createSignal('');
 	const [prompt, setPrompt] = createSignal('');
 	const [targetFilesRaw, setTargetFilesRaw] = createSignal('');
 	const [isolate, setIsolate] = createSignal(true);
 	const [requireApproval, setRequireApproval] = createSignal(true);
 	const [runGate, setRunGate] = createSignal(true);
-	const [simulateLimitPrimary, setSimulateLimitPrimary] = createSignal(true);
+	const [simulateLimitPrimary, setSimulateLimitPrimary] = createSignal(false);
 	const [bypassCache, setBypassCache] = createSignal(false);
 	const [submitting, setSubmitting] = createSignal(false);
 	const [formError, setFormError] = createSignal<string | null>(null);
@@ -632,6 +632,32 @@ export function OverviewView(props: OverviewViewProps) {
 							}}
 						</Show>
 					</div>
+
+					<Show when={props.data.pendingApprovals.length > 0}>
+						<div class="mt-3 flex flex-wrap items-center gap-1.5 pb-3 border-b border-slate-100">
+							<span class="text-xs font-medium text-amber-800 mr-1">
+								Approval Inbox ({props.data.pendingApprovals.length}):
+							</span>
+							<For each={props.data.pendingApprovals}>
+								{(pendingTask) => {
+									const isSelected = () => activeTask()?.id === pendingTask.id;
+									return (
+										<button
+											type="button"
+											onClick={() => setSelectedTaskId(pendingTask.id)}
+											class={`px-2 py-1 rounded text-xs font-mono border transition-colors ${
+												isSelected()
+													? 'bg-amber-100 border-amber-400 text-amber-950 font-semibold'
+													: 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+											}`}
+										>
+											{pendingTask.role ?? 'task'} · {pendingTask.id.slice(0, 8)}
+										</button>
+									);
+								}}
+							</For>
+						</div>
+					</Show>
 
 					<Show
 						when={activeTask()}

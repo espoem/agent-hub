@@ -1,15 +1,19 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { runBestOfN } from './bestOfN';
 import {
 	buildContextEnvelope,
+	buildDagRootEnvelope,
 	buildRootTaskEnvelope,
 	stripProvenanceBanners,
 } from './contextFirewall';
+import { buildDefaultDagTemplate, DagNodeSpecSchema, executeDagPlan } from './dag';
 import { DispatchInvariantError, validateDispatchInvariants } from './dispatchPlanner';
 import { HttpError, toErrorMessage } from './errors';
 import { auditLaneWorktree, evaluateStopCheck } from './laneCheck';
 import { assertCanNest, type VerifiedLease } from './nestingLease';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
-import { evaluateHighRiskTriggers } from './policies';
+import { evaluateHighRiskTriggers, evaluateRoutingPolicy } from './policies';
 import { runRole, runTaskWithIsolation } from './runner';
 import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
 import type { HubStore } from './store';
@@ -27,8 +31,111 @@ import type {
 	PendingPatch,
 	RootTaskEnvelope,
 	TaskRecord,
+	TaskTransitionEvent,
 	WorktreeConflict,
 } from './types';
+
+/**
+ * Pure, exhaustive TaskRecord state-machine transition function.
+ * Guarantees terminal states (`completed` | `failed` | `canceled`) are immutable
+ * and `state === 'input-required'` iff `pending !== null`.
+ */
+export function transitionTask(
+	task: TaskRecord,
+	event: TaskTransitionEvent,
+	nowIso: string = new Date().toISOString(),
+): TaskRecord {
+	if (task.state === 'completed' || task.state === 'failed' || task.state === 'canceled') {
+		return task;
+	}
+	const base = {
+		id: task.id,
+		contextId: task.contextId,
+		role: task.role,
+		sourceHarness: task.sourceHarness,
+		handledBy: task.handledBy,
+		outputText: task.outputText,
+		diffText: task.diffText,
+		statusText: task.statusText,
+		history: task.history,
+		updatedAt: nowIso,
+	};
+	switch (event.type) {
+		case 'start':
+			return {
+				...base,
+				state: 'working',
+				pending: null,
+				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
+				statusText: event.statusText ?? base.statusText,
+			};
+		case 'stage_patch':
+			return {
+				...base,
+				state: 'input-required',
+				pending: event.pending,
+				outputText: event.outputText,
+				diffText: event.diffText,
+				statusText: event.statusText,
+				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
+			};
+		case 'complete':
+			return {
+				...base,
+				state: 'completed',
+				pending: null,
+				outputText: event.outputText,
+				diffText: event.diffText ?? base.diffText,
+				statusText: event.statusText,
+				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
+			};
+		case 'fail':
+			return {
+				...base,
+				state: 'failed',
+				pending: null,
+				outputText: event.outputText,
+				statusText: event.statusText,
+				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
+			};
+		case 'cancel':
+			return {
+				...base,
+				state: 'canceled',
+				pending: null,
+				statusText: event.statusText,
+			};
+	}
+}
+
+export const CoordinateInputSchema = z.object({
+	prompt: z.string().trim().min(1, 'Prompt must not be empty.').max(12_000),
+	mode: z.enum(['auto', 'single', 'dag', 'best_of_n', 'review']).default('auto'),
+	role: z.string().min(1).max(64).optional(),
+	contextId: z.string().trim().min(1).max(120).optional(),
+	cwd: z.string().min(1).max(512).optional(),
+	sourceHarness: z
+		.enum(['claude-code', 'antigravity', 'opencode', 'pi', 'copilot', 'acp', 'a2a', 'mcp', 'ui'])
+		.default('mcp'),
+	isolate: z.boolean().optional(),
+	requireApproval: z.boolean().optional(),
+	autoVerify: z.boolean().default(true),
+	owns: z.array(z.string().min(1).max(200)).max(32).optional(),
+	targetFiles: z.array(z.string().min(1).max(200)).max(32).optional(),
+	nodes: z.array(DagNodeSpecSchema).max(16).optional(),
+	evalCmd: z.string().min(1).max(1000).optional(),
+	n: z.number().int().min(2).max(20).optional(),
+	abortOnFailure: z.boolean().default(true),
+});
+
+export type CoordinateInput = z.infer<typeof CoordinateInputSchema>;
+
+export interface CoordinateResult {
+	ok: boolean;
+	resolvedMode: 'single' | 'dag' | 'best_of_n';
+	resolvedRole: string;
+	envelope: RootTaskEnvelope;
+}
 
 export interface DispatchTaskInput {
 	taskId?: string;
@@ -43,6 +150,7 @@ export interface DispatchTaskInput {
 	route?: ExecutionRoute;
 	contextMode?: ContextMode;
 	effort?: EffortLevel;
+	autoVerify?: boolean;
 	reviewTargetTaskId?: string;
 	allowSimulator?: boolean;
 	highRiskTriggers?: string[];
@@ -335,6 +443,47 @@ export async function dispatchAndPersistTask(
 				message: stopCheck.reason ?? 'verifier_required',
 				metadata: { fileCount: stopCheck.fileCount, lineCount: stopCheck.lineCount },
 			});
+			// Automatically chain an isolated read-only verifier inside the coordinator when autoVerify is enabled
+			if (
+				input.autoVerify
+				&& result.ok
+				&& cfg.roleProfiles.verifier
+				&& roleName !== 'verifier'
+				&& !input.reviewTargetTaskId
+			) {
+				const verifyRes = await runRole(
+					cfg,
+					{
+						role: 'verifier',
+						taskId: `${taskId}-verify`,
+						contextId,
+						prompt: [
+							'Verify the changed files and diff produced by the builder run.',
+							`Changed files: ${(result.changedFiles ?? []).join(', ') || '(none)'}`,
+							result.diff ? `Diff preview:\n${result.diff.slice(0, 6000)}` : '',
+						]
+							.filter(Boolean)
+							.join('\n\n'),
+						cwd: input.cwd ?? process.cwd(),
+						sourceHarness: input.sourceHarness,
+						route: 'ephemeral',
+						contextMode: 'independent_review',
+						allowSimulator: input.allowSimulator,
+					},
+					{},
+					hubStore,
+				);
+				hubStore.appendEvent({
+					taskId,
+					contextId,
+					harness: input.sourceHarness,
+					agentId: verifyRes.handledBy ?? null,
+					eventType: 'policy.verifier_chained',
+					severity: verifyRes.ok ? 'info' : 'warn',
+					message: `Auto-chained verifier (${verifyRes.handledBy ?? 'none'}) -> ${verifyRes.ok ? 'passed' : 'failed'}.`,
+					metadata: { ok: verifyRes.ok, durationMs: verifyRes.durationMs },
+				});
+			}
 		}
 		result = {
 			...result,
@@ -624,12 +773,19 @@ export async function reviewPendingTaskPatch(
 			task: updated,
 			envelope: buildRootTaskEnvelope({
 				task: updated,
-				result: {
-					ok: applied.ok,
-					text: finalMsg,
-					changedFiles: task.pending?.changedFiles ?? [],
-					gateReport: task.pending?.gateReport,
-				},
+				result: applied.ok
+					? {
+							ok: true,
+							text: finalMsg,
+							changedFiles: task.pending?.changedFiles ?? [],
+							gateReport: task.pending?.gateReport,
+						}
+					: {
+							ok: false,
+							text: finalMsg,
+							changedFiles: task.pending?.changedFiles ?? [],
+							gateReport: task.pending?.gateReport,
+						},
 				route: task.pending?.req.route ?? 'ephemeral',
 				roleType: task.role,
 			}),
@@ -667,7 +823,7 @@ export async function reviewPendingTaskPatch(
 			task: updated,
 			envelope: buildRootTaskEnvelope({
 				task: updated,
-				result: { ok: true, canceled: true, text: message, changedFiles: rejectedFiles },
+				result: { ok: false, canceled: true, text: message, changedFiles: rejectedFiles },
 				route: 'ephemeral',
 				roleType: task.role,
 			}),
@@ -691,6 +847,7 @@ export async function reviewPendingTaskPatch(
 		const updated: TaskRecord = {
 			...task,
 			state: 'canceled',
+			pending: null,
 			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),
 		};
@@ -713,6 +870,7 @@ export async function reviewPendingTaskPatch(
 		const updated: TaskRecord = {
 			...task,
 			state: 'failed',
+			pending: null,
 			outputText: cleanRevisedText,
 			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),
@@ -782,5 +940,107 @@ export async function reviewPendingTaskPatch(
 			roleType: task.role,
 			conflictsCount: conflicts.length,
 		}),
+	};
+}
+
+/**
+ * Unified coordinator entry point (`main human session -> coordinator -> workers`).
+ * Automatically routes single-role, DAG, or Best-of-N execution, enforces the Context Firewall,
+ * chains verification/high-risk review internally, and returns one compact `RootTaskEnvelope`
+ * so raw worker chatter never pollutes the human session history.
+ */
+export async function coordinateTask(
+	rawInput: CoordinateInput,
+	cfg: HubConfig,
+	hubStore: HubStore,
+): Promise<CoordinateResult> {
+	const input = CoordinateInputSchema.parse(rawInput);
+	const contextId = input.contextId ?? `coord-${randomUUID().slice(0, 8)}`;
+	const cwd = input.cwd ?? process.cwd();
+
+	const resolvedMode: 'single' | 'dag' | 'best_of_n' =
+		input.mode === 'best_of_n' || (input.mode === 'auto' && Boolean(input.evalCmd))
+			? 'best_of_n'
+			: input.mode === 'dag'
+				  || (input.mode === 'auto' && Boolean(input.nodes && input.nodes.length > 0))
+				? 'dag'
+				: 'single';
+
+	if (resolvedMode === 'best_of_n') {
+		if (!input.evalCmd) {
+			throw new HttpError(400, 'evalCmd is required when mode is "best_of_n".');
+		}
+		const bon = await runBestOfN(hubStore, cfg, {
+			prompt: input.prompt,
+			role: input.role ?? 'implementer',
+			n: input.n ?? 3,
+			evalCmd: input.evalCmd,
+			cwd,
+			contextId,
+			sourceHarness: input.sourceHarness,
+			requireApproval: input.requireApproval ?? true,
+		});
+		return {
+			ok: bon.result.ok,
+			resolvedMode: 'best_of_n',
+			resolvedRole: input.role ?? 'implementer',
+			envelope: bon.envelope,
+		};
+	}
+
+	if (resolvedMode === 'dag') {
+		const nodes =
+			input.nodes && input.nodes.length > 0 ? input.nodes : buildDefaultDagTemplate(input.prompt);
+		const run = await executeDagPlan(
+			hubStore,
+			cfg,
+			{
+				objective: input.prompt,
+				contextId,
+				nodes,
+				abortOnFailure: input.abortOnFailure,
+			},
+			(nodeReq) => runTaskWithIsolation(cfg, nodeReq, {}, hubStore),
+		);
+		return {
+			ok: run.status === 'completed',
+			resolvedMode: 'dag',
+			resolvedRole: 'orchestrator',
+			envelope: buildDagRootEnvelope(run),
+		};
+	}
+
+	const policyEval = evaluateRoutingPolicy(hubStore.listRoutingPolicies(), cfg, {
+		prompt: input.prompt,
+		requestedRole: input.role,
+		targetFiles: input.targetFiles ?? input.owns ?? [],
+		explicitIsolate: input.isolate,
+		explicitRequireApproval: input.requireApproval,
+	});
+	const resolvedRole =
+		input.mode === 'review'
+			? 'reviewer'
+			: (input.role
+				?? policyEval.effectiveRole
+				?? (input.isolate || (input.owns && input.owns.length > 0) ? 'implementer' : 'scout'));
+
+	const dispatched = await dispatchAndPersistTask(hubStore, cfg, {
+		role: resolvedRole,
+		prompt: input.prompt,
+		cwd,
+		contextId,
+		sourceHarness: input.sourceHarness,
+		contextMode: 'minimal_handoff',
+		isolate: input.isolate,
+		requireApproval: input.requireApproval,
+		autoVerify: input.autoVerify,
+		targetFiles: input.targetFiles ?? input.owns,
+	});
+
+	return {
+		ok: dispatched.result.ok,
+		resolvedMode: 'single',
+		resolvedRole,
+		envelope: dispatched.envelope,
 	};
 }

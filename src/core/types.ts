@@ -476,12 +476,10 @@ export interface BreakerRecord {
 	updated_at: number;
 }
 
-export interface BreakerCheck {
-	allowed: boolean;
-	status: 'closed' | 'open' | 'half-open';
-	remainingSec?: number;
-	lastError?: string;
-}
+export type BreakerCheck =
+	| { allowed: true; status: 'closed' }
+	| { allowed: true; status: 'half-open'; lastError?: string }
+	| { allowed: false; status: 'open'; remainingSec: number; lastError: string };
 
 export interface QuotaCheck {
 	allowed: boolean;
@@ -636,21 +634,31 @@ export interface HybridMemoryResult {
 	hybridScore: number;
 }
 
-export interface ScheduledJobRecord {
+interface ScheduledJobRecordBase {
 	id: string;
 	name: string;
-	triggerType: 'cron' | 'git-hook';
-	cronExpr: string | null;
-	gitHook: 'pre-commit' | 'pre-push' | 'post-merge' | null;
 	role: string;
 	prompt: string;
 	enabled: boolean;
 	lastRunAt: string | null;
-	nextRunAt: string | null;
 	lastStatus: 'idle' | 'ok' | 'error';
 	lastOutput: string;
 	updatedAt: string;
 }
+
+export type ScheduledJobRecord =
+	| (ScheduledJobRecordBase & {
+			triggerType: 'cron';
+			cronExpr: string;
+			gitHook: null;
+			nextRunAt: string | null;
+	  })
+	| (ScheduledJobRecordBase & {
+			triggerType: 'git-hook';
+			cronExpr: null;
+			gitHook: 'pre-commit' | 'pre-push' | 'post-merge';
+			nextRunAt: null;
+	  });
 
 export interface ShadowRunBranch {
 	agentId: string;
@@ -701,20 +709,23 @@ export interface PluginRegistrySnapshot {
 	errors: Array<{ file: string; message: string }>;
 }
 
-export interface WorkspaceHandle {
-	workDir: string;
-	repoDir: string;
-	mode: IsolationMode | 'virtual';
-	isGit: boolean;
-	baseCommit?: string | null;
-}
+export type WorkspaceHandle =
+	| {
+			workDir: string;
+			repoDir: string;
+			mode: IsolationMode;
+			isGit: boolean;
+			baseCommit?: string | null;
+	  }
+	| {
+			workDir: string;
+			repoDir: string;
+			mode: 'virtual';
+			isGit: false;
+			baseCommit?: null;
+	  };
 
-export interface PendingPatch {
-	workDir: string;
-	repoDir: string;
-	mode: IsolationMode | 'virtual';
-	isGit: boolean;
-	baseCommit?: string | null;
+export type PendingPatch = WorkspaceHandle & {
 	allowedOwns?: string[];
 	diff: string;
 	changedFiles: string[];
@@ -723,7 +734,7 @@ export interface PendingPatch {
 	highRiskEvaluation?: HighRiskEvaluation;
 	conflicts?: WorktreeConflict[];
 	networkPolicy?: SandboxNetworkPolicy;
-}
+};
 
 export interface TaskHistoryMessage {
 	messageId: string;
@@ -731,20 +742,65 @@ export interface TaskHistoryMessage {
 	text: string;
 }
 
-export interface TaskRecord {
+export type TaskId = string & { readonly __brand: 'TaskId' };
+export type ContextId = string & { readonly __brand: 'ContextId' };
+export type WorkerRunId = string & { readonly __brand: 'WorkerRunId' };
+export type AgentId = string & { readonly __brand: 'AgentId' };
+
+export const asTaskId = (id: string): TaskId => id as TaskId;
+export const asContextId = (id: string): ContextId => id as ContextId;
+export const asWorkerRunId = (id: string): WorkerRunId => id as WorkerRunId;
+export const asAgentId = (id: string): AgentId => id as AgentId;
+
+export interface TaskRecordBase {
 	id: string;
 	contextId: string;
-	state: TaskState;
 	role: string | null;
 	sourceHarness: HarnessId;
 	handledBy: string | null;
 	outputText: string;
 	diffText: string;
 	statusText: string;
-	pending: PendingPatch | null;
 	history: TaskHistoryMessage[];
 	updatedAt: string;
 }
+
+export type ActiveTaskStateRecord = TaskRecordBase & {
+	state: 'submitted' | 'working';
+	pending: null;
+};
+
+export type InputRequiredTaskRecord = TaskRecordBase & {
+	state: 'input-required';
+	pending: PendingPatch;
+};
+
+export type TerminalTaskRecord = TaskRecordBase & {
+	state: 'completed' | 'failed' | 'canceled';
+	pending: null;
+};
+
+export type TaskRecord = ActiveTaskStateRecord | InputRequiredTaskRecord | TerminalTaskRecord;
+
+export type TaskTransitionEvent =
+	| { type: 'start'; statusText?: string; handledBy?: string | null }
+	| {
+			type: 'stage_patch';
+			pending: PendingPatch;
+			outputText: string;
+			diffText: string;
+			statusText: string;
+			handledBy?: string | null;
+	  }
+	| {
+			type: 'complete';
+			outputText: string;
+			diffText?: string;
+			statusText: string;
+			handledBy?: string | null;
+	  }
+	| { type: 'fail'; outputText: string; statusText: string; handledBy?: string | null }
+	| { type: 'cancel'; statusText: string };
 
 export interface UnifiedEvent {
 	id: number;
@@ -939,10 +995,7 @@ export interface JurorVoteResult {
 	notes: string;
 }
 
-export interface ExecutionResult {
-	ok: boolean;
-	canceled?: boolean;
-	skipped?: boolean;
+interface ExecutionResultBase {
 	cacheHit?: boolean;
 	preHandoffTriggered?: boolean;
 	workerRunId?: string;
@@ -979,6 +1032,12 @@ export interface ExecutionResult {
 	stopCheck?: StopCheckResult;
 	policyDecision?: RoutingPolicyDecision;
 }
+
+export type ExecutionResult =
+	| (ExecutionResultBase & { ok: true; canceled?: false; skipped?: false })
+	| (ExecutionResultBase & { ok: false; canceled: true; skipped?: false })
+	| (ExecutionResultBase & { ok: false; skipped: true; canceled?: false })
+	| (ExecutionResultBase & { ok: false; canceled?: false; skipped?: false });
 
 export interface WorkerRunRecord {
 	id: string;
@@ -1145,16 +1204,14 @@ export interface CompactResultEnvelope {
 	artifactRefs: string[];
 }
 
-export interface EscalationPayload {
+interface EscalationPayloadBase {
 	kind: 'escalation';
 	schemaVersion: number;
 	taskId: string;
 	contextId: string;
 	dagRunId?: string | null;
-	status: 'input-required' | 'failed';
 	route: ExecutionRoute;
 	roleType: string | null;
-	reason: EscalationReason;
 	summary: string;
 	changedFiles: string[];
 	options: Array<{ action: string; label: string; recommended?: boolean }>;
@@ -1164,6 +1221,16 @@ export interface EscalationPayload {
 	gateSummary: string | null;
 	artifactRefs: string[];
 }
+
+export type EscalationPayload =
+	| (EscalationPayloadBase & {
+			status: 'input-required';
+			reason: 'patch_approval' | 'high_risk_gate';
+	  })
+	| (EscalationPayloadBase & {
+			status: 'failed';
+			reason: Exclude<EscalationReason, 'patch_approval'>;
+	  });
 
 export type RootTaskEnvelope = CompactResultEnvelope | EscalationPayload;
 

@@ -43,7 +43,7 @@ interface SseSubscriber {
 	close: () => void;
 }
 
-interface ActiveTaskRecord extends TaskRecord {
+type ActiveTaskRecord = TaskRecord & {
 	artifactId: string;
 	diffArtifactId: string;
 	artifactName: string;
@@ -52,7 +52,7 @@ interface ActiveTaskRecord extends TaskRecord {
 	envelope?: RootTaskEnvelope;
 	controller: AbortController;
 	subscribers: Set<SseSubscriber>;
-}
+};
 
 // Bounded process-local registry for active SSE streams & AbortControllers (cannot be serialized to SQLite)
 const activeTasks = new LRUCache<string, ActiveTaskRecord>({
@@ -611,7 +611,7 @@ function prepareA2aTask(params: Record<string, unknown>, cfgDoc: HubConfig) {
 			.map((p) => p?.text ?? '')
 			.join('\n')
 			.trim();
-		paused.state = 'working';
+		(paused as { state: TaskState }).state = 'working';
 		paused.streamedChunks = 0;
 		paused.outputText = '';
 		paused.controller = new AbortController();

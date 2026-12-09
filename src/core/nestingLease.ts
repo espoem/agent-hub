@@ -10,6 +10,7 @@ export const DEFAULT_LEASE_TTL_MS = 30 * 60_000;
  * Admin/human-review tools (`review_patch`, `review_queue`, `config_read`, etc.) are excluded.
  */
 export const NESTING_SCOPED_MCP_TOOLS: ReadonlySet<string> = new Set([
+	'coordinate',
 	'delegate_role',
 	'dag_execute',
 	'task_list',

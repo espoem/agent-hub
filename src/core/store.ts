@@ -46,6 +46,7 @@ import type {
 	MemoryKind,
 	MemoryScope,
 	ModelTier,
+	PendingPatch,
 	ProvenanceLedgerRecord,
 	QuotaCheck,
 	QuotaConfig,
@@ -102,7 +103,32 @@ export function getRuntimeContext(): RuntimeContext {
 // Built-in Node.js stderr debug logger (NODE_DEBUG=agent-hub); never touches stdout (MCP/ACP stdio safe)
 export const debugLog = debuglog('agent-hub');
 
+let cachedHubConfig: {
+	path: string;
+	mtimeMs: number;
+	size: number;
+	config: HubConfig;
+} | null = null;
+
+export function getConfigVersionStamp(configPath: string = getDefaultConfigPath()): string {
+	try {
+		const st = statSync(configPath);
+		return `${st.mtimeMs}:${st.size}`;
+	} catch {
+		return 'missing';
+	}
+}
+
 export function loadConfig(configPath: string = getDefaultConfigPath()): HubConfig {
+	const st = statSync(configPath);
+	if (
+		cachedHubConfig
+		&& cachedHubConfig.path === configPath
+		&& cachedHubConfig.mtimeMs === st.mtimeMs
+		&& cachedHubConfig.size === st.size
+	) {
+		return cachedHubConfig.config;
+	}
 	const raw: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		throw new Error(`Invalid agent configuration in "${configPath}": expected a JSON object.`);
@@ -130,7 +156,7 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 	const parsed = rawObj as Partial<HubConfig>;
 	const roleProfiles = parsed.roleProfiles as HubConfig['roleProfiles'];
 	const backends = parsed.backends as HubConfig['backends'];
-	return {
+	const config: HubConfig = {
 		defaults: {
 			timeoutMs: 180_000,
 			failureThreshold: 2,
@@ -149,6 +175,8 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		roleProfiles,
 		backends,
 	};
+	cachedHubConfig = { path: configPath, mtimeMs: st.mtimeMs, size: st.size, config };
+	return config;
 }
 
 export interface AppendEventInput {
@@ -644,21 +672,108 @@ export class HubStore {
         tbl TEXT PRIMARY KEY,
         epoch INTEGER NOT NULL DEFAULT 0
       );
-      INSERT OR IGNORE INTO _ahub_mut_epoch (tbl, epoch) VALUES ('memories', 0), ('events_mut', 0);
+      INSERT OR IGNORE INTO _ahub_mut_epoch (tbl, epoch) VALUES ('memories', 0), ('events_mut', 0), ('overview', 0);
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_ins AFTER INSERT ON memories BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl IN ('memories', 'overview');
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_upd AFTER UPDATE ON memories BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl IN ('memories', 'overview');
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_mem_del AFTER DELETE ON memories BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'memories';
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl IN ('memories', 'overview');
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_evt_ins AFTER INSERT ON events BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_evt_upd AFTER UPDATE ON events BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'events_mut';
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl IN ('events_mut', 'overview');
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_evt_del AFTER DELETE ON events BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'events_mut';
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl IN ('events_mut', 'overview');
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_tasks_ins AFTER INSERT ON tasks BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_tasks_upd AFTER UPDATE ON tasks BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_tasks_del AFTER DELETE ON tasks BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_brk_ins AFTER INSERT ON breakers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_brk_upd AFTER UPDATE ON breakers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_brk_del AFTER DELETE ON breakers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_tel_ins AFTER INSERT ON telemetry BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_han_ins AFTER INSERT ON handoffs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_chk_ins AFTER INSERT ON checkpoints BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_bud_ins AFTER INSERT ON finops_budgets BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_bud_upd AFTER UPDATE ON finops_budgets BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_pol_ins AFTER INSERT ON routing_policies BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_pol_upd AFTER UPDATE ON routing_policies BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_pol_del AFTER DELETE ON routing_policies BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_job_ins AFTER INSERT ON scheduled_jobs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_job_upd AFTER UPDATE ON scheduled_jobs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_job_del AFTER DELETE ON scheduled_jobs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_dag_ins AFTER INSERT ON dag_runs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_dag_upd AFTER UPDATE ON dag_runs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_fed_ins AFTER INSERT ON federation_peers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_fed_upd AFTER UPDATE ON federation_peers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_fed_del AFTER DELETE ON federation_peers BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_set_ins AFTER INSERT ON hub_settings BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_set_upd AFTER UPDATE ON hub_settings BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_sbx_ins AFTER INSERT ON sandbox_config BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_sbx_upd AFTER UPDATE ON sandbox_config BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_wrun_ins AFTER INSERT ON worker_runs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
+      END;
+      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_wrun_upd AFTER UPDATE ON worker_runs BEGIN
+        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
       END;
     `);
 		this.#db = db;
@@ -2197,7 +2312,27 @@ export class HubStore {
 				lastError: row.last_error,
 			};
 		}
-		return { allowed: true, status: row.open_until > 0 ? 'half-open' : 'closed' };
+		if (row.open_until > 0) {
+			return { allowed: true, status: 'half-open', lastError: row.last_error };
+		}
+		return { allowed: true, status: 'closed' };
+	}
+
+	/**
+	 * Monotonic revision stamp combining cross-process SQLite `PRAGMA data_version`
+	 * with connection-local mutation triggers for O(1) `/api/overview` cache invalidation.
+	 */
+	getOverviewRevision(): string {
+		const dv =
+			(this.db.prepare('PRAGMA data_version').get() as { data_version?: number } | undefined)
+				?.data_version ?? 0;
+		const ep =
+			(
+				this.db.prepare("SELECT epoch FROM temp._ahub_mut_epoch WHERE tbl = 'overview'").get() as
+					| { epoch?: number }
+					| undefined
+			)?.epoch ?? 0;
+		return `${dv}:${ep}`;
 	}
 
 	recordSuccess(key: string): void {
@@ -2632,20 +2767,33 @@ export class HubStore {
 	}
 
 	#hydrateTask(row: Record<string, unknown>): TaskRecord {
-		return {
+		const rawState = String(row.state) as TaskState;
+		const parsedPending: PendingPatch | null = row.pending_json
+			? safeJsonParse(row.pending_json, null)
+			: null;
+		const base = {
 			id: String(row.id),
 			contextId: String(row.context_id),
-			state: String(row.state) as TaskRecord['state'],
 			role: row.role ? String(row.role) : null,
 			sourceHarness: (row.source_harness ? String(row.source_harness) : 'ui') as HarnessId,
 			handledBy: row.handled_by ? String(row.handled_by) : null,
 			outputText: String(row.output_text ?? ''),
 			diffText: String(row.diff_text ?? ''),
 			statusText: String(row.status_text ?? ''),
-			pending: row.pending_json ? safeJsonParse(row.pending_json, null) : null,
 			history: safeJsonParse(row.history_json, []),
 			updatedAt: String(row.updated_at),
 		};
+		if (rawState === 'input-required') {
+			if (parsedPending) {
+				return { ...base, state: 'input-required', pending: parsedPending };
+			}
+			// Normalize corrupt legacy row: input-required without pending patch downgrades to failed
+			return { ...base, state: 'failed', pending: null };
+		}
+		if (rawState === 'submitted' || rawState === 'working') {
+			return { ...base, state: rawState, pending: null };
+		}
+		return { ...base, state: rawState, pending: null };
 	}
 
 	// --- Recent Telemetry Samples for Adaptive EWMA Ranking ---
@@ -2982,20 +3130,33 @@ export class HubStore {
 	}
 
 	#hydrateScheduledJob(r: Record<string, unknown>): ScheduledJobRecord {
-		return {
+		const base = {
 			id: String(r.id),
 			name: String(r.name),
-			triggerType: String(r.trigger_type) as 'cron' | 'git-hook',
-			cronExpr: r.cron_expr ? String(r.cron_expr) : null,
-			gitHook: r.git_hook ? (String(r.git_hook) as 'pre-commit' | 'pre-push' | 'post-merge') : null,
 			role: String(r.role),
 			prompt: String(r.prompt),
 			enabled: Number(r.enabled) === 1,
 			lastRunAt: r.last_run_at ? String(r.last_run_at) : null,
-			nextRunAt: r.next_run_at ? String(r.next_run_at) : null,
 			lastStatus: String(r.last_status || 'idle') as 'idle' | 'ok' | 'error',
 			lastOutput: String(r.last_output ?? ''),
 			updatedAt: String(r.updated_at),
+		};
+		if (String(r.trigger_type) === 'git-hook') {
+			const hook = String(r.git_hook || 'pre-push') as 'pre-commit' | 'pre-push' | 'post-merge';
+			return {
+				...base,
+				triggerType: 'git-hook',
+				cronExpr: null,
+				gitHook: hook,
+				nextRunAt: null,
+			};
+		}
+		return {
+			...base,
+			triggerType: 'cron',
+			cronExpr: r.cron_expr ? String(r.cron_expr) : '0 * * * *',
+			gitHook: null,
+			nextRunAt: r.next_run_at ? String(r.next_run_at) : null,
 		};
 	}
 
@@ -3864,7 +4025,7 @@ export class HubStore {
             exit_code = ?,
             duration_ms = ?,
             artifact_paths_json = ?
-        WHERE id = ?
+        WHERE id = ? AND status = 'running'
       `)
 			.run(
 				update.status,

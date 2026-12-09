@@ -10,13 +10,11 @@ local linters = new Mapping<String, Step> {
 	}
 	["oxlint"] = (Builtins.ox_lint) {
 		exclude = excluded
-		depends = List("oxfmt")
 	}
 	["typecheck"] {
 		glob = List("**/*.{ts,tsx,mts,cts}")
 		exclude = excluded
-		depends = List("oxfmt")
-		check = "tsc --noEmit"
+		check = "./node_modules/.bin/tsrs --noEmit --fast"
 	}
 	["actionlint"] = Builtins.actionlint
 	["zizmor"] = (Builtins.zizmor) {

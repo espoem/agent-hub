@@ -122,16 +122,26 @@ export const ContextEnvelopeInputSchema = z.discriminatedUnion('contextMode', [
 
 export type ContextEnvelopeInput = z.infer<typeof ContextEnvelopeInputSchema>;
 
-const PROVENANCE_BANNER_LINE_RE =
-	/^\[handled by(?:\s+race winner)?:\s*[^\]]+\]\s*$|^\[fallback log:\s*[^\]]+\]\s*$/gim;
-
 /**
- * Removes legacy provenance banners (`[handled by: ...]`, `[fallback log: ...]`) cleanly.
+ * Removes legacy provenance banners (`[handled by: ...]`, `[fallback log: ...]`) cleanly in O(n) time
+ * without polynomial regex backtracking.
  */
 export function stripProvenanceBanners(text: string): string {
-	return text
-		.replace(PROVENANCE_BANNER_LINE_RE, '')
-		.replace(/^\s*\n{2,}/, '')
+	const lines = text.split('\n');
+	const kept: string[] = [];
+	for (const line of lines) {
+		const trimmed = line.trim();
+		const lower = trimmed.toLowerCase();
+		const singleBracket = trimmed.endsWith(']') && trimmed.indexOf(']') === trimmed.length - 1;
+		const isHandledBanner =
+			singleBracket
+			&& (lower.startsWith('[handled by:') || lower.startsWith('[handled by race winner:'));
+		const isFallbackBanner = singleBracket && lower.startsWith('[fallback log:');
+		if (isHandledBanner || isFallbackBanner) continue;
+		kept.push(line);
+	}
+	return kept
+		.join('\n')
 		.replace(/\n{3,}/g, '\n\n')
 		.trim();
 }
@@ -882,16 +892,28 @@ export function buildEscalationPayload(params: {
 						{ action: 'retry', label: 'Retry with adjusted role or limit' },
 					];
 
+	const isInputRequired = params.task.state === 'input-required';
+	const normalizedStatusAndReason:
+		| { status: 'input-required'; reason: 'patch_approval' | 'high_risk_gate' }
+		| { status: 'failed'; reason: Exclude<EscalationReason, 'patch_approval'> } = isInputRequired
+		? {
+				status: 'input-required',
+				reason: params.reason === 'high_risk_gate' ? 'high_risk_gate' : 'patch_approval',
+			}
+		: {
+				status: 'failed',
+				reason: params.reason === 'patch_approval' ? 'high_risk_gate' : params.reason,
+			};
+
 	return {
 		kind: 'escalation',
 		schemaVersion: ROOT_ENVELOPE_SCHEMA_VERSION,
 		taskId: params.task.id,
 		contextId: params.task.contextId,
 		...(params.dagRunId ? { dagRunId: params.dagRunId } : {}),
-		status: params.task.state === 'input-required' ? 'input-required' : 'failed',
+		...normalizedStatusAndReason,
 		route: params.route ?? 'ephemeral',
 		roleType: params.roleType ?? params.task.role ?? null,
-		reason: params.reason,
 		summary,
 		changedFiles,
 		options,
@@ -985,16 +1007,25 @@ export function buildDagRootEnvelope(run: DagRunRecord): RootTaskEnvelope {
 		const isHighRisk = run.escalationReason === 'high_risk_gate';
 		const triggersList =
 			run.highRiskEvaluation?.triggers.map((t) => t.id).join(', ') || 'unspecified';
+		const dagStatusAndReason:
+			| { status: 'input-required'; reason: 'patch_approval' | 'high_risk_gate' }
+			| { status: 'failed'; reason: Exclude<EscalationReason, 'patch_approval'> } =
+			isHighRisk && run.status === 'completed'
+				? { status: 'input-required', reason: 'high_risk_gate' }
+				: {
+						status: 'failed',
+						reason:
+							run.escalationReason === 'patch_approval' ? 'high_risk_gate' : run.escalationReason,
+					};
 		return {
 			kind: 'escalation',
 			schemaVersion: ROOT_ENVELOPE_SCHEMA_VERSION,
 			taskId: run.id,
 			contextId: run.contextId,
 			dagRunId: run.id,
-			status: isHighRisk && run.status === 'completed' ? 'input-required' : 'failed',
+			...dagStatusAndReason,
 			route: 'durable',
 			roleType: 'orchestrator',
-			reason: run.escalationReason,
 			summary:
 				isHighRisk && run.highRiskEvaluation?.triggered
 					? `${summary}\n\nHigh-risk triggers: ${triggersList}`

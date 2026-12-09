@@ -36,8 +36,12 @@ import {
 	PROMPT_TEMPLATES,
 	runActiveHealthProbes,
 } from '../core/sync';
-import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
-import type { HarnessId } from '../core/types';
+import {
+	coordinateTask,
+	dispatchAndPersistTask,
+	reviewPendingTaskPatch,
+} from '../core/taskService';
+import type { HarnessId, RootTaskEnvelope } from '../core/types';
 
 export const MCP_APP_RESOURCE_URI = 'ui://agent-hub/control-panel.html';
 export const ANTIGRAVITY_UI_EXT_KEY = 'com.google.antigravity/ui';
@@ -204,6 +208,28 @@ function structuredToolResult<T extends Record<string, unknown>>(payload: T, isE
 	};
 }
 
+/**
+ * Low-noise MCP tool result for `coordinate`: keeps full `structuredContent` while emitting
+ * a single-line human summary in `content[0].text` instead of duplicating the full JSON payload.
+ */
+function compactEnvelopeToolResult(envelope: RootTaskEnvelope, isError = false) {
+	const summaryOneLine = envelope.summary.replace(/\s+/g, ' ').slice(0, 180);
+	const statusTag =
+		envelope.kind === 'escalation' ? `${envelope.status}:${envelope.reason}` : envelope.status;
+	const filesNote =
+		envelope.changedFiles.length > 0 ? ` files=${envelope.changedFiles.length}` : '';
+	return {
+		...(isError ? { isError: true } : {}),
+		structuredContent: envelope as unknown as Record<string, unknown>,
+		content: [
+			{
+				type: 'text' as const,
+				text: `[agent-hub] ${envelope.kind} (${statusTag}) task=${envelope.taskId}${filesNote}: ${summaryOneLine}`,
+			},
+		],
+	};
+}
+
 export function createAgentHubMcpServer(
 	publicBaseUrl = 'http://localhost:3000',
 	options: { activeLease?: VerifiedLease | null } = {},
@@ -228,15 +254,7 @@ export function createAgentHubMcpServer(
 
 	// Bidirectional MCP Resource Subscriptions (explicit subscribe/unsubscribe + cleanup)
 	server.server.setRequestHandler(SubscribeRequestSchema, async (req) => {
-		const uri = req.params.uri;
-		subscribedUris.add(uri);
-		store.appendEvent({
-			harness: 'mcp',
-			eventType: 'mcp.resource_subscribed',
-			severity: 'info',
-			message: `MCP client (${sessionKey}) subscribed to live updates for resource ${uri}.`,
-			metadata: { sessionKey, uri },
-		});
+		subscribedUris.add(req.params.uri);
 		return {};
 	});
 
@@ -394,21 +412,91 @@ export function createAgentHubMcpServer(
 			}),
 		},
 		async ({ tab }) => {
-			const cfgDoc = loadConfig();
+			const activeTab = tab ?? 'overview';
 			store.appendEvent({
 				harness: 'mcp',
 				eventType: 'mcp.app_opened',
 				severity: 'info',
-				message: `MCP App control panel opened (tab: ${tab ?? 'overview'}).`,
+				message: `MCP App control panel opened (tab: ${activeTab}).`,
 			});
 			return {
 				content: [
 					{
 						type: 'text',
-						text: store.formatStatus(cfgDoc),
+						text: `Agent Hub control panel opened (tab: ${activeTab}).`,
 					},
 				],
 			};
+		},
+	);
+
+	// 3a. Tool: coordinate (unified low-noise coordinator replacing manual multi-tool orchestration)
+	server.registerTool(
+		'coordinate',
+		{
+			title: 'Coordinate Work via Agent Hub',
+			description:
+				'Unified low-noise coordinator (main human session -> coordinator -> subagents/DAG/Best-of-N). Automatically picks role/mode, enforces Context Firewall, chains verifier/high-risk review internally, and returns one compact envelope.',
+			inputSchema: {
+				prompt: z.string().min(1).describe('Task objective or instructions.'),
+				mode: z
+					.enum(['auto', 'single', 'dag', 'best_of_n', 'review'])
+					.optional()
+					.describe('Execution mode (default: auto).'),
+				role: z.string().optional().describe('Optional role profile override.'),
+				context_id: z.string().optional().describe('Shared context/thread identifier.'),
+				cwd: z.string().optional().describe('Target workspace directory.'),
+				isolate: z.boolean().optional().describe('Run code edits inside an isolated worktree.'),
+				require_approval: z.boolean().optional().describe('Require human patch approval.'),
+				auto_verify: z
+					.boolean()
+					.optional()
+					.describe('Automatically chain read-only verifier on write tasks (default: true).'),
+				owns: z.array(z.string()).optional().describe('Declared disjoint file ownership globs.'),
+				eval_cmd: z.string().optional().describe('Deterministic eval command for Best-of-N.'),
+				n: z.number().int().min(2).max(20).optional().describe('Candidate count for Best-of-N.'),
+			},
+			outputSchema: RootTaskEnvelopeMcpOutputSchema,
+		},
+		async (args) => {
+			const activeLease = options.activeLease ?? null;
+			const cfg = loadConfig();
+			if (activeLease) {
+				const roleName = args.role ?? 'scout';
+				const check = assertCanNest({
+					depth: activeLease.depth,
+					maxDepth: cfg.defaults.maxDepth ?? 5,
+					roleType: roleName,
+					route: 'ephemeral',
+					readOnly: Boolean(cfg.roleProfiles[roleName]?.readOnly),
+				});
+				if (!check.allowed) {
+					return {
+						isError: true,
+						content: [{ type: 'text' as const, text: `Nesting denied: ${check.reason}` }],
+					};
+				}
+			}
+			const res = await coordinateTask(
+				{
+					prompt: args.prompt,
+					mode: args.mode ?? 'auto',
+					role: args.role,
+					contextId: args.context_id,
+					cwd: args.cwd,
+					sourceHarness: 'mcp',
+					isolate: args.isolate,
+					requireApproval: args.require_approval,
+					autoVerify: args.auto_verify ?? true,
+					owns: args.owns,
+					evalCmd: args.eval_cmd,
+					n: args.n,
+					abortOnFailure: true,
+				},
+				cfg,
+				store,
+			);
+			return compactEnvelopeToolResult(res.envelope, !res.ok && res.envelope.status === 'failed');
 		},
 	);
 

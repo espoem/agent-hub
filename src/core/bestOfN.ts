@@ -412,12 +412,12 @@ export async function runBestOfN(
 			}
 		}
 
-		const ws =
+		const ws: WorkspaceHandle =
 			backendCfg?.type === 'simulator'
 				? {
 						workDir: `/tmp/agent-hub-ws/${taskId}-${id}`,
 						repoDir,
-						mode: 'virtual' as const,
+						mode: 'virtual',
 						isGit: false,
 						baseCommit: null,
 					}
@@ -614,11 +614,17 @@ export async function runBestOfN(
 	hubStore.saveTask(task);
 	const envelope = buildRootTaskEnvelope({
 		task,
-		result: {
-			ok: Boolean(winner),
-			changedFiles: winnerRaw?.changedFiles ?? [],
-			text: summary,
-		},
+		result: winner
+			? {
+					ok: true,
+					changedFiles: winnerRaw?.changedFiles ?? [],
+					text: summary,
+				}
+			: {
+					ok: false,
+					changedFiles: winnerRaw?.changedFiles ?? [],
+					text: summary,
+				},
 		route: 'durable',
 		roleType: roleName,
 	});

@@ -3,13 +3,16 @@ import test from 'node:test';
 import picomatch from 'picomatch';
 import {
 	buildContextEnvelope,
+	buildEscalationPayload,
 	ContextFirewallViolationError,
 	prepareBlindEvalEnvelope,
 	scrubUnifiedDiffHeaders,
 	stripProvenanceBanners,
 } from './contextFirewall';
 import { validateAndPlanDag } from './dag';
+import { HarnessQueueManager } from './harnessQueue';
 import { globsOverlap, normalizeGlob, normalizeRelPath, validateOwnsGlob } from './laneCheck';
+import { DEFAULT_ORCHESTRATION_CONFIG, resolveFallbackChain } from './orchestrationConfig';
 import {
 	computeEventHash,
 	GENESIS_HASH,
@@ -17,13 +20,22 @@ import {
 	redactSecrets,
 	verifyHashChainRecords,
 } from './security';
+import { HubStore } from './store';
 import {
 	applyManagedBlock,
 	MANAGED_BLOCK_END,
 	MANAGED_BLOCK_START,
 	parseManagedBlock,
 } from './sync';
-import type { DagNodeSpec } from './types';
+import { transitionTask } from './taskService';
+import type {
+	DagNodeSpec,
+	EscalationReason,
+	PendingPatch,
+	TaskRecord,
+	TaskState,
+	TaskTransitionEvent,
+} from './types';
 
 // --- Zero-dependency seeded property-test harness with deterministic shrinking ---
 
@@ -546,4 +558,345 @@ test('Invariant [Relational & Cycle Detection]: validateAndPlanDag satisfies top
 			return true;
 		},
 	});
+});
+
+// --- 6. State-Machine & Unrepresentable-State Oracles (BreakerCheck, EscalationPayload, ScheduledJobRecord, WorkerRunRecord) ---
+
+test('Invariant [State-Machine]: EscalationPayload never pairs input-required with non-interactive reasons or failed with patch_approval (1,000 cases)', () => {
+	const states: TaskState[] = [
+		'submitted',
+		'working',
+		'input-required',
+		'completed',
+		'failed',
+		'canceled',
+	];
+	const reasons: EscalationReason[] = [
+		'patch_approval',
+		'high_risk_gate',
+		'no_valid_model_available',
+		'read_only_invariance_violation',
+		'unresolved_disagreement',
+		'lane_ownership_violation',
+		'eval_sandbox_unavailable',
+		'nesting_denied',
+	];
+	forAll({
+		name: 'escalation-payload-state-reason-consistency',
+		cases: 1000,
+		seed: 0x99aabbcc,
+		gen: (rng) => ({
+			state: rng.pick(states),
+			reason: rng.pick(reasons),
+			taskId: `task_${rng.string(6, 'abcdef012345')}`,
+		}),
+		property: ({ state, reason, taskId }) => {
+			const baseTask = {
+				id: taskId,
+				contextId: 'ctx-prop',
+				role: 'implementer',
+				sourceHarness: 'mcp' as const,
+				handledBy: 'opencode-go',
+				outputText: 'done',
+				diffText: '',
+				statusText: 'done',
+				history: [],
+				updatedAt: '2026-12-09T00:00:00.000Z',
+			};
+			const task: TaskRecord =
+				state === 'input-required'
+					? {
+							...baseTask,
+							state: 'input-required',
+							pending: {
+								workDir: '/tmp/ws-prop',
+								repoDir: '/tmp/repo-prop',
+								mode: 'virtual',
+								isGit: false,
+								diff: '',
+								changedFiles: [],
+								req: { prompt: 'prop', contextId: 'ctx-prop' },
+							},
+						}
+					: { ...baseTask, state, pending: null };
+			const payload = buildEscalationPayload({ task, reason });
+			if (payload.status === 'input-required') {
+				assert.ok(
+					payload.reason === 'patch_approval' || payload.reason === 'high_risk_gate',
+					`input-required paired with invalid reason ${payload.reason}`,
+				);
+			} else {
+				assert.equal(payload.status, 'failed');
+				assert.notEqual(
+					payload.reason,
+					'patch_approval',
+					'failed escalation must never carry patch_approval',
+				);
+			}
+			return true;
+		},
+	});
+});
+
+test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorkerRun one-shot guard, and OpenCode free-first ordering', () => {
+	const memStore = new HubStore(':memory:');
+	try {
+		const closed = memStore.checkBreaker('opencode-go');
+		assert.equal(closed.status, 'closed');
+		assert.equal(closed.allowed, true);
+		memStore.recordFailure('opencode-go', '429 rate limit', {
+			immediateTrip: true,
+			failureThreshold: 1,
+			baseCooldownMs: 60_000,
+			maxCooldownMs: 300_000,
+		});
+		const open = memStore.checkBreaker('opencode-go');
+		assert.equal(open.status, 'open');
+		assert.equal(open.allowed, false);
+		assert.ok(open.remainingSec >= 1);
+		assert.equal(open.lastError, '429 rate limit');
+		memStore.recordSuccess('opencode-go');
+		assert.equal(memStore.checkBreaker('opencode-go').status, 'closed');
+
+		const cronJob = memStore.upsertScheduledJob({
+			name: 'nightly-audit',
+			triggerType: 'cron',
+			cronExpr: '0 2 * * *',
+			role: 'scout',
+			prompt: 'audit',
+			enabled: true,
+		});
+		assert.equal(cronJob.triggerType, 'cron');
+		assert.equal(cronJob.gitHook, null);
+		assert.ok(cronJob.cronExpr.length > 0);
+		const hookJob = memStore.upsertScheduledJob({
+			name: 'pre-push-check',
+			triggerType: 'git-hook',
+			gitHook: 'pre-push',
+			role: 'verifier',
+			prompt: 'verify',
+			enabled: true,
+		});
+		assert.equal(hookJob.triggerType, 'git-hook');
+		assert.equal(hookJob.cronExpr, null);
+		assert.equal(hookJob.nextRunAt, null);
+
+		const revBefore = memStore.getOverviewRevision();
+		const run = memStore.startWorkerRun({
+			taskId: 'task-oneshot',
+			contextId: 'ctx-oneshot',
+			role: 'scout',
+			agentId: 'opencode-go',
+			prompt: 'audit',
+		});
+		memStore.completeWorkerRun(run.id, {
+			status: 'completed',
+			stdout: 'ok',
+			stderr: '',
+			exitCode: 0,
+			durationMs: 42,
+		});
+		memStore.completeWorkerRun(run.id, {
+			status: 'failed',
+			stdout: 'corrupted overwrite',
+			stderr: 'err',
+			exitCode: 1,
+			durationMs: 999,
+		});
+		const persisted = memStore.listWorkerRuns({ taskId: 'task-oneshot' });
+		assert.equal(persisted[0]?.status, 'completed');
+		assert.equal(persisted[0]?.exitCode, 0);
+		assert.notEqual(memStore.getOverviewRevision(), revBefore);
+
+		const opencodeCheap = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+			roleProfileId: 'scout',
+			preferredRuntime: 'opencode',
+			liveCatalogs: {
+				opencode: [
+					'opencode-go/muse-ember-1.1-free',
+					'opencode-go/subq-savant-1.4-free',
+					'opencode-go/deepseek-v4.1-flash',
+				],
+				'claude-code': [],
+				antigravity: [],
+			},
+		});
+		assert.equal(opencodeCheap.ok, true);
+		if (opencodeCheap.ok) {
+			assert.equal(opencodeCheap.selected.modelId, 'muse-ember-1.1-free');
+		}
+		const opencodeFallback2 = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+			roleProfileId: 'scout',
+			preferredRuntime: 'opencode',
+			liveCatalogs: {
+				opencode: ['opencode-go/subq-savant-1.4-free', 'opencode-go/deepseek-v4.1-flash'],
+				'claude-code': [],
+				antigravity: [],
+			},
+		});
+		assert.equal(opencodeFallback2.ok, true);
+		if (opencodeFallback2.ok) {
+			assert.equal(opencodeFallback2.selected.modelId, 'subq-savant-1.4-free');
+		}
+		const opencodeFallback3 = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+			roleProfileId: 'scout',
+			preferredRuntime: 'opencode',
+			liveCatalogs: {
+				opencode: ['opencode-go/deepseek-v4.1-flash'],
+				'claude-code': [],
+				antigravity: [],
+			},
+		});
+		assert.equal(opencodeFallback3.ok, true);
+		if (opencodeFallback3.ok) {
+			assert.equal(opencodeFallback3.selected.modelId, 'deepseek-v4.1-flash');
+		}
+	} finally {
+		memStore.close();
+	}
+});
+
+// --- 7. Stateful Oracles: TaskRecord transitionTask (1,000 cases) & HarnessQueueManager FIFO + Abort ---
+
+test('Invariant [State-Machine]: transitionTask enforces pending iff input-required and terminal immutability (1,000 cases)', () => {
+	const samplePatch: PendingPatch = {
+		workDir: '/tmp/ws-sm',
+		repoDir: '/tmp/repo-sm',
+		mode: 'virtual',
+		isGit: false,
+		diff: 'diff --git a/a.ts b/a.ts',
+		changedFiles: ['a.ts'],
+		req: { prompt: 'edit', contextId: 'ctx-sm' },
+	};
+	forAll({
+		name: 'task-record-state-machine',
+		cases: 1000,
+		seed: 0xaabbccdd,
+		gen: (rng) => {
+			const len = rng.int(1, 8);
+			const events: TaskTransitionEvent[] = [];
+			for (let i = 0; i < len; i++) {
+				const pick = rng.int(0, 4);
+				if (pick === 0) events.push({ type: 'start', statusText: 'running' });
+				else if (pick === 1)
+					events.push({
+						type: 'stage_patch',
+						pending: samplePatch,
+						outputText: 'staged',
+						diffText: samplePatch.diff,
+						statusText: 'awaiting approval',
+					});
+				else if (pick === 2)
+					events.push({ type: 'complete', outputText: 'done', statusText: 'completed' });
+				else if (pick === 3)
+					events.push({ type: 'fail', outputText: 'boom', statusText: 'failed' });
+				else events.push({ type: 'cancel', statusText: 'canceled' });
+			}
+			return events;
+		},
+		property: (events) => {
+			let cur: TaskRecord = {
+				id: 'task-sm',
+				contextId: 'ctx-sm',
+				role: 'implementer',
+				state: 'submitted',
+				sourceHarness: 'mcp',
+				handledBy: null,
+				outputText: '',
+				diffText: '',
+				statusText: 'submitted',
+				pending: null,
+				history: [],
+				updatedAt: '2026-12-09T00:00:00.000Z',
+			};
+			let enteredTerminal = false;
+			let terminalSnapshot: TaskRecord | null = null;
+			for (const ev of events) {
+				cur = transitionTask(cur, ev, '2026-12-09T00:00:01.000Z');
+				if (cur.state === 'input-required') {
+					assert.ok(cur.pending !== null, 'input-required must have non-null pending');
+				} else {
+					assert.equal(cur.pending, null, `state ${cur.state} must have pending === null`);
+				}
+				if (enteredTerminal) {
+					assert.deepEqual(cur, terminalSnapshot, 'terminal task state must be immutable');
+				} else if (
+					cur.state === 'completed'
+					|| cur.state === 'failed'
+					|| cur.state === 'canceled'
+				) {
+					enteredTerminal = true;
+					terminalSnapshot = cur;
+				}
+			}
+			return true;
+		},
+	});
+});
+
+test('Invariant [Concurrency]: HarnessQueueManager preserves strict per-vendor FIFO order and leaks zero slots under aborts', async () => {
+	const queue = new HarnessQueueManager();
+	const order: number[] = [];
+	const abort2 = new AbortController();
+	let releaseFirst!: () => void;
+	const firstGate = new Promise<void>((r) => {
+		releaseFirst = r;
+	});
+
+	const l1 = await queue.acquire({
+		harness: 'opencode',
+		agentId: 'opencode-go',
+		contextId: 'ctx-q1',
+		origin: 'interactive',
+		minIntervalMs: 0,
+		maxConcurrent: 1,
+	});
+	assert.equal(l1.acquired, true);
+	if (!l1.acquired) return;
+	order.push(1);
+
+	const p2 = queue.acquire({
+		harness: 'opencode',
+		agentId: 'opencode-go',
+		contextId: 'ctx-q2',
+		origin: 'interactive',
+		minIntervalMs: 0,
+		maxConcurrent: 1,
+		signal: abort2.signal,
+	});
+	const p3 = queue.acquire({
+		harness: 'opencode',
+		agentId: 'opencode-go',
+		contextId: 'ctx-q3',
+		origin: 'interactive',
+		minIntervalMs: 0,
+		maxConcurrent: 1,
+	});
+
+	// Abort queued waiter #2 before #1 releases; #3 must cleanly inherit the slot without deadlock
+	abort2.abort();
+	const r2 = await p2;
+	assert.equal(r2.acquired, false);
+	if (!r2.acquired) {
+		assert.equal(r2.reason, 'aborted');
+	}
+
+	const runner1 = (async () => {
+		await firstGate;
+		l1.release(false);
+	})();
+	releaseFirst();
+	await runner1;
+
+	const l3 = await p3;
+	assert.equal(l3.acquired, true);
+	if (l3.acquired) {
+		order.push(3);
+		l3.release(false);
+	}
+
+	assert.deepEqual(order, [1, 3]);
+	const snap = queue.getSnapshot().find((s) => s.harness === 'opencode');
+	assert.equal(snap?.activeCount ?? 0, 0);
+	assert.equal(snap?.queuedCount ?? 0, 0);
 });
