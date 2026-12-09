@@ -23,8 +23,6 @@ env:
 jobs:
   workflow-lint:
     name: Workflow lint
-    needs: [changes]
-    if: needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -51,8 +49,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      workflows: ${{ steps.filter.outputs.workflows }}
       sandbox: ${{ steps.filter.outputs.sandbox }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,11 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            {
-              echo "code=true"
-              echo "workflows=true"
-              echo "sandbox=true"
-            } >> "$GITHUB_OUTPUT"
+            echo "sandbox=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -81,26 +73,15 @@ jobs:
             exit 1
           fi
           CHANGED_FILES="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
-          if grep -Eq '^(\.github/workflows/|hk\.pkl$|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
-            echo "workflows=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "workflows=false" >> "$GITHUB_OUTPUT"
-          fi
           if grep -Eq '^(src/core/(sandbox|bestOfN)|scripts/sandbox-smoke\.ts|\.github/workflows/|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
             echo "sandbox=true" >> "$GITHUB_OUTPUT"
           else
             echo "sandbox=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -Evq '^(\.github/workflows/|docs/|.*\.md$)' <<< "$CHANGED_FILES"; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
 
   verify:
     name: Verify (${{ matrix.os }})
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
