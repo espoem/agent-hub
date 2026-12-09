@@ -190,7 +190,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 ### Rotating `AGENT_HUB_TOKEN` (Zero Data Loss)
 1. Generate a new random 32-byte hex token: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 2. Update `AGENT_HUB_TOKEN` in `.env` (or your secret manager).
-3. Restart the server (`SIGTERM` gracefully shuts down `CronScheduler` and `warmPool`).
+3. Restart the server (`SIGTERM` drains in-flight requests for up to 3s, then closes remaining connections and exits 0; `CronScheduler` and `warmPool` are stopped as part of cleanup).
 4. Run `npm run hub -- --sync-harnesses --write` and verify connected A2A peers with `POST /api/federation/peers/:id/probe`.
 
 ---
@@ -204,6 +204,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 - **Diagnostics**:
   - Inspect `/api/overview` (`agents[].breaker` and `agents[].quotaStatus`) or run `npm run hub -- --stats`.
   - Check the Unified Event Log for the latest failure (`429`, `Retry-After`, timeout).
+  - A closed breaker can still list its last error: a success decays the row (`failures`/`trips` reset) instead of deleting it. See [ADR-0005](adr/0005-breaker-decay-on-success.md).
 - **Remediation**:
   1. Let automatic fallback handle traffic (e.g., `antigravity` / `opencode-go` / `local-llm`) — the handoff capsule preserves context.
   2. Once provider quota recovers, run `POST /api/health-probe` or manually reset the breaker:
@@ -236,6 +237,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 - **Remediation**:
   1. Switch `defaultMode` to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.
   2. If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., `registry.npmjs.org`) instead of disabling the sandbox.
+  3. Go or Security-framework TLS clients (`agy`, `copilot`) reject srt's MITM CA with a TLS/x509 error unless the backend sets `enableWeakerNetworkIsolation: true` (already set for both). srt documents the trustd exfiltration trade-off in [ADR-0002](adr/0002-srt-mitm-trust-for-go-and-native-tls-clis.md); prefer dropping the CLI from isolated chains over enabling it globally.
 - **Prevention**: Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) binary availability (`which srt`, `which msb`, `which bwrap`) in CI/production provisioning scripts.
 
 ### [P1] Broken SHA-256 Audit Hash-Chain or Unexpected DLP Detection
