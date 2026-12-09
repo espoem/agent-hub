@@ -2341,11 +2341,19 @@ export class HubStore {
 	}
 
 	recordSuccess(key: string): void {
-		const prev = this.db.prepare('SELECT trips FROM breakers WHERE key = ?').get(key) as
-			| { trips?: number }
+		const prev = this.db.prepare('SELECT failures, trips FROM breakers WHERE key = ?').get(key) as
+			| { failures?: number; trips?: number }
 			| undefined;
-		this.db.prepare('DELETE FROM breakers WHERE key = ?').run(key);
-		if (prev && (prev.trips ?? 0) > 0) {
+		if (!prev) return;
+		// Close and decay instead of deleting: the row keeps last_error for the UI
+		// and audit, while the next incident starts from a fresh backoff instead of
+		// inheriting an escalation from an earlier one.
+		this.db
+			.prepare(
+				'UPDATE breakers SET failures = 0, trips = 0, open_until = 0, updated_at = ? WHERE key = ?',
+			)
+			.run(Date.now(), key);
+		if ((prev.trips ?? 0) > 0) {
 			this.appendEvent({
 				harness: 'ui',
 				agentId: key.split('::')[0],

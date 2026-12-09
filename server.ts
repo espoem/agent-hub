@@ -49,6 +49,7 @@ import {
 } from './src/core/orchestrationConfig';
 import { detectWorktreeConflicts, parseUnifiedDiffHunks } from './src/core/patchReview';
 import { discoverPlugins, invalidatePluginDiscoveryCache } from './src/core/plugins';
+import { createGracefulShutdown } from './src/core/shutdown';
 import {
 	defaultNetworkPolicyForRole,
 	evaluateRoutingPolicy,
@@ -1664,16 +1665,16 @@ async function startServer() {
 		process.exit(1);
 	});
 
-	let shuttingDown = false;
-	const shutdown = () => {
-		if (shuttingDown) return;
-		shuttingDown = true;
-		scheduler.stop();
-		warmPool.shutdownAll();
-		store.close();
-		daemonLock.release();
-		server.close(() => process.exit(0));
-	};
+	const shutdown = createGracefulShutdown({
+		server,
+		graceMs: 3_000,
+		cleanup: () => {
+			scheduler.stop();
+			warmPool.shutdownAll();
+			store.close();
+			daemonLock.release();
+		},
+	});
 	process.on('SIGINT', shutdown);
 	process.on('SIGTERM', shutdown);
 	process.on('exit', () => daemonLock.release());
