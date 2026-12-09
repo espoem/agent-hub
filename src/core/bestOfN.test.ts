@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	compileMetricMatcher,
 	extractMetricFromOutput,
+	parseEvalCommand,
 	rankBestOfNCandidates,
 	runBestOfN,
 	scrubEvalEnv,
@@ -61,6 +63,29 @@ test('validateBestOfNConfig enforces --eval syntax, N bounds (2..5 / allowLarge 
 			extractMetricFromOutput('noise\nscore=94.5\ndone', validWithRegex.metricRegex),
 			94.5,
 		);
+	}
+
+	// parseEvalCommand supports direct argv and && chains while rejecting shell injection vectors
+	const chained = parseEvalCommand('npm run lint && npm test');
+	assert.equal(chained.ok, true);
+	if (chained.ok) {
+		assert.deepEqual(chained.steps, [
+			{ bin: 'npm', args: ['run', 'lint'] },
+			{ bin: 'npm', args: ['test'] },
+		]);
+	}
+	assert.equal(parseEvalCommand('npm test; rm -rf /').ok, false);
+	assert.equal(parseEvalCommand('sh -c "echo hi"').ok, false);
+	assert.equal(parseEvalCommand('echo "$(whoami)"').ok, false);
+	assert.equal(parseEvalCommand('npm test | cat').ok, false);
+	assert.equal(parseEvalCommand('echo "unclosed').ok, false);
+
+	// compileMetricMatcher supports anchored signed decimals without RegExp injection
+	const anchored = compileMetricMatcher('^latency:([+-]?[0-9.]+)ms$');
+	assert.equal(anchored.ok, true);
+	if (anchored.ok) {
+		assert.equal(extractMetricFromOutput('ok\nlatency:-12.5ms\ndone', anchored.matcher), -12.5);
+		assert.equal(extractMetricFromOutput('prefix latency:-12.5ms', anchored.matcher), null);
 	}
 });
 

@@ -57,8 +57,9 @@ describe('Configurable Sandbox (srt, Microsandbox, Docker/Podman)', () => {
 			{ mode: 'allowlist', allowedHosts: ['api.github.com'] },
 			DEFAULT_SANDBOX_CONFIG.srt,
 		);
-		assert.ok(allowlist.network.allowedDomains.includes('api.github.com'));
-		assert.ok(allowlist.network.allowedDomains.includes('registry.npmjs.org'));
+		const allowedDomains = new Set(allowlist.network.allowedDomains);
+		assert.equal(allowedDomains.has('api.github.com'), true);
+		assert.equal(allowedDomains.has('registry.npmjs.org'), true);
 		assert.ok(allowlist.filesystem.allowWrite.includes('/tmp/extra'));
 	});
 

@@ -271,8 +271,12 @@ function runSync(cmd: string, args: string[], cwd: string, input?: string): Sync
 
 export function confinePath(targetPath: string, baseDir: string = process.cwd()): string {
 	const normalizedBase = resolve(baseDir);
+	const basePrefix = normalizedBase.endsWith(sep) ? normalizedBase : normalizedBase + sep;
 	const resolved = resolve(normalizedBase, targetPath);
-	if (resolved !== normalizedBase && !resolved.startsWith(normalizedBase + sep)) {
+	if (resolved === normalizedBase) {
+		return normalizedBase;
+	}
+	if (!resolved.startsWith(basePrefix)) {
 		throw new Error(`Path "${targetPath}" is outside allowed working directory.`);
 	}
 	return resolved;

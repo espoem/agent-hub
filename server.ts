@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { runBestOfN } from './src/core/bestOfN';
 import { buildDagRootEnvelope } from './src/core/contextFirewall';
@@ -66,7 +67,6 @@ import {
 } from './src/core/runner';
 import {
 	cleanupWorkspace,
-	confinePath,
 	invalidateSandboxProbeCache,
 	previewSandboxInvocation,
 	probeSandboxBackends,
@@ -344,6 +344,22 @@ async function startServer() {
 	const app = express();
 	app.use(express.json({ limit: '2mb' }));
 
+	const httpRateLimit = rateLimit({
+		windowMs: 60_000,
+		limit: 1200,
+		standardHeaders: 'draft-8',
+		legacyHeaders: false,
+		message: { error: 'Rate limit exceeded. Retry shortly.' },
+	});
+	const apiRateLimit = rateLimit({
+		windowMs: 60_000,
+		limit: 600,
+		standardHeaders: 'draft-8',
+		legacyHeaders: false,
+		message: { error: 'Rate limit exceeded. Retry shortly.' },
+	});
+	app.use(httpRateLimit);
+
 	// Explicit-lifecycle background Cron scheduler (started below, stopped on shutdown)
 	const scheduler = new CronScheduler(
 		store,
@@ -381,24 +397,6 @@ async function startServer() {
 			...(authConfigured ? {} : { dbPath: store.dbPath, lockPath: daemonLock.lockPath }),
 		});
 	});
-
-	const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
-	const apiRateLimit: express.RequestHandler = (req, res, next) => {
-		const key = req.ip || 'loopback';
-		const now = Date.now();
-		const bucket = apiRateBuckets.get(key);
-		if (!bucket || bucket.resetAt <= now) {
-			apiRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
-			next();
-			return;
-		}
-		bucket.count += 1;
-		if (bucket.count > 600) {
-			res.status(429).json({ error: 'Rate limit exceeded. Retry shortly.' });
-			return;
-		}
-		next();
-	};
 
 	// Enforce rate limiting & Bearer authentication across all remaining /api/* read & mutation endpoints when configured
 	app.use('/api', apiRateLimit, (req, res, next) => {
@@ -643,7 +641,16 @@ async function startServer() {
 		let safeCwd: string | undefined;
 		if (input.cwd) {
 			try {
-				safeCwd = confinePath(input.cwd, process.cwd());
+				const rootDir = realpathSync(process.cwd());
+				const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep;
+				const candidate = realpathSync(path.resolve(rootDir, input.cwd));
+				if (candidate === rootDir) {
+					safeCwd = rootDir;
+				} else if (candidate.startsWith(rootPrefix)) {
+					safeCwd = candidate;
+				} else {
+					throw new Error(`Path "${input.cwd}" is outside allowed working directory.`);
+				}
 			} catch (err) {
 				throw new HttpError(400, toErrorMessage(err));
 			}
@@ -1375,7 +1382,16 @@ async function startServer() {
 		let safeCwd: string | undefined;
 		if (data.cwd) {
 			try {
-				safeCwd = confinePath(data.cwd, process.cwd());
+				const rootDir = realpathSync(process.cwd());
+				const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep;
+				const candidate = realpathSync(path.resolve(rootDir, data.cwd));
+				if (candidate === rootDir) {
+					safeCwd = rootDir;
+				} else if (candidate.startsWith(rootPrefix)) {
+					safeCwd = candidate;
+				} else {
+					throw new Error(`Path "${data.cwd}" is outside allowed working directory.`);
+				}
 			} catch (err) {
 				throw new HttpError(400, toErrorMessage(err));
 			}
@@ -1506,7 +1522,7 @@ async function startServer() {
 	});
 
 	// --- Latest MCP Streamable HTTP Endpoint (/mcp) ---
-	app.post('/mcp', async (req, res) => {
+	app.post('/mcp', apiRateLimit, async (req, res) => {
 		const runToken = req.header('x-agent-hub-run-token')?.trim();
 		if (runToken) {
 			const activeLease = defaultLeaseRegistry.validateToken(runToken);

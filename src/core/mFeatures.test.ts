@@ -388,7 +388,12 @@ test('OS Sandbox Network Quarantine enforces deny-all, localhost-only, and sanit
 		mode: 'allowlist',
 		allowedHosts: ['registry.npmjs.org', 'bad host; (allow default)'],
 	});
-	assert.ok(allowRules.some((r) => r.includes('registry.npmjs.org')));
+	assert.ok(
+		allowRules.some(
+			(r) =>
+				r === '(allow network-outbound (remote ip "*:*")) ; allowlist-policy: registry.npmjs.org',
+		),
+	);
 	assert.ok(!allowRules.some((r) => r.includes('bad host')));
 
 	const bwrapDeny = buildBwrapArgs('/tmp/ws', 'node', ['-v'], { mode: 'deny-all' });

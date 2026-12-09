@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
 	acquireDaemonLock,
 	ensureDaemonRunning,
@@ -385,6 +386,14 @@ async function main(): Promise<void> {
 
 			const app = express();
 			app.use(express.json({ limit: '2mb' }));
+			const httpRateLimit = rateLimit({
+				windowMs: 60_000,
+				limit: 600,
+				standardHeaders: 'draft-8',
+				legacyHeaders: false,
+				message: { error: 'Rate limit exceeded. Retry shortly.' },
+			});
+			app.use(httpRateLimit);
 			app.get('/api/health', (_req, res) =>
 				res.json({
 					ok: true,
@@ -403,7 +412,7 @@ async function main(): Promise<void> {
 					singleton: true,
 				}),
 			);
-			app.post('/mcp', async (req, res) => {
+			app.post('/mcp', httpRateLimit, async (req, res) => {
 				if (!verifyBearerToken(req)) {
 					res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 					res.status(401).json({ error: 'Unauthorized.' });
