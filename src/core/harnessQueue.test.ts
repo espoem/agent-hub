@@ -254,4 +254,47 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
 		active.release();
 		q.reset();
 	});
+
+	it('estimates queue wait from active holder deadlines, not a pacing fiction', async () => {
+		const q = new HarnessQueueManager();
+		let observedEta: number | undefined;
+
+		const holder = await q.acquire({
+			harness: 'claude-code',
+			agentId: 'claude-sub',
+			contextId: 'holder',
+			origin: 'interactive',
+			maxConcurrent: 1,
+			minIntervalMs: 0,
+			holderTimeoutMs: 60_000,
+		});
+		assert.equal(holder.acquired, true);
+
+		const waiterPromise = q.acquire({
+			harness: 'claude-code',
+			agentId: 'claude-sub',
+			contextId: 'waiter',
+			origin: 'interactive',
+			maxConcurrent: 1,
+			minIntervalMs: 0,
+			holderTimeoutMs: 60_000,
+			maxQueueWaitMs: 5_000,
+			onQueued: (info) => {
+				observedEta = info.estimatedWaitMs;
+			},
+		});
+
+		// Deadline-aware ETA ≈ remaining holder runtime (~60s), not max(minInterval,1500)*position.
+		assert.ok(observedEta !== undefined, 'waiter must report an ETA');
+		assert.ok(
+			observedEta >= 55_000,
+			`estimatedWaitMs should reflect holder deadline, got ${observedEta}`,
+		);
+
+		holder.release();
+		const waiter = await waiterPromise;
+		assert.equal(waiter.acquired, true);
+		if (waiter.acquired) waiter.release();
+		q.reset();
+	});
 });

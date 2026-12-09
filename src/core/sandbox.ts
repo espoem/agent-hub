@@ -199,7 +199,9 @@ export const DEFAULT_SANDBOX_CONFIG: SandboxRuntimeConfig = {
 		deniedDomains: [],
 		denyRead: ['~/.ssh', '~/.aws', '~/.gnupg', '~/.kube', '~/.npmrc', '.env'],
 		denyWrite: ['.env', '.git/hooks'],
-		extraAllowWrite: [],
+		// XDG cache is writable under the Seatbelt profile but was missing from
+		// srt allowWrite — CLIs writing ~/.cache got EPERM only under srt.
+		extraAllowWrite: ['~/.cache'],
 	},
 	microsandbox: {
 		enabled: true,
@@ -503,18 +505,19 @@ export function buildSeatbeltNetworkRules(networkPolicy?: SandboxNetworkPolicy):
 		return ['(deny network*)'];
 	}
 	if (mode === 'localhost-only') {
+		// SBPL network addresses accept only "*" or "localhost" — a literal
+		// "127.0.0.1:*" makes sandbox-exec reject the whole profile.
 		return [
 			'(deny network*)',
 			'(allow network* (local ip "localhost:*"))',
 			'(allow network* (remote ip "localhost:*"))',
-			'(allow network* (remote ip "127.0.0.1:*"))',
 		];
 	}
 	const hosts = sanitizeAllowedHosts(networkPolicy?.allowedHosts ?? ['localhost', '127.0.0.1']);
 	const rules = [
 		'(deny network*)',
 		'(allow network* (local ip "localhost:*"))',
-		'(allow network* (remote ip "127.0.0.1:*"))',
+		'(allow network* (remote ip "localhost:*"))',
 	];
 	for (const host of hosts) {
 		if (host === 'localhost' || host === '127.0.0.1') continue;
@@ -1055,6 +1058,10 @@ export function previewSandboxInvocation(opts: {
 	sandboxConfig?: Partial<SandboxRuntimeConfig> | null;
 	sampleCmd?: string;
 	sampleArgs?: string[];
+	/** Per-backend declarations, forwarded so the preview matches live execution. */
+	allowWriteDirs?: string[];
+	extraAllowedDomains?: string[];
+	allowLocalBinding?: boolean;
 }): SandboxPreviewResult {
 	const cfg = normalizeSandboxConfig(opts.sandboxConfig);
 	const workDir = opts.workDir || process.cwd();
@@ -1092,7 +1099,10 @@ export function previewSandboxInvocation(opts: {
 	}
 
 	if (targetBackend === 'srt') {
-		const settings = buildSrtSettings(workDir, [], netPolicy, cfg.srt);
+		const settings = buildSrtSettings(workDir, opts.allowWriteDirs ?? [], netPolicy, cfg.srt, {
+			extraAllowedDomains: opts.extraAllowedDomains,
+			allowLocalBinding: opts.allowLocalBinding,
+		});
 		const argv = [
 			cfg.srt.binaryPath,
 			'--settings',
@@ -1151,7 +1161,7 @@ export function previewSandboxInvocation(opts: {
 	}
 
 	if (targetBackend === 'seatbelt') {
-		const profile = buildSeatbeltProfile(workDir, [], netPolicy);
+		const profile = buildSeatbeltProfile(workDir, opts.allowWriteDirs ?? [], netPolicy);
 		const argv = ['/usr/bin/sandbox-exec', '-p', '<SBPL_PROFILE>', sampleCmd, ...sampleArgs];
 		return {
 			requestedMode: opts.mode,

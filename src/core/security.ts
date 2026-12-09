@@ -159,6 +159,55 @@ export function redactUnknownObject(value: Record<string, unknown>): {
 	};
 }
 
+const ESC_CHAR = String.fromCharCode(27);
+const BEL_CHAR = String.fromCharCode(7);
+const ANSI_ESCAPE_RE = new RegExp(
+	`${ESC_CHAR}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^${BEL_CHAR}]*(?:${BEL_CHAR}|${ESC_CHAR}\\\\))`,
+	'g',
+);
+// C0/C1 controls except tab and newline (CR is normalized away first). Built
+// from char codes so the source carries no literal control characters.
+const CONTROL_CHARS_RE = new RegExp(
+	`[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(11)}-${String.fromCharCode(12)}${String.fromCharCode(14)}-${String.fromCharCode(31)}${String.fromCharCode(127)}-${String.fromCharCode(159)}]`,
+	'g',
+);
+// URLs carrying a key identifier (e.g. /workspaces/<ws>/keys/<id>) — the id is not a
+// secret itself but must never land verbatim in the event log / breaker rows.
+const KEY_ID_URL_RE = /(https?:\/\/[^\s"'()<>]*\/keys\/)[A-Za-z0-9_-]{8,}/gi;
+const LONG_HEX_ID_RE = /\b[0-9a-f]{48,}\b/gi;
+
+export interface SanitizedEventText {
+	text: string;
+	/** Count of identifier redactions (excludes ANSI/control stripping and truncation). */
+	redactedCount: number;
+}
+
+/**
+ * Central sanitizer for everything persisted into the event log, breaker rows, and
+ * telemetry: strips ANSI escapes/control chars, redacts key-id URLs and long hex
+ * identifiers, collapses blank-line runs, then caps length with an explicit marker
+ * instead of silently head-slicing at each call site.
+ */
+export function sanitizeEventText(input: string, maxLen = 1000): SanitizedEventText {
+	let text = String(input ?? '').replace(/\r\n?/g, '\n');
+	text = text.replace(ANSI_ESCAPE_RE, '');
+	text = text.replace(CONTROL_CHARS_RE, '');
+	let redactedCount = 0;
+	text = text.replace(KEY_ID_URL_RE, (_m, prefix: string) => {
+		redactedCount += 1;
+		return `${prefix}[REDACTED:KEY_ID]`;
+	});
+	text = text.replace(LONG_HEX_ID_RE, () => {
+		redactedCount += 1;
+		return '[REDACTED:ID]';
+	});
+	text = text.replace(/\n{3,}/g, '\n\n');
+	if (text.length > maxLen) {
+		text = `${text.slice(0, maxLen)}…[truncated ${text.length - maxLen} chars]`;
+	}
+	return { text, redactedCount };
+}
+
 // --- SHA-256 Hash-Chain Tamper Evidence for Unified Audit Log ---
 
 export const GENESIS_HASH = '0'.repeat(64);

@@ -658,6 +658,41 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 		memStore.recordSuccess('opencode-go');
 		assert.equal(memStore.checkBreaker('opencode-go').status, 'closed');
 
+		// Recovery after a trip is audited, not silent.
+		const recoveredEvents = memStore.queryEvents({ search: 'breaker.recovered', limit: 10 });
+		assert.ok(
+			recoveredEvents.some((e) => e.eventType === 'breaker.recovered'),
+			'recordSuccess after a trip must emit a breaker.recovered event',
+		);
+
+		// Persisted error text is sanitized centrally: ANSI stripped, key-id URLs
+		// redacted, long stack dumps capped with an explicit marker.
+		memStore.appendEvent({
+			harness: 'ui',
+			agentId: 'openrouter-free',
+			eventType: 'task.failed',
+			severity: 'error',
+			message:
+				'\u001b[91mError:\u001b[0m 403 Key limit exceeded https://openrouter.ai/workspaces/default/keys/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef '
+				+ 'stack line\n'.repeat(400),
+		});
+		const sanitized = memStore.queryEvents({ search: 'Key limit exceeded', limit: 5 });
+		assert.equal(sanitized.length, 1);
+		assert.ok(!sanitized[0]!.message.includes('\u001b'), 'ANSI escapes must be stripped');
+		assert.ok(sanitized[0]!.message.includes('[REDACTED:KEY_ID]'), 'key-id URL must be redacted');
+		assert.ok(!sanitized[0]!.message.includes('0123456789abcdef0123'), 'raw key id leak');
+		assert.ok(sanitized[0]!.message.includes('[truncated'), 'oversized messages are capped');
+		assert.ok((sanitized[0]!.dlpRedactions ?? 0) >= 1, 'redaction must be accounted');
+
+		memStore.recordFailure(
+			'antigravity',
+			'\u001b[91mError:\u001b[0m open /Users/x/.gemini/cli.log: operation not permitted',
+			{ immediateTrip: true, failureThreshold: 1, baseCooldownMs: 60_000, maxCooldownMs: 300_000 },
+		);
+		const agyBreaker = memStore.checkBreaker('antigravity');
+		assert.equal(agyBreaker.status, 'open');
+		assert.ok(!agyBreaker.lastError?.includes('\u001b'), 'breaker last_error must be sanitized');
+
 		const cronJob = memStore.upsertScheduledJob({
 			name: 'nightly-audit',
 			triggerType: 'cron',

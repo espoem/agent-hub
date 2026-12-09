@@ -698,6 +698,7 @@ async function runCliAgent(
 		});
 
 		child.on('error', (spawnErr) => {
+			if (settled) return;
 			const msg = `${cfg.cmd} spawn error: ${spawnErr.message}`;
 			hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: true });
 			hubStore.recordTelemetry({
@@ -719,6 +720,10 @@ async function runCliAgent(
 		});
 
 		child.on('close', (code) => {
+			// A spawn 'error' already recorded the failure and settled the attempt;
+			// 'close' still fires after it — counting it again would double-trip
+			// the breaker and telemetry for a single failed attempt.
+			if (settled) return;
 			const durationMs = Date.now() - startedAt;
 			if (canceled) {
 				hubStore.recordTelemetry({
@@ -1155,6 +1160,9 @@ async function runOpenRouterChain(
 			}
 
 			hubStore.recordSuccess(breakerKey);
+			// Chain-abort lockouts also trip the agent-level key; clear it on any
+			// model success or the agent stays breaker-open despite a working model.
+			hubStore.recordSuccess(agentId);
 			if (req.contextId) {
 				const nextHistory = [
 					...session.history,
@@ -1683,7 +1691,13 @@ export async function executeAgent(
 			maxConcurrent,
 			minIntervalMs: tosPolicy.guardrails.minIntervalMs,
 			maxQueueDepth: queueCfg?.maxQueueDepth ?? DEFAULT_HARNESS_QUEUE_CONFIG.maxQueueDepth,
-			maxQueueWaitMs: queueCfg?.maxQueueWaitMs ?? DEFAULT_HARNESS_QUEUE_CONFIG.maxQueueWaitMs,
+			// Fallback hops give up the slot almost immediately instead of burning
+			// the full queue wait behind a long-running holder of the same harness.
+			maxQueueWaitMs:
+				(req.attemptHop ?? 0) > 0
+					? 100
+					: (queueCfg?.maxQueueWaitMs ?? DEFAULT_HARNESS_QUEUE_CONFIG.maxQueueWaitMs),
+			holderTimeoutMs: cfg.timeoutMs,
 			signal: hooks.signal,
 			onQueued: (info) => {
 				const msg = `Harness "${info.harness}" is busy (${info.activeCount} active) — request "${info.agentId}" waiting in FIFO queue at position #${info.position}.`;
@@ -1746,20 +1760,7 @@ export async function executeAgent(
 	const currentDepth = req.depth ?? getRuntimeContext().depth;
 	const maxDepth = cfgDoc.defaults.maxDepth ?? MAX_NESTING_DEPTH;
 	const maxNested = cfgDoc.defaults.maxNestedRunsPerTask ?? DEFAULT_MAX_NESTED_RUNS_PER_TASK;
-
-	const activeRun = hubStore.startWorkerRun({
-		taskId: effectiveTaskId,
-		dagRunId: req.dagRunId ?? null,
-		parentRunId: req.parentRunId ?? null,
-		contextId: req.contextId,
-		role: req.role ?? null,
-		agentId,
-		route: effectiveRoute,
-		contextMode: req.contextMode ?? 'minimal_handoff',
-		depth: currentDepth,
-		hop: req.attemptHop ?? 0,
-		prompt: req.prompt,
-	});
+	const invarianceCwd = req.cwd ? resolve(req.cwd) : process.cwd();
 
 	const runAbortController = new AbortController();
 	const onExternalAbort = () => {
@@ -1773,52 +1774,70 @@ export async function executeAgent(
 		hooks.signal?.addEventListener('abort', onExternalAbort, { once: true });
 	}
 
-	const childDepth = currentDepth + 1;
-	const activeDescendants = hubStore.countNestedRunsForRootTask(effectiveTaskId);
-	const issuedLease =
-		childDepth < maxDepth
-			? defaultLeaseRegistry.issueLease({
-					rootTaskId: effectiveTaskId,
-					taskId: effectiveTaskId,
-					workerRunId: activeRun.id,
-					parentRunId: req.parentRunId ?? null,
-					depth: childDepth,
-					maxDepth,
-					roleType,
-					route: effectiveRoute,
-					readOnly,
-					activeDescendants,
-					maxNestedRunsPerTask: maxNested,
-					abortController: runAbortController,
-				})
-			: null;
-
-	if (!issuedLease) {
-		defaultLeaseRegistry.registerAbortHandle(
-			activeRun.id,
-			req.parentRunId ?? null,
-			runAbortController,
-		);
-	}
-
-	const invarianceCwd = req.cwd ? resolve(req.cwd) : process.cwd();
-	const baselineTree = readOnly ? snapshotGitWorkingTree(invarianceCwd) : null;
-
-	const runReq: ExecutionRequest = {
-		...req,
-		workerRunId: activeRun.id,
-		readOnly,
-		canNest: Boolean(issuedLease),
-		nestingToken: issuedLease?.rawToken,
-	};
-	const runHooks: ExecutionHooks = {
-		...hooks,
-		signal: runAbortController.signal,
-	};
-
+	// Everything after queue acquisition lives inside this try: a throw from
+	// startWorkerRun / lease issuance / tree snapshot must still release the
+	// harness-queue slot, or the lane stays wedged for the process lifetime.
+	let activeRun: ReturnType<HubStore['startWorkerRun']> | undefined;
+	let baselineTree: ReturnType<typeof snapshotGitWorkingTree> | null = null;
 	const attemptStartedAt = Date.now();
 	let res: ExecutionResult | undefined;
 	try {
+		activeRun = hubStore.startWorkerRun({
+			taskId: effectiveTaskId,
+			dagRunId: req.dagRunId ?? null,
+			parentRunId: req.parentRunId ?? null,
+			contextId: req.contextId,
+			role: req.role ?? null,
+			agentId,
+			route: effectiveRoute,
+			contextMode: req.contextMode ?? 'minimal_handoff',
+			depth: currentDepth,
+			hop: req.attemptHop ?? 0,
+			prompt: req.prompt,
+		});
+
+		const childDepth = currentDepth + 1;
+		const activeDescendants = hubStore.countNestedRunsForRootTask(effectiveTaskId);
+		const issuedLease =
+			childDepth < maxDepth
+				? defaultLeaseRegistry.issueLease({
+						rootTaskId: effectiveTaskId,
+						taskId: effectiveTaskId,
+						workerRunId: activeRun.id,
+						parentRunId: req.parentRunId ?? null,
+						depth: childDepth,
+						maxDepth,
+						roleType,
+						route: effectiveRoute,
+						readOnly,
+						activeDescendants,
+						maxNestedRunsPerTask: maxNested,
+						abortController: runAbortController,
+					})
+				: null;
+
+		if (!issuedLease) {
+			defaultLeaseRegistry.registerAbortHandle(
+				activeRun.id,
+				req.parentRunId ?? null,
+				runAbortController,
+			);
+		}
+
+		baselineTree = readOnly ? snapshotGitWorkingTree(invarianceCwd) : null;
+
+		const runReq: ExecutionRequest = {
+			...req,
+			workerRunId: activeRun.id,
+			readOnly,
+			canNest: Boolean(issuedLease),
+			nestingToken: issuedLease?.rawToken,
+		};
+		const runHooks: ExecutionHooks = {
+			...hooks,
+			signal: runAbortController.signal,
+		};
+
 		if (cfg.type === 'simulator') {
 			res = await runSimulatorAgent(agentId, cfg, runReq, hubStore, runHooks);
 		} else if (cfg.type === 'openrouter') {
@@ -1830,7 +1849,9 @@ export async function executeAgent(
 		}
 	} finally {
 		hooks.signal?.removeEventListener('abort', onExternalAbort);
-		defaultLeaseRegistry.revokeLeaseByRunId(activeRun.id, true);
+		if (activeRun) {
+			defaultLeaseRegistry.revokeLeaseByRunId(activeRun.id, true);
+		}
 		const skippedLocalPreCheck =
 			Boolean(res?.skipped) || /spawn error|Missing environment variable/i.test(res?.text ?? '');
 		releaseQueueSlot?.(!skippedLocalPreCheck);

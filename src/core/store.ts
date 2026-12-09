@@ -21,6 +21,7 @@ import {
 	GENESIS_HASH,
 	redactSecrets,
 	redactUnknownObject,
+	sanitizeEventText,
 	verifyHashChainRecords,
 	type ChainVerificationReport,
 } from './security';
@@ -1066,10 +1067,14 @@ export class HubStore {
 			const traceId = input.traceId || randomUUID().slice(0, 12);
 			const severity: EventSeverity = input.severity ?? 'info';
 
-			const msgDlp = redactSecrets(input.message);
+			const sanitized = sanitizeEventText(input.message);
+			const msgDlp = redactSecrets(sanitized.text);
 			const metaDlp = redactUnknownObject(input.metadata ?? {});
 			const dlpRedactions =
-				msgDlp.totalRedacted + metaDlp.totalRedacted + (input.extraDlpRedactions ?? 0);
+				msgDlp.totalRedacted
+				+ metaDlp.totalRedacted
+				+ sanitized.redactedCount
+				+ (input.extraDlpRedactions ?? 0);
 			const safeMessage = msgDlp.redacted;
 			const safeMetadata: Record<string, unknown> =
 				msgDlp.totalRedacted + metaDlp.totalRedacted > 0
@@ -2336,7 +2341,20 @@ export class HubStore {
 	}
 
 	recordSuccess(key: string): void {
+		const prev = this.db.prepare('SELECT trips FROM breakers WHERE key = ?').get(key) as
+			| { trips?: number }
+			| undefined;
 		this.db.prepare('DELETE FROM breakers WHERE key = ?').run(key);
+		if (prev && (prev.trips ?? 0) > 0) {
+			this.appendEvent({
+				harness: 'ui',
+				agentId: key.split('::')[0],
+				eventType: 'breaker.recovered',
+				severity: 'info',
+				message: `Circuit breaker CLOSED for "${key}" after ${prev.trips} trip(s); failure backoff reset.`,
+				metadata: { key, trips: prev.trips },
+			});
+		}
 	}
 
 	recordFailure(
@@ -2395,7 +2413,7 @@ export class HubStore {
             last_error = excluded.last_error,
             updated_at = excluded.updated_at
         `)
-				.run(key, failures, trips, openUntil, String(errorText).slice(0, 240), now);
+				.run(key, failures, trips, openUntil, sanitizeEventText(String(errorText), 240).text, now);
 
 			if (shouldTrip) {
 				this.appendEvent({
@@ -2403,7 +2421,7 @@ export class HubStore {
 					agentId: key.split('::')[0],
 					eventType: 'breaker.open',
 					severity: 'error',
-					message: `Circuit breaker OPEN for "${key}" for ${Math.round(cooldown / 1000)}s (${String(errorText).slice(0, 120)})`,
+					message: `Circuit breaker OPEN for "${key}" for ${Math.round(cooldown / 1000)}s (${sanitizeEventText(String(errorText), 120).text})`,
 					metadata: { key, trips, cooldownSec: Math.round(cooldown / 1000) },
 				});
 			}
@@ -2524,7 +2542,7 @@ export class HubStore {
 				input.ttftMs != null ? Math.round(input.ttftMs) : null,
 				Math.round(input.durationMs),
 				input.hops ?? 0,
-				input.error ? String(input.error).slice(0, 240) : null,
+				input.error ? sanitizeEventText(String(input.error), 240).text : null,
 				Date.now(),
 			);
 	}
