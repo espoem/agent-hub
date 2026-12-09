@@ -1,11 +1,16 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 
 const root = process.cwd();
 const testDir = join(root, 'src', 'core');
-const outDir = join(root, 'node_modules', '.cache', 'tests');
+// `node_modules` is commonly a symlink shared by every git worktree, so key the
+// build cache by this checkout's root: a shared directory lets one worktree's
+// rmSync delete another's freshly built test files mid-run.
+const cacheKey = createHash('sha1').update(root).digest('hex').slice(0, 12);
+const outDir = join(root, 'node_modules', '.cache', 'tests', cacheKey);
 
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const testFiles =
@@ -39,14 +44,23 @@ const builtFiles = readdirSync(outDir)
 	.toSorted()
 	.map((name) => join(outDir, name));
 
-const child = spawn(process.execPath, ['--test', ...builtFiles], {
-	stdio: 'inherit',
-	cwd: root,
-	env: {
-		...process.env,
-		AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE: process.env.AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE ?? '1',
+const child = spawn(
+	process.execPath,
+	[
+		'--test',
+		// A hung test must fail fast instead of burning the CI job timeout.
+		'--test-timeout=120000',
+		...builtFiles,
+	],
+	{
+		stdio: 'inherit',
+		cwd: root,
+		env: {
+			...process.env,
+			AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE: process.env.AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE ?? '1',
+		},
 	},
-});
+);
 
 child.on('exit', (code) => {
 	process.exit(code ?? 1);

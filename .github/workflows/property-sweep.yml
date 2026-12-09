@@ -1,0 +1,46 @@
+name: Property sweep
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: property-sweep
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DO_NOT_TRACK: '1'
+  DISABLE_TELEMETRY: '1'
+
+jobs:
+  sweep:
+    name: Seeded sweep (${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [11, 22, 33]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: node bun
+          cache: true
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Property sweep
+        env:
+          AGENT_HUB_PROPERTY_SEED: ${{ matrix.seed }}
+        run: npm test

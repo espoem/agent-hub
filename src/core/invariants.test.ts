@@ -85,6 +85,14 @@ function mulberry32(seed: number): Rng {
 	return { next, int, bool, pick, string };
 }
 
+// The scheduled CI sweep sets this so fixed-seed properties keep exploring new
+// cases instead of replaying the same 1,000 forever. A failure prints the
+// effective seed, so any counterexample stays reproducible locally.
+const PROPERTY_SEED_OVERRIDE = (() => {
+	const parsed = Number.parseInt(process.env.AGENT_HUB_PROPERTY_SEED ?? '', 10);
+	return Number.isFinite(parsed) ? parsed >>> 0 : 0;
+})();
+
 function forAll<T>(opts: {
 	name: string;
 	cases?: number;
@@ -94,7 +102,7 @@ function forAll<T>(opts: {
 	property: (value: T) => void | boolean;
 }): { passed: number; seed: number } {
 	const cases = opts.cases ?? 1000;
-	const seed = opts.seed ?? 0x5eed1234;
+	const seed = ((opts.seed ?? 0x5eed1234) ^ PROPERTY_SEED_OVERRIDE) >>> 0;
 	const rng = mulberry32(seed);
 
 	const fails = (val: T): unknown | null => {
