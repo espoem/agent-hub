@@ -334,19 +334,23 @@ export function evaluateRoutingPolicy(
 			? matched.targetRole
 			: baseRole);
 	const effectiveRoleCfg = cfg.roleProfiles[effectiveRole] ?? roleCfg;
+	const isReadOnlyRole = Boolean(effectiveRoleCfg?.readOnly || READ_ONLY_ROLES.has(effectiveRole));
 
 	const isolate = Boolean(
-		input.explicitIsolate ?? matched?.isolate ?? effectiveRoleCfg?.isolate ?? false,
+		input.explicitIsolate
+		?? (isReadOnlyRole ? false : matched?.isolate)
+		?? effectiveRoleCfg?.isolate
+		?? false,
 	);
 	const requireApproval = Boolean(
 		input.explicitRequireApproval
-		?? matched?.requireApproval
+		?? (isReadOnlyRole ? false : matched?.requireApproval)
 		?? effectiveRoleCfg?.requireApproval
 		?? false,
 	);
 	const runGate = Boolean(
 		input.explicitRunGate
-		?? matched?.runGate
+		?? (isReadOnlyRole ? false : matched?.runGate)
 		?? (isolate && (cfg.defaults.autoGateOnIsolate ?? true)),
 	);
 	const sandbox = input.explicitSandbox ?? matched?.sandbox ?? cfg.defaults.sandbox;

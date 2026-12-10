@@ -222,6 +222,28 @@ test('Routing Policy DSL matches sensitive globs/prompts without mutating input 
 	assert.equal(docsDecision.effectiveRole, 'scout');
 	assert.equal(docsDecision.isolate, false);
 	assert.equal(docsDecision.networkPolicy.mode, 'deny-all');
+
+	// Regression: an explicitly requested readOnly role (e.g. reviewer) matching
+	// policy-auth-security must not inherit write isolation, patch approval, or write gate,
+	// while explicit caller overrides remain intact for validateDispatchInvariants to reject.
+	const reviewerSecDecision = evaluateRoutingPolicy(rules, cfg, {
+		requestedRole: 'reviewer',
+		prompt: 'Review architecture/security-identity/modules/15-security-vocabulary-primitives.md',
+	});
+	assert.equal(reviewerSecDecision.matchedRuleId, 'policy-auth-security');
+	assert.equal(reviewerSecDecision.effectiveRole, 'reviewer');
+	assert.equal(reviewerSecDecision.isolate, false);
+	assert.equal(reviewerSecDecision.requireApproval, false);
+	assert.equal(reviewerSecDecision.runGate, false);
+
+	const reviewerExplicitIsolate = evaluateRoutingPolicy(rules, cfg, {
+		requestedRole: 'reviewer',
+		prompt: 'Review security module',
+		explicitIsolate: true,
+		explicitRequireApproval: true,
+	});
+	assert.equal(reviewerExplicitIsolate.isolate, true);
+	assert.equal(reviewerExplicitIsolate.requireApproval, true);
 });
 
 test('Adaptive EWMA ranking favors healthy fast agents, pins local-simulator last, and does not mutate input', () => {

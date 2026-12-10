@@ -459,6 +459,8 @@
 			"description": "Google Antigravity (unmodified official agy -p CLI) with 5h quota window and FIFO queue.",
 			"cmd": "agy",
 			"args": ["-p", "{prompt}", "--output-format", "text"],
+			"modelArgs": ["--model", "{model}"],
+			"effortArgs": ["--effort", "{effort}"],
 			"resumeArgs": ["--session", "{sessionId}"],
 			"allowWriteDirs": ["~/.gemini"],
 			"allowLocalBinding": true,
