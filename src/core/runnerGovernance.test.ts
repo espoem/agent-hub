@@ -285,7 +285,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		'low',
 	]);
 
-	// Antigravity remains strictly unmodified (ToS Clause 6 safe)
+	// Antigravity uses official agy CLI --model / --effort flags without custom wrapper flags
 	const agyArgs = buildBackendCliArgs({
 		backendId: 'antigravity',
 		cfg: cfg.backends.antigravity,
@@ -294,7 +294,16 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		readOnly: true,
 		canNest: false,
 	});
-	assert.deepEqual(agyArgs, ['-p', 'design', '--output-format', 'text']);
+	assert.deepEqual(agyArgs, [
+		'-p',
+		'design',
+		'--output-format',
+		'text',
+		'--model',
+		'gemini-4-neon',
+		'--effort',
+		'high',
+	]);
 
 	// 3. Thinking-gated API reasoning payload (`hy4-flash` has capabilities: [])
 	assert.deepEqual(
