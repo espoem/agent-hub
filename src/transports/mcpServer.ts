@@ -28,7 +28,7 @@ import { ContextModeSchema, ExecutionRouteSchema } from '../core/orchestrationCo
 import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
 import { runTaskWithIsolation } from '../core/runner';
-import { confinePath, probeSandboxBackends } from '../core/sandbox';
+import { allowedWorkingRoots, confinePath, probeSandboxBackends } from '../core/sandbox';
 import { getRuntimeContext, loadConfig, store } from '../core/store';
 import {
 	applyProjectInstructionsSync,
@@ -621,7 +621,11 @@ export function createAgentHubMcpServer(
 			let safeCwd: string | undefined;
 			if (args.cwd) {
 				try {
-					safeCwd = confinePath(args.cwd, process.cwd());
+					safeCwd = confinePath(
+						args.cwd,
+						process.cwd(),
+						allowedWorkingRoots(cfgDoc.defaults.allowedRoots),
+					);
 				} catch (err) {
 					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
 				}
@@ -695,7 +699,11 @@ export function createAgentHubMcpServer(
 			let safeCwd: string | undefined;
 			if (args.cwd) {
 				try {
-					safeCwd = confinePath(args.cwd, process.cwd());
+					safeCwd = confinePath(
+						args.cwd,
+						process.cwd(),
+						allowedWorkingRoots(cfgDoc.defaults.allowedRoots),
+					);
 				} catch (err) {
 					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
 				}
@@ -1414,7 +1422,11 @@ export function createAgentHubMcpServer(
 			let safeCwd: string | undefined;
 			if (args.cwd) {
 				try {
-					safeCwd = confinePath(args.cwd, process.cwd());
+					safeCwd = confinePath(
+						args.cwd,
+						process.cwd(),
+						allowedWorkingRoots(cfgDoc.defaults.allowedRoots),
+					);
 				} catch (err) {
 					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
 				}

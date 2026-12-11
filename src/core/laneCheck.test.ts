@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -289,6 +289,57 @@ test('auditLaneWorktree & sandbox catch sneaky git commits, escaping symlinks, p
 		});
 		assert.equal(blockedOwns.ok, false);
 		assert.equal(blockedOwns.errorCode, 'lane_ownership_violation');
+	} finally {
+		rmSync(repoDir, { recursive: true, force: true });
+	}
+});
+
+test('hub-created node_modules symlink in isolated worktree never poisons diff or lane audit', () => {
+	const repoDir = makeTempDir('ahub-lane-heavy-symlink-');
+	try {
+		execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+		execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+		execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+		writeFileSync(join(repoDir, '.gitignore'), 'node_modules/\n', 'utf8');
+		writeFileSync(join(repoDir, 'tracked.txt'), 'tracked\n', 'utf8');
+		execFileSync('git', ['add', '.'], { cwd: repoDir });
+		execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+		mkdirSync(join(repoDir, 'node_modules'));
+		writeFileSync(join(repoDir, 'node_modules', 'dummy.txt'), 'dummy\n', 'utf8');
+
+		const ws = prepareWorkspace(repoDir, 'worktree');
+		try {
+			assert.equal(lstatSync(join(ws.workDir, 'node_modules')).isSymbolicLink(), true);
+			writeFileSync(join(ws.workDir, 'probe.txt'), 'dag probe\n', 'utf8');
+
+			// Live order: diff collection runs before the DAG lane audit.
+			const collected = collectWorkspaceDiff(ws);
+			assert.deepEqual(collected.changedFiles, ['probe.txt']);
+			assert.equal(collected.diff.includes('node_modules'), false);
+			assert.equal(collected.diff.includes('120000'), false);
+
+			const okAudit = auditLaneWorktree({
+				laneId: 'dag-probe',
+				owns: ['probe.txt'],
+				workDir: ws.workDir,
+				baseCommit: ws.baseCommit,
+			});
+			assert.equal(okAudit.ok, true);
+			assert.equal(okAudit.checked, 1);
+
+			// Negative control: a real out-of-lane write is still caught.
+			writeFileSync(join(ws.workDir, 'outside.txt'), 'outside\n', 'utf8');
+			const badAudit = auditLaneWorktree({
+				laneId: 'dag-probe',
+				owns: ['probe.txt'],
+				workDir: ws.workDir,
+				baseCommit: ws.baseCommit,
+			});
+			assert.equal(badAudit.ok, false);
+			assert.ok(badAudit.violations.includes('outside.txt'));
+		} finally {
+			cleanupWorkspace(ws);
+		}
 	} finally {
 		rmSync(repoDir, { recursive: true, force: true });
 	}

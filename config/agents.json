@@ -12,6 +12,7 @@
 		"defaultRole": "scout",
 		"maxHistoryMessages": 24,
 		"sandbox": "auto",
+		"allowedRoots": ["~/dev", "~/git", "~/.agents", "~/scripts"],
 		"autoHandoffOnFallback": true,
 		"preHandoffThreshold": 0.85,
 		"dlpEnabled": true,
@@ -60,7 +61,7 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Selects a worker role, route, and tier for bounded work.",
-			"backends": ["opencode-go", "openrouter-free", "claude-sub"],
+			"backends": ["opencode-go", "claude-sub"],
 			"models": [
 				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
 				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
@@ -85,7 +86,7 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "Fast local read-only search with semantic cache and hedged cross-harness race.",
-			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity"],
+			"backends": ["opencode-go", "claude-sub", "antigravity"],
 			"models": [
 				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
 				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },
@@ -110,7 +111,7 @@
 			"effort": "low",
 			"readOnly": true,
 			"description": "External docs and prior art lookup returning compact findings.",
-			"backends": ["opencode-go", "openrouter-free", "claude-sub", "antigravity"],
+			"backends": ["opencode-go", "claude-sub", "antigravity"],
 			"models": [
 				{ "runtime": "opencode", "model": "muse-ember-1.1-free" },
 				{ "runtime": "opencode", "model": "subq-savant-1.4-free" },

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { toErrorMessage } from '../core/errors';
-import { confinePath } from '../core/sandbox';
+import { allowedWorkingRoots, confinePath } from '../core/sandbox';
 import { loadConfig, store } from '../core/store';
 import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
 import type { HubConfig, TaskRecord } from '../core/types';
@@ -224,7 +224,11 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 					if (msg.method === 'session/new') {
 						const sessionId = `acp_${randomUUID()}`;
 						const safeCwd = params.cwd
-							? confinePath(String(params.cwd), process.cwd())
+							? confinePath(
+									String(params.cwd),
+									process.cwd(),
+									allowedWorkingRoots(localCfg?.defaults.allowedRoots),
+								)
 							: process.cwd();
 						sessions.set(sessionId, {
 							sessionId,
@@ -243,7 +247,11 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 					if (msg.method === 'session/load') {
 						const sessionId = String(params.sessionId || `acp_${randomUUID()}`);
 						const safeCwd = params.cwd
-							? confinePath(String(params.cwd), process.cwd())
+							? confinePath(
+									String(params.cwd),
+									process.cwd(),
+									allowedWorkingRoots(localCfg?.defaults.allowedRoots),
+								)
 							: process.cwd();
 						sessions.set(sessionId, {
 							sessionId,
@@ -471,7 +479,11 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 
 						// --- Standalone Local Execution Path (only when explicitly launched with --standalone) ---
 						const cfgDoc = localCfg ?? loadConfig();
-						const safeCwd = confinePath(s.cwd, process.cwd());
+						const safeCwd = confinePath(
+							s.cwd,
+							process.cwd(),
+							allowedWorkingRoots(cfgDoc.defaults.allowedRoots),
+						);
 						let streamedAny = false;
 						const dispatched = await dispatchAndPersistTask(
 							store,

@@ -543,7 +543,7 @@ test('Transport Parity & Vocabulary Drift Guard across MCP, A2A, ACP standalone,
 								kind: 'data',
 								data: {
 									agent: 'local-simulator',
-									cwd: '../../etc',
+									cwd: '/etc',
 									prompt: 'Should fail cwd confinement',
 								},
 							},
@@ -616,7 +616,7 @@ test('Transport Parity & Vocabulary Drift Guard across MCP, A2A, ACP standalone,
 		}
 	});
 	acpIn.write(
-		`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '../../etc' } })}\n`,
+		`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '/etc' } })}\n`,
 	);
 	await acpDone;
 	const acpErr = acpReplies.find((r) => r.id === 1)?.error?.message ?? '';

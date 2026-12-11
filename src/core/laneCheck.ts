@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import type { HubStore } from './store';
@@ -576,6 +576,21 @@ export function planDagLanes(input: {
 	return { ok: errors.length === 0, errors, lanes: input.nodes.length };
 }
 
+/**
+ * Top-level heavy dirs the hub symlinks into isolated worktrees (`prepareWorkspace`).
+ * Diff collection and lane audits must treat these hub-created symlinks as infrastructure,
+ * not worker edits, or every isolated write fails lane ownership on `node_modules`.
+ */
+export function hubCreatedHeavySymlinks(workDir: string): string[] {
+	return ['node_modules', '.venv'].filter((name) => {
+		try {
+			return lstatSync(join(workDir, name)).isSymbolicLink();
+		} catch {
+			return false;
+		}
+	});
+}
+
 function resolveCanonical(targetPath: string): string {
 	const abs = resolve(targetPath);
 	const tail: string[] = [];
@@ -709,9 +724,17 @@ export function auditLaneWorktree(input: {
 		};
 	}
 
+	const heavySymlinks = hubCreatedHeavySymlinks(input.workDir);
+	const audited = heavySymlinks.length
+		? touched.filter(
+				(filePath) =>
+					!heavySymlinks.some((name) => filePath === name || filePath.startsWith(`${name}/`)),
+			)
+		: touched;
+
 	const violations: string[] = [];
 	const realRoot = realpathSync(input.workDir);
-	for (const filePath of touched) {
+	for (const filePath of audited) {
 		const fullPath = resolve(realRoot, filePath);
 		if (existsSync(fullPath)) {
 			const canonical = resolveCanonical(fullPath);
@@ -730,7 +753,7 @@ export function auditLaneWorktree(input: {
 		ok: violations.length === 0,
 		lane: input.laneId,
 		violations,
-		checked: touched.length,
+		checked: audited.length,
 	};
 }
 

@@ -40,8 +40,10 @@ Record completed shadow trials here before retiring the host skill:
 
 | Trial | Date | Runtimes Exercised | Root Envelope Verified | Human Gate / Stop Check Verified | Result |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Trial A (Pattern 1) | `YYYY-MM-DD` | `...` | Yes / No | Yes / No | Pass / Fail |
-| Trial B (Pattern 2/5) | `YYYY-MM-DD` | `...` | Yes / No | Yes / No | Pass / Fail |
+| Trial A (Pattern 1) | `2026-12-11` | `opencode via hub delegate_role` | Yes | Yes | Pass |
+| Trial B (Pattern 2/5) | `2026-12-11` | `opencode via hub dag_execute` | Yes | Yes via delegate probe | Pass (isolated-lane defect fixed and rerun) |
+
+Run note from 2026-12-11: `defaults.allowedRoots` in `config/agents.json` widens cwd confinement beyond the daemon cwd, and `AGENT_HUB_ALLOWED_ROOTS` extends it. Isolated DAG writes initially failed with `lane_ownership_violation` because the isolation `node_modules` symlink counted as out-of-lane even when declared in `owns`. Fixed the same day: workspace diff collection excludes hub-created `node_modules`/`.venv` symlinks and the lane audit skips them, covered by a regression test in `src/core/laneCheck.test.ts`. The rerun isolated DAG probe completed with `changedFiles` holding only the probe file and verification passed; DAG isolated diffs are not auto-applied to the main tree, and single isolated delegation through `delegate_role` remains the patch-approval apply path. `antigravity` and `copilot` are valid runtimes on this workstation: keep their backend definitions, profile backends, and models (including `gpt-6.1-sol`) in `config/agents.json`. Auth or quota trouble is handled by circuit breakers and fallbacks, not by removing targets.
 
 ## 4. Manual Skill Retirement and Rollback
 
@@ -50,10 +52,15 @@ Execute this step manually only after completing Section 1 and Section 2:
 ```bash
 mkdir -p ~/.gemini/config/skills-archive
 mv ~/.gemini/config/skills/orchestrating ~/.gemini/config/skills-archive/orchestrating
+
+# OpenCode / agents home used on this workstation (executed 2026-12-11):
+mkdir -p ~/.agents/archive
+mv ~/.agents/skills/orchestrating ~/.agents/archive/orchestrating
 ```
 
 To restore the skill immediately if any cross-harness workflow regresses:
 
 ```bash
 mv ~/.gemini/config/skills-archive/orchestrating ~/.gemini/config/skills/orchestrating
+mv ~/.agents/archive/orchestrating ~/.agents/skills/orchestrating
 ```

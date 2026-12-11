@@ -463,6 +463,7 @@ export interface HubDefaults {
 	autoGateOnIsolate?: boolean;
 	autoRetryOnGateFail?: boolean;
 	sandboxConfig?: SandboxRuntimeConfig;
+	allowedRoots?: string[];
 }
 
 export interface HubConfig {
