@@ -1265,17 +1265,16 @@ export function runVerificationGate(
 	const ranAt = new Date().toISOString();
 
 	if (opts.virtualMode || !workDir || !existsSync(join(workDir, 'package.json'))) {
+		// Never fabricate a pass: no executable gate ran here, so the report must say so.
+		// Stop-check then requires a fresh verifier run instead of trusting this report.
 		const checks: VerificationCheckResult[] = wantedChecks.map((name) => ({
 			name,
-			ok: true,
-			durationMs: 12,
-			summary:
-				name === 'lint'
-					? 'TypeScript check (virtual worktree) passed with no errors.'
-					: 'Unit tests (virtual worktree) passed.',
+			ok: false,
+			durationMs: 0,
+			summary: 'Not run: no executable verification gate in this worktree.',
 			outputTail: '',
 		}));
-		return { passed: true, retried: Boolean(opts.retried), ranAt, checks };
+		return { passed: false, retried: Boolean(opts.retried), ranAt, checks };
 	}
 
 	const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 45_000, 3_000), 120_000);

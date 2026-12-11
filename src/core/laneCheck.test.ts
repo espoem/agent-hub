@@ -25,7 +25,7 @@ import {
 } from './sandbox';
 import { HubStore, loadConfig } from './store';
 import { dispatchAndPersistTask } from './taskService';
-import type { DagNodeSpec, LaneTaskType } from './types';
+import type { DagNodeSpec, ExecutionResult, LaneTaskType } from './types';
 
 function makeTempDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));
@@ -42,6 +42,15 @@ function initGitRepo(dir: string): void {
 	writeFileSync(join(dir, 'outside.ts'), 'export const out = 0;\n', 'utf8');
 	execFileSync('git', ['add', '.'], { cwd: dir });
 	execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+}
+
+async function dagGateWriteRunner(): Promise<ExecutionResult> {
+	return {
+		ok: true,
+		text: 'done',
+		changedFiles: ['src/a.ts', 'src/b.ts'],
+		diff: 'diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+x\n',
+	};
 }
 
 test('Property matrix: globsOverlap, planWaveLanes, nested manifests, and bugfix/sequential_plan stops', () => {
@@ -342,6 +351,76 @@ test('hub-created node_modules symlink in isolated worktree never poisons diff o
 		}
 	} finally {
 		rmSync(repoDir, { recursive: true, force: true });
+	}
+});
+
+test('executeDagPlan blocks completion when medium+ writes have no fresh verifier, and completes with one', async () => {
+	const s = new HubStore(':memory:');
+	try {
+		const cfg = structuredClone(loadConfig());
+		const runner = dagGateWriteRunner;
+		const nodes = [
+			{
+				id: 'w1',
+				title: 'Write both files',
+				role: 'implementer',
+				prompt: 'write',
+				dependsOn: [],
+				isolate: true,
+				owns: ['src/**'],
+			},
+		];
+
+		const blocked = await executeDagPlan(
+			s,
+			cfg,
+			{
+				objective: 'Ungated writes test',
+				taskType: 'feature',
+				contextId: 'ctx-dag-gate-blocked',
+				abortOnFailure: false,
+				nodes,
+			},
+			runner,
+		);
+		assert.equal(blocked.status, 'failed');
+		assert.equal(blocked.escalationReason, 'verifier_required');
+		assert.ok(
+			s
+				.queryEvents({ contextId: 'ctx-dag-gate-blocked' })
+				.some((e) => e.eventType === 'dag.verifier_required'),
+		);
+
+		// A completed verifier node in a later wave than the writer satisfies the gate.
+		const gated = await executeDagPlan(
+			s,
+			cfg,
+			{
+				objective: 'Gated writes test',
+				taskType: 'feature',
+				contextId: 'ctx-dag-gate-ok',
+				abortOnFailure: false,
+				nodes: [
+					...nodes,
+					{
+						id: 'v1',
+						title: 'Verify writes',
+						role: 'verifier',
+						prompt: 'verify',
+						dependsOn: ['w1'],
+						isolate: false,
+						owns: [],
+					},
+				],
+			},
+			async (req) =>
+				req.role === 'verifier'
+					? { ok: true, text: 'verified', changedFiles: [], diff: '' }
+					: runner(),
+		);
+		assert.equal(gated.status, 'completed');
+	} finally {
+		s.close();
 	}
 });
 

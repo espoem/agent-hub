@@ -388,6 +388,7 @@ export async function dispatchAndPersistTask(
 		|| effectiveRole === 'juror'
 		|| effectiveRole === 'verifier';
 
+	let stopCheck: ReturnType<typeof evaluateStopCheck> | null = null;
 	if (result.ok && result.diff && !isReviewOnlyRole) {
 		if (input.allowedOwns?.length) {
 			const audit = auditLaneWorktree({
@@ -423,7 +424,7 @@ export async function dispatchAndPersistTask(
 			changedFiles: result.changedFiles ?? [],
 			diffText: result.diff,
 		});
-		const stopCheck = evaluateStopCheck({
+		stopCheck = evaluateStopCheck({
 			store: hubStore,
 			taskId,
 			contextId,
@@ -484,6 +485,16 @@ export async function dispatchAndPersistTask(
 					metadata: { ok: verifyRes.ok, durationMs: verifyRes.durationMs },
 				});
 			}
+			// Re-evaluate by context so the chained verifier (recorded under
+			// `${taskId}-verify`) counts as fresh evidence for this task.
+			stopCheck = evaluateStopCheck({
+				store: hubStore,
+				contextId,
+				diffText: result.diff,
+				changedFiles: result.changedFiles ?? [],
+				roleReadOnly: roleCfg?.readOnly,
+				gatePassed: result.gateReport?.passed,
+			});
 		}
 		result = {
 			...result,
@@ -596,6 +607,29 @@ export async function dispatchAndPersistTask(
 				};
 			}
 		}
+	}
+
+	// Evidence gate: a required verifier that never passed blocks direct completion.
+	// Pending-approval tasks keep the human gate instead, and an explicit
+	// autoVerify:false opts out (recorded on the task input).
+	if (
+		result.ok
+		&& !effectiveRequireApproval
+		&& input.autoVerify
+		&& stopCheck?.required
+		&& !stopCheck.ok
+	) {
+		hubStore.appendEvent({
+			taskId,
+			contextId,
+			harness: input.sourceHarness,
+			agentId: result.handledBy ?? null,
+			eventType: 'policy.verifier_blocked',
+			severity: 'error',
+			message: stopCheck.reason ?? 'verifier_required',
+			metadata: { fileCount: stopCheck.fileCount, lineCount: stopCheck.lineCount },
+		});
+		result = { ...result, ok: false, text: stopCheck.reason ?? 'verifier_required' };
 	}
 
 	if (result.ok && result.workspace && result.diff && effectiveRequireApproval) {

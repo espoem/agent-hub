@@ -601,6 +601,7 @@ test('Invariant [State-Machine]: EscalationPayload never pairs input-required wi
 		'read_only_invariance_violation',
 		'unresolved_disagreement',
 		'lane_ownership_violation',
+		'verifier_required',
 		'eval_sandbox_unavailable',
 		'nesting_denied',
 	];

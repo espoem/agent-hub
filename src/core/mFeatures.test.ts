@@ -294,7 +294,9 @@ test('Adaptive EWMA ranking favors healthy fast agents, pins local-simulator las
 
 test('Verification Gate runs cleanly in virtual mode and attaches gateReport + policyDecision on isolated run', async () => {
 	const virtualGate = runVerificationGate('/tmp/virtual-ws', { virtualMode: true });
-	assert.equal(virtualGate.passed, true);
+	// Honest gate: nothing executable ran in virtual mode, so it must not report a pass.
+	assert.equal(virtualGate.passed, false);
+	assert.ok(virtualGate.checks.every((c) => c.ok === false));
 	assert.equal(virtualGate.checks.length, 2);
 	assert.deepEqual(
 		virtualGate.checks.map((c) => c.name),
@@ -322,7 +324,8 @@ test('Verification Gate runs cleanly in virtual mode and attaches gateReport + p
 		assert.equal(res.ok, true);
 		assert.ok(res.policyDecision !== undefined);
 		assert.equal(res.policyDecision?.matchedRuleId, 'policy-core-code');
-		assert.equal(res.gateReport?.passed, true);
+		// Virtual worktree: gate report attaches but honestly reports not-run.
+		assert.equal(res.gateReport?.passed, false);
 	} finally {
 		s.close();
 	}
@@ -440,7 +443,7 @@ test('Shadow A/B Benchmark runs two isolated branches in parallel and persists v
 		});
 		assert.equal(res.branchA.ok, true);
 		assert.equal(res.branchB.ok, true);
-		assert.equal(res.branchA.gatePassed, true);
+		assert.equal(res.branchA.gatePassed, false);
 		assert.ok(['A', 'B', 'tie'].includes(res.winner));
 		assert.equal(s.listBenchmarks(5).length, 1);
 		assert.equal(s.listBenchmarks(5)[0]?.id, res.id);
