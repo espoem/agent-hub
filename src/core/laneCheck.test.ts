@@ -577,6 +577,65 @@ test('evaluateHighRiskTriggers & Pattern 5 auto-escalation fail closed cleanly w
 	}
 });
 
+test('dispatchAndPersistTask blocks direct completion on a medium diff without verifier evidence', async () => {
+	const dir = makeTempDir('ahub-dispatch-medium-');
+	initGitRepo(dir);
+	const s = new HubStore(':memory:');
+	try {
+		const cfg = structuredClone(loadConfig());
+		cfg.roleProfiles.implementer = {
+			...cfg.roleProfiles.implementer,
+			backends: ['local-simulator'],
+			isolate: true,
+			requireApproval: false,
+		};
+		// No verifier profile: nothing can chain a fresh verifier pass, so the
+		// stop-check re-evaluation must keep failing and block completion.
+		delete cfg.roleProfiles.verifier;
+		cfg.defaults.runtimeProbeTimeoutMs = 0;
+
+		const blocked = await dispatchAndPersistTask(s, cfg, {
+			role: 'implementer',
+			prompt: 'medium-diff-fixture: build two modules',
+			cwd: dir,
+			contextId: 'ctx-medium-blocked',
+			sourceHarness: 'mcp',
+			isolate: true,
+			requireApproval: false,
+			autoVerify: true,
+			allowSimulator: true,
+		});
+		assert.equal(blocked.ok, false);
+		assert.equal(blocked.result.ok, false);
+		assert.equal(blocked.task.state, 'failed');
+		assert.equal(blocked.result.stopCheck?.required, true);
+		assert.equal(blocked.result.stopCheck?.ok, false);
+		assert.match(blocked.result.stopCheck?.reason ?? '', /verifier_required/);
+		const events = s.queryEvents({ contextId: 'ctx-medium-blocked' });
+		assert.ok(
+			events.some((e) => e.eventType === 'policy.verifier_blocked'),
+			'expected a policy.verifier_blocked event',
+		);
+
+		// Explicit opt-out: the same medium diff completes when autoVerify is off.
+		const allowed = await dispatchAndPersistTask(s, cfg, {
+			role: 'implementer',
+			prompt: 'medium-diff-fixture: build two modules',
+			cwd: dir,
+			contextId: 'ctx-medium-allowed',
+			sourceHarness: 'mcp',
+			isolate: true,
+			requireApproval: false,
+			autoVerify: false,
+			allowSimulator: true,
+		});
+		assert.equal(allowed.ok, true);
+	} finally {
+		s.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('executeDagPlan rejects overlapping waves pre-spawn and rolls back post-lane violations', async () => {
 	const s = new HubStore(':memory:');
 	try {

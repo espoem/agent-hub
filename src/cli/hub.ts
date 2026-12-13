@@ -19,7 +19,6 @@ import { buildOtlpTraceExport } from '../core/finops';
 import { listHarnessConfigs } from '../core/harnesses';
 import { discoverPlugins } from '../core/plugins';
 import { runTaskWithIsolation, warmPool } from '../core/runner';
-import { cleanupWorkspace } from '../core/sandbox';
 import { CronScheduler } from '../core/scheduler';
 import { loadConfig, store } from '../core/store';
 import {
@@ -341,15 +340,17 @@ async function main(): Promise<void> {
 			}
 			const scheduler = new CronScheduler(store, async (j) => {
 				const cfg = loadConfig();
+				// Scheduled jobs run in place: isolating then cleaning up the
+				// workspace silently discarded the job's writes.
 				const res = await runTaskWithIsolation(cfg, {
 					role: j.role,
 					prompt: j.prompt,
 					contextId: `job-${j.id}`,
 					sourceHarness: 'mcp',
 					executionOrigin: j.triggerType === 'git-hook' ? 'git-hook' : 'cron',
-					isolate: Boolean(cfg.roleProfiles[j.role]?.isolate),
+					isolate: false,
+					requireApproval: false,
 				});
-				if (res.workspace) cleanupWorkspace(res.workspace);
 				return { ok: res.ok, text: res.text };
 			});
 			const run = await scheduler.executeJob(job);
