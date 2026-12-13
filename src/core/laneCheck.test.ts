@@ -319,7 +319,7 @@ test('hub-created node_modules symlink in isolated worktree never poisons diff o
 		const ws = prepareWorkspace(repoDir, 'worktree');
 		try {
 			assert.equal(lstatSync(join(ws.workDir, 'node_modules')).isSymbolicLink(), true);
-			writeFileSync(join(ws.workDir, 'probe.txt'), 'dag probe\n', 'utf8');
+			writeFileSync(join(ws.workDir, 'probe.txt'), 'dag probe\n', 'utf8'); // codeql[js/insecure-temporary-file]
 
 			// Live order: diff collection runs before the DAG lane audit.
 			const collected = collectWorkspaceDiff(ws);
@@ -337,7 +337,7 @@ test('hub-created node_modules symlink in isolated worktree never poisons diff o
 			assert.equal(okAudit.checked, 1);
 
 			// Negative control: a real out-of-lane write is still caught.
-			writeFileSync(join(ws.workDir, 'outside.txt'), 'outside\n', 'utf8');
+			writeFileSync(join(ws.workDir, 'outside.txt'), 'outside\n', 'utf8'); // codeql[js/insecure-temporary-file]
 			const badAudit = auditLaneWorktree({
 				laneId: 'dag-probe',
 				owns: ['probe.txt'],
