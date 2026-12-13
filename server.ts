@@ -67,7 +67,6 @@ import {
 	warmPool,
 } from './src/core/runner';
 import {
-	cleanupWorkspace,
 	invalidateSandboxProbeCache,
 	previewSandboxInvocation,
 	probeSandboxBackends,
@@ -367,17 +366,18 @@ async function startServer() {
 		store,
 		async (job) => {
 			const cfg = loadConfig();
-			const roleIsolate = Boolean(cfg.roleProfiles[job.role]?.isolate);
+			// Scheduled jobs run in place: isolating then cleaning up the
+			// workspace silently discarded the job's writes. In-place matches
+			// external automation semantics for Loop-3 maintenance prompts.
 			const res = await runTaskWithIsolation(cfg, {
 				role: job.role,
 				prompt: job.prompt,
 				contextId: `job-${job.id}`,
 				sourceHarness: 'ui',
 				executionOrigin: job.triggerType === 'git-hook' ? 'git-hook' : 'cron',
-				isolate: roleIsolate,
+				isolate: false,
 				requireApproval: false,
 			});
-			if (res.workspace) cleanupWorkspace(res.workspace);
 			return { ok: res.ok, text: res.text };
 		},
 		30_000,
