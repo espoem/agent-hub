@@ -269,6 +269,26 @@ function buildSimulatedDiff(prompt: string): { diff: string; changedFiles: strin
 			.replace(/[^a-z0-9]+/g, '-')
 			.replace(/^-|-$/g, '')
 			.slice(0, 28) || 'task-change';
+	// Test fixture hook: prompts containing the marker simulate a medium diff
+	// (2 files, 40 added lines) so dispatch stop-check paths can be exercised
+	// end to end without a real CLI backend.
+	if (userPrompt.includes('medium-diff-fixture')) {
+		const files = ['src/modules/medium-diff-a.ts', 'src/modules/medium-diff-b.ts'];
+		const diff = files
+			.map((fp) => {
+				const lines = Array.from({ length: 20 }, (_, i) => `+export const fixtureLine${i} = ${i};`);
+				return [
+					`diff --git a/${fp} b/${fp}`,
+					'new file mode 100644',
+					'--- /dev/null',
+					`+++ b/${fp}`,
+					`@@ -0,0 +1,${lines.length} @@`,
+					...lines,
+				].join('\n');
+			})
+			.join('\n');
+		return { diff, changedFiles: files.map((fp) => `A ${fp}`) };
+	}
 	const filePath = `src/modules/${safeSlug}.ts`;
 	const addedLines = [
 		`+// Generated in isolated worktree for task: ${userPrompt.replace(/\s+/g, ' ').slice(0, 72)}`,
