@@ -4,6 +4,7 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	realpathSync,
 	rmSync,
@@ -314,7 +315,7 @@ export function prepareWorkspace(
 	const absTarget = resolve(targetDir || process.cwd());
 	const gitRoot = getGitRoot(absTarget);
 	mkdirSync(WS_ROOT, { recursive: true });
-	const workDir = join(WS_ROOT, randomUUID());
+	const workDir = mkdtempSync(join(WS_ROOT, 'ws-'));
 
 	if (mode === 'worktree' && gitRoot) {
 		const add = runSync('git', ['worktree', 'add', '--detach', workDir, 'HEAD'], gitRoot);
