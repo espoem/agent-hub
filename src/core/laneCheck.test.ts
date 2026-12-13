@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -25,7 +25,7 @@ import {
 } from './sandbox';
 import { HubStore, loadConfig } from './store';
 import { dispatchAndPersistTask } from './taskService';
-import type { DagNodeSpec, LaneTaskType } from './types';
+import type { DagNodeSpec, ExecutionResult, LaneTaskType } from './types';
 
 function makeTempDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));
@@ -42,6 +42,15 @@ function initGitRepo(dir: string): void {
 	writeFileSync(join(dir, 'outside.ts'), 'export const out = 0;\n', 'utf8');
 	execFileSync('git', ['add', '.'], { cwd: dir });
 	execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+}
+
+async function dagGateWriteRunner(): Promise<ExecutionResult> {
+	return {
+		ok: true,
+		text: 'done',
+		changedFiles: ['src/a.ts', 'src/b.ts'],
+		diff: 'diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+x\n',
+	};
 }
 
 test('Property matrix: globsOverlap, planWaveLanes, nested manifests, and bugfix/sequential_plan stops', () => {
@@ -291,6 +300,127 @@ test('auditLaneWorktree & sandbox catch sneaky git commits, escaping symlinks, p
 		assert.equal(blockedOwns.errorCode, 'lane_ownership_violation');
 	} finally {
 		rmSync(repoDir, { recursive: true, force: true });
+	}
+});
+
+test('hub-created node_modules symlink in isolated worktree never poisons diff or lane audit', () => {
+	const repoDir = makeTempDir('ahub-lane-heavy-symlink-');
+	try {
+		execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+		execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+		execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+		writeFileSync(join(repoDir, '.gitignore'), 'node_modules/\n', 'utf8');
+		writeFileSync(join(repoDir, 'tracked.txt'), 'tracked\n', 'utf8');
+		execFileSync('git', ['add', '.'], { cwd: repoDir });
+		execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+		mkdirSync(join(repoDir, 'node_modules'));
+		writeFileSync(join(repoDir, 'node_modules', 'dummy.txt'), 'dummy\n', 'utf8');
+
+		const ws = prepareWorkspace(repoDir, 'worktree');
+		try {
+			assert.equal(lstatSync(join(ws.workDir, 'node_modules')).isSymbolicLink(), true);
+			writeFileSync(join(ws.workDir, 'probe.txt'), 'dag probe\n', 'utf8');
+
+			// Live order: diff collection runs before the DAG lane audit.
+			const collected = collectWorkspaceDiff(ws);
+			assert.deepEqual(collected.changedFiles, ['probe.txt']);
+			assert.equal(collected.diff.includes('node_modules'), false);
+			assert.equal(collected.diff.includes('120000'), false);
+
+			const okAudit = auditLaneWorktree({
+				laneId: 'dag-probe',
+				owns: ['probe.txt'],
+				workDir: ws.workDir,
+				baseCommit: ws.baseCommit,
+			});
+			assert.equal(okAudit.ok, true);
+			assert.equal(okAudit.checked, 1);
+
+			// Negative control: a real out-of-lane write is still caught.
+			writeFileSync(join(ws.workDir, 'outside.txt'), 'outside\n', 'utf8');
+			const badAudit = auditLaneWorktree({
+				laneId: 'dag-probe',
+				owns: ['probe.txt'],
+				workDir: ws.workDir,
+				baseCommit: ws.baseCommit,
+			});
+			assert.equal(badAudit.ok, false);
+			assert.ok(badAudit.violations.includes('outside.txt'));
+		} finally {
+			cleanupWorkspace(ws);
+		}
+	} finally {
+		rmSync(repoDir, { recursive: true, force: true });
+	}
+});
+
+test('executeDagPlan blocks completion when medium+ writes have no fresh verifier, and completes with one', async () => {
+	const s = new HubStore(':memory:');
+	try {
+		const cfg = structuredClone(loadConfig());
+		const runner = dagGateWriteRunner;
+		const nodes = [
+			{
+				id: 'w1',
+				title: 'Write both files',
+				role: 'implementer',
+				prompt: 'write',
+				dependsOn: [],
+				isolate: true,
+				owns: ['src/**'],
+			},
+		];
+
+		const blocked = await executeDagPlan(
+			s,
+			cfg,
+			{
+				objective: 'Ungated writes test',
+				taskType: 'feature',
+				contextId: 'ctx-dag-gate-blocked',
+				abortOnFailure: false,
+				nodes,
+			},
+			runner,
+		);
+		assert.equal(blocked.status, 'failed');
+		assert.equal(blocked.escalationReason, 'verifier_required');
+		assert.ok(
+			s
+				.queryEvents({ contextId: 'ctx-dag-gate-blocked' })
+				.some((e) => e.eventType === 'dag.verifier_required'),
+		);
+
+		// A completed verifier node in a later wave than the writer satisfies the gate.
+		const gated = await executeDagPlan(
+			s,
+			cfg,
+			{
+				objective: 'Gated writes test',
+				taskType: 'feature',
+				contextId: 'ctx-dag-gate-ok',
+				abortOnFailure: false,
+				nodes: [
+					...nodes,
+					{
+						id: 'v1',
+						title: 'Verify writes',
+						role: 'verifier',
+						prompt: 'verify',
+						dependsOn: ['w1'],
+						isolate: false,
+						owns: [],
+					},
+				],
+			},
+			async (req) =>
+				req.role === 'verifier'
+					? { ok: true, text: 'verified', changedFiles: [], diff: '' }
+					: runner(),
+		);
+		assert.equal(gated.status, 'completed');
+	} finally {
+		s.close();
 	}
 });
 

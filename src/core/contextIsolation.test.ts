@@ -427,6 +427,8 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 				},
 				roleProfiles: {
 					implementer: { ...SIMULATOR_CFG.roleProfiles.implementer, backends: ['local-simulator'] },
+					verifier: { ...SIMULATOR_CFG.roleProfiles.verifier, backends: ['local-simulator'] },
+					architect: { strategy: 'fallback', backends: ['local-simulator'], readOnly: true },
 					scout: { ...SIMULATOR_CFG.roleProfiles.scout, backends: ['local-simulator'] },
 					planner: { strategy: 'fallback', backends: ['local-simulator'] },
 					integrator: { strategy: 'fallback', backends: ['local-simulator'] },

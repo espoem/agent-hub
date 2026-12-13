@@ -4,6 +4,7 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	realpathSync,
 	rmSync,
@@ -11,11 +12,12 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { delimiter, join, resolve, sep } from 'node:path';
 import picomatch from 'picomatch';
 import which from 'which';
 import { z } from 'zod';
 import {
+	hubCreatedHeavySymlinks,
 	normalizeGlob,
 	normalizeRelPath,
 	parsePatchTouchedFiles,
@@ -271,17 +273,34 @@ function runSync(cmd: string, args: string[], cwd: string, input?: string): Sync
 	};
 }
 
-export function confinePath(targetPath: string, baseDir: string = process.cwd()): string {
-	const normalizedBase = resolve(baseDir);
-	const basePrefix = normalizedBase.endsWith(sep) ? normalizedBase : normalizedBase + sep;
+export function allowedWorkingRoots(extraRoots: readonly string[] = []): string[] {
+	const envRoots = (process.env.AGENT_HUB_ALLOWED_ROOTS ?? '')
+		.split(delimiter)
+		.map((value) => value.trim())
+		.filter(Boolean);
+	const roots = [process.cwd(), ...extraRoots, ...envRoots].map((root) =>
+		resolve(expandHomePath(root)),
+	);
+	return [...new Set(roots)];
+}
+
+export function confinePath(
+	targetPath: string,
+	baseDir: string = process.cwd(),
+	allowedRoots?: readonly string[],
+): string {
+	const normalizedBase = resolve(expandHomePath(baseDir));
 	const resolved = resolve(normalizedBase, targetPath);
-	if (resolved === normalizedBase) {
-		return normalizedBase;
+	const roots = allowedRoots?.length
+		? [...new Set([normalizedBase, ...allowedRoots.map((root) => resolve(expandHomePath(root)))])]
+		: [normalizedBase];
+	for (const root of roots) {
+		const prefix = root.endsWith(sep) ? root : root + sep;
+		if (resolved === root || resolved.startsWith(prefix)) {
+			return resolved;
+		}
 	}
-	if (!resolved.startsWith(basePrefix)) {
-		throw new Error(`Path "${targetPath}" is outside allowed working directory.`);
-	}
-	return resolved;
+	throw new Error(`Path "${targetPath}" is outside allowed working directory.`);
 }
 
 function getGitRoot(dir: string): string | null {
@@ -296,7 +315,7 @@ export function prepareWorkspace(
 	const absTarget = resolve(targetDir || process.cwd());
 	const gitRoot = getGitRoot(absTarget);
 	mkdirSync(WS_ROOT, { recursive: true });
-	const workDir = join(WS_ROOT, randomUUID());
+	const workDir = mkdtempSync(join(WS_ROOT, 'ws-'));
 
 	if (mode === 'worktree' && gitRoot) {
 		const add = runSync('git', ['worktree', 'add', '--detach', workDir, 'HEAD'], gitRoot);
@@ -367,8 +386,10 @@ function safeRealpath(p: string): string {
 
 function expandHomePath(p: string): string {
 	const home = safeRealpath(homedir());
-	if (p === '~') return home;
+	if (p === '~' || p === '$HOME' || p === '${HOME}') return home;
 	if (p.startsWith('~/')) return join(home, p.slice(2));
+	if (p.startsWith('$HOME/')) return join(home, p.slice(6));
+	if (p.startsWith('${HOME}/')) return join(home, p.slice(8));
 	return p;
 }
 
@@ -380,15 +401,20 @@ export function collectWorkspaceDiff(ws: WorkspaceHandle | null): {
 		return { diff: '', changedFiles: [] };
 	}
 	const baseRef = ws.baseCommit?.trim() || 'HEAD';
-	runSync('git', ['add', '-N', '.'], ws.workDir);
+	// Hub-created heavy symlinks (node_modules/.venv) are infrastructure, not worker edits:
+	// exclude them from intent-to-add and diffs or the symlink hunk poisons lane audits and patches.
+	const heavySymlinks = hubCreatedHeavySymlinks(ws.workDir);
+	const excludes = heavySymlinks.map((name) => `:(exclude)${name}`);
+	const tail = excludes.length ? ['--', ...excludes] : [];
+	runSync('git', ['add', '-N', '.', ...tail], ws.workDir);
 	const diffRes = runSync(
 		'git',
-		['-c', 'core.quotepath=false', 'diff', '--binary', baseRef],
+		['-c', 'core.quotepath=false', 'diff', '--binary', baseRef, ...tail],
 		ws.workDir,
 	);
 	const namesRes = runSync(
 		'git',
-		['-c', 'core.quotepath=false', 'diff', '--no-renames', '--name-only', '-z', baseRef],
+		['-c', 'core.quotepath=false', 'diff', '--no-renames', '--name-only', '-z', baseRef, ...tail],
 		ws.workDir,
 	);
 	const untrackedRes = runSync(
@@ -402,7 +428,12 @@ export function collectWorkspaceDiff(ws: WorkspaceHandle | null): {
 				.map((s) => normalizeRelPath(s))
 				.filter(Boolean),
 		),
-	].toSorted();
+	]
+		.filter(
+			(filePath) =>
+				!heavySymlinks.some((name) => filePath === name || filePath.startsWith(`${name}/`)),
+		)
+		.toSorted();
 
 	return {
 		diff: diffRes.stdout,
@@ -1235,17 +1266,16 @@ export function runVerificationGate(
 	const ranAt = new Date().toISOString();
 
 	if (opts.virtualMode || !workDir || !existsSync(join(workDir, 'package.json'))) {
+		// Never fabricate a pass: no executable gate ran here, so the report must say so.
+		// Stop-check then requires a fresh verifier run instead of trusting this report.
 		const checks: VerificationCheckResult[] = wantedChecks.map((name) => ({
 			name,
-			ok: true,
-			durationMs: 12,
-			summary:
-				name === 'lint'
-					? 'TypeScript check (virtual worktree) passed with no errors.'
-					: 'Unit tests (virtual worktree) passed.',
+			ok: false,
+			durationMs: 0,
+			summary: 'Not run: no executable verification gate in this worktree.',
 			outputTail: '',
 		}));
-		return { passed: true, retried: Boolean(opts.retried), ranAt, checks };
+		return { passed: false, retried: Boolean(opts.retried), ranAt, checks };
 	}
 
 	const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 45_000, 3_000), 120_000);

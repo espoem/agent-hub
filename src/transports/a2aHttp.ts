@@ -8,7 +8,7 @@ import {
 	EffortLevelSchema,
 	ExecutionRouteSchema,
 } from '../core/orchestrationConfig';
-import { cleanupWorkspace, confinePath } from '../core/sandbox';
+import { allowedWorkingRoots, cleanupWorkspace, confinePath } from '../core/sandbox';
 import { loadConfig, store } from '../core/store';
 import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
 import type {
@@ -723,7 +723,11 @@ function executeA2aTurn(
 			let safeCwd: string | undefined;
 			if (payload.cwd) {
 				try {
-					safeCwd = confinePath(payload.cwd, process.cwd());
+					safeCwd = confinePath(
+						payload.cwd,
+						process.cwd(),
+						allowedWorkingRoots(loadConfig().defaults.allowedRoots),
+					);
 				} catch (err) {
 					settleTask(record, 'failed', { statusText: toErrorMessage(err) });
 					return;

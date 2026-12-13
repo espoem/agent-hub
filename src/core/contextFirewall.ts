@@ -690,6 +690,7 @@ export const EscalationReasonSchema = z.enum([
 	'read_only_invariance_violation',
 	'nesting_denied',
 	'lane_ownership_violation',
+	'verifier_required',
 	'eval_sandbox_unavailable',
 ]);
 

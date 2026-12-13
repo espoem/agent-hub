@@ -463,6 +463,7 @@ export interface HubDefaults {
 	autoGateOnIsolate?: boolean;
 	autoRetryOnGateFail?: boolean;
 	sandboxConfig?: SandboxRuntimeConfig;
+	allowedRoots?: string[];
 }
 
 export interface HubConfig {
@@ -1183,6 +1184,7 @@ export type EscalationReason =
 	| 'read_only_invariance_violation'
 	| 'nesting_denied'
 	| 'lane_ownership_violation'
+	| 'verifier_required'
 	| 'eval_sandbox_unavailable';
 
 export interface EnvelopeVerificationSummary {

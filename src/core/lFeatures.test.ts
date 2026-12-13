@@ -238,7 +238,12 @@ describe('Hierarchical DAG Orchestrator', () => {
 	it('computes topological parallel waves and rejects cycles and unknown dependencies', () => {
 		const template = buildDefaultDagTemplate('Refactor sandbox');
 		const plan = validateAndPlanDag(template);
-		assert.deepEqual(plan.waves, [['plan'], ['scout-audit', 'impl-worker'], ['integrator']]);
+		assert.deepEqual(plan.waves, [
+			['plan'],
+			['scout-audit', 'impl-worker'],
+			['verify'],
+			['integrator'],
+		]);
 		assert.equal(plan.integratorNodeId, 'integrator');
 
 		// Cycle detection
@@ -282,7 +287,7 @@ describe('Hierarchical DAG Orchestrator', () => {
 				},
 			);
 			assert.equal(run.status, 'completed');
-			assert.equal(run.nodeResults.length, 4);
+			assert.equal(run.nodeResults.length, 5);
 			assert.ok(
 				seenOrigins.includes('dag-node'),
 				'parallel wave nodes must tag executionOrigin=dag-node',

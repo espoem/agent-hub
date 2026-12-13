@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { buildDagRootEnvelope, stripProvenanceBanners } from './contextFirewall';
-import { auditLaneWorktree, isWriteDagNode, planDagLanes } from './laneCheck';
+import { auditLaneWorktree, evaluateStopCheck, isWriteDagNode, planDagLanes } from './laneCheck';
 import { evaluateHighRiskTriggers } from './policies';
 import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
 import type { HubStore } from './store';
@@ -90,11 +90,19 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			requireApproval: false,
 		},
 		{
+			id: 'verify',
+			title: 'Independent verification',
+			role: 'verifier',
+			prompt: `Verify the implementation worker's changes against the objective and report pass or fail with evidence for: ${cleanObjective}`,
+			dependsOn: ['impl-worker'],
+			isolate: false,
+		},
+		{
 			id: 'integrator',
 			title: 'Integrator & final synthesis',
 			role: 'architect',
-			prompt: `Merge outputs from previous waves (plan, audit, implementation), verify consistency, and write the final integration verdict for: ${cleanObjective}`,
-			dependsOn: ['scout-audit', 'impl-worker'],
+			prompt: `Merge outputs from previous waves (plan, audit, implementation, verification), verify consistency, and write the final integration verdict for: ${cleanObjective}`,
+			dependsOn: ['scout-audit', 'impl-worker', 'verify'],
 			isolate: false,
 			isIntegrator: true,
 		},
@@ -240,6 +248,7 @@ export async function executeDagPlan(
 	const createdWorkspaces: WorkspaceHandle[] = [];
 	const nodeResults: DagNodeResult[] = [];
 	const combinedDiffs: string[] = [];
+	let anyGatePassed = false;
 	let aborted = false;
 	let hadFailure = false;
 	let escalationReason: EscalationReason | null = null;
@@ -352,6 +361,7 @@ export async function executeDagPlan(
 					if (res.workspace) {
 						createdWorkspaces.push(res.workspace);
 					}
+					if (res.gateReport?.passed) anyGatePassed = true;
 					const durationMs = res.durationMs ?? Date.now() - nodeStart;
 					if (!res.ok) {
 						return {
@@ -521,7 +531,7 @@ export async function executeDagPlan(
 		}
 	}
 
-	const status: DagRunRecord['status'] = aborted
+	let status: DagRunRecord['status'] = aborted
 		? 'rolled-back'
 		: hadFailure
 			? completedOutputs.size > 0
@@ -563,6 +573,38 @@ export async function executeDagPlan(
 					diffLines: highRiskEvaluation.diffLines,
 					fileCount: highRiskEvaluation.fileCount,
 				},
+			});
+		}
+
+		// Evidence gate: medium+ DAG writes need a real passed gate or a completed
+		// verifier node in a later wave than the last writing node. Wave order is
+		// the DAG-native freshness signal (run timestamps also count the
+		// integrator's synthesis run as a write, which would stale any verifier).
+		const dagStopCheck = evaluateStopCheck({
+			store,
+			contextId,
+			diffText: combinedDiffs.join('\n'),
+			changedFiles: allChangedFiles,
+			gatePassed: anyGatePassed,
+		});
+		const maxWriteWave = nodeResults.reduce(
+			(max, n) => (n.changedFiles.length > 0 ? Math.max(max, n.waveIndex) : max),
+			-1,
+		);
+		const verifierNodeOk = nodeResults.some(
+			(n) => n.role === 'verifier' && n.status === 'completed' && n.waveIndex > maxWriteWave,
+		);
+		if (dagStopCheck.required && !anyGatePassed && !verifierNodeOk) {
+			status = 'failed';
+			if (!escalationReason) escalationReason = 'verifier_required';
+			store.appendEvent({
+				traceId: runId,
+				contextId,
+				harness: 'ui',
+				eventType: 'dag.verifier_required',
+				severity: 'error',
+				message: `DAG ${runId} blocked: ${dagStopCheck.reason ?? 'verifier_required'}`,
+				metadata: { runId, fileCount: dagStopCheck.fileCount, lineCount: dagStopCheck.lineCount },
 			});
 		}
 	}
