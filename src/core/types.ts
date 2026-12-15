@@ -32,6 +32,34 @@ export type RoleType =
 
 export type ModelTier = 'cheap' | 'standard' | 'capable';
 
+export type DomainLabel =
+	| 'security'
+	| 'ui'
+	| 'data-migration'
+	| 'backend-api'
+	| 'research-docs'
+	| 'testing';
+
+export type DomainSource = 'caller' | 'local-classifier' | 'model-classifier' | 'default';
+
+export type OrchestrationPattern =
+	| 'single'
+	| 'builder-verifier'
+	| 'lanes'
+	| 'best-of-n'
+	| 'council'
+	| 'team-review';
+
+export interface RoutingDecisionInfo {
+	domain: DomainLabel | null;
+	domainSource: DomainSource;
+	domainConfidence: number | null;
+	pattern: OrchestrationPattern;
+	tier: ModelTier | null;
+	highRiskTriggers: string[];
+	reasons: string[];
+}
+
 export type EffortLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type ExecutionRoute = 'inline' | 'ephemeral' | 'durable';
@@ -245,6 +273,8 @@ export interface DagNodeSpec {
 	prompt: string;
 	dependsOn: string[];
 	owns?: string[];
+	tier?: ModelTier;
+	domain?: DomainLabel;
 	isolate?: boolean;
 	requireApproval?: boolean;
 	sandbox?: SandboxMode;
@@ -906,6 +936,9 @@ export interface ExecutionRequest {
 	route?: ExecutionRoute;
 	contextMode?: ContextMode;
 	effort?: EffortLevel;
+	tier?: ModelTier;
+	domain?: DomainLabel;
+	routingDecision?: RoutingDecisionInfo;
 	reviewTargetTaskId?: string;
 	allowSimulator?: boolean;
 	resolvedCandidate?: ResolvedDispatchCandidate;

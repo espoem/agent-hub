@@ -111,7 +111,7 @@ test('HubStore unified memory, unified event log, and cross-harness handoff caps
 	}
 });
 
-test('loadConfig throws on legacy roles/agents keys and missing roleProfiles/backends', () => {
+test('loadConfig throws on legacy roles/agents keys and missing backends; roleProfiles come from the catalog', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'ahub-store-cfg-'));
 	try {
 		const legacyPath = join(dir, 'legacy.json');
@@ -127,7 +127,11 @@ test('loadConfig throws on legacy roles/agents keys and missing roleProfiles/bac
 
 		const missingProfilesPath = join(dir, 'missing-profiles.json');
 		writeFileSync(missingProfilesPath, JSON.stringify({ backends: {} }), 'utf8');
-		assert.throws(() => loadConfig(missingProfilesPath), /roleProfiles/);
+		// ADR-0007: role profiles are catalog-sourced, so a config without a
+		// "roleProfiles" key loads the catalog profiles (operator overrides only).
+		const catalogSourced = loadConfig(missingProfilesPath);
+		assert.ok(catalogSourced.roleProfiles.implementer);
+		assert.equal(catalogSourced.roleProfiles.implementer?.modelTier, 'standard');
 
 		const missingBackendsPath = join(dir, 'missing-backends.json');
 		writeFileSync(missingBackendsPath, JSON.stringify({ roleProfiles: {} }), 'utf8');

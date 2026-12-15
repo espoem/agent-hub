@@ -341,7 +341,7 @@ export interface ResolveDispatchPlanInput {
 	roleProfileId: string;
 	req?: Pick<
 		ExecutionRequest,
-		'agent' | 'effort' | 'exclude_agents' | 'allowSimulator' | 'simulateLimitAgents'
+		'agent' | 'effort' | 'tier' | 'exclude_agents' | 'allowSimulator' | 'simulateLimitAgents'
 	>;
 	preferredRuntime?: RuntimeId;
 	requiredCapabilities?: string[];
@@ -382,6 +382,7 @@ export function resolveDispatchPlan(input: ResolveDispatchPlanInput): DispatchPl
 		const chainResult = resolveFallbackChain(orchCfg, {
 			roleProfileId: input.roleProfileId,
 			preferredRuntime: input.preferredRuntime,
+			tierOverride: input.req?.tier,
 			taskEffortOverride: input.req?.effort,
 			requiredCapabilities: input.requiredCapabilities,
 			liveCatalogs: input.liveCatalogs,

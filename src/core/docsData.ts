@@ -408,6 +408,11 @@ export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> =
 			'Worker transcripts, Provenance Ledger rows, Review Rounds, tasks, breakers, quotas, policies, sandbox configuration, DAG runs, and federated peers live in SQLite v3 WAL behind a Context Firewall; Root Sessions receive only Compact Result Envelopes or Escalation Payloads.',
 	},
 	{
+		title: 'Routing Policy Inside the Hub (ADR-0007)',
+		detail:
+			'Deterministic routing rules plus a fail-open classifier branch (local lexical first, optional model classifier under a 2.5s budget with breaker and 15-minute cache) resolve role, tier, closed-set Domain Label, orchestration pattern, Runtime, model, and effort per dispatch. Callers may pass tier/domain to delegate_role, delegate_agent, DAG nodes, HTTP dispatch, and coordinate; every Routing Decision is recorded as a routing.decision event in the Provenance Ledger. The TypeScript Model Catalog and role profiles are authoritative (config/agents.json carries operator backend overrides, validated fail-closed at startup).',
+	},
+	{
 		title: 'ToS-Safe by Default',
 		detail:
 			'The default cross-harness-official-cli mode coordinates distinct unmodified official CLI binaries (including agy -p as a subagent per updated Clause 6) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth shims, and unattended cron without an API key.',
@@ -680,7 +685,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			{
 				heading: '3. Run your first task and test Context Firewall',
 				detail:
-					'In Overview & Dispatch, pick one of the 15 Role Profiles (e.g., `scout` for read-only exploration, `implementer` for isolated edits, `reviewer`/`juror` for blind PoLL Jury evaluation). Root Sessions receive Compact Result Envelopes while SQLite v3 Coordinator Context keeps full transcripts and provenance for `task_inspect`.',
+					'In Overview & Dispatch, pick one of the 15 Role Profiles (e.g., `scout` for read-only exploration, `implementer` for isolated edits, `reviewer`/`juror` for blind PoLL Jury evaluation). Optionally set a Tier Override and Domain Label (ADR-0007) or leave Domain on Auto so the fail-open classifier branch infers it; the resolved Routing Decision is recorded in the events ledger. Root Sessions receive Compact Result Envelopes while SQLite v3 Coordinator Context keeps full transcripts and provenance for `task_inspect`.',
 			},
 		],
 		tips: [

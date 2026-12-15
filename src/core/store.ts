@@ -25,6 +25,7 @@ import {
 	verifyHashChainRecords,
 	type ChainVerificationReport,
 } from './security';
+import { hubRoleProfilesFromCatalog, verifyHubConfigAlignment } from './orchestrationConfig';
 import { normalizeSandboxConfig } from './sandbox';
 import type {
 	BreakerCheck,
@@ -137,16 +138,17 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 	const rawObj = raw as Record<string, unknown>;
 	if ('roles' in rawObj || 'agents' in rawObj) {
 		throw new Error(
-			`Invalid agent configuration in "${configPath}": legacy keys "roles"/"agents" are no longer supported; use "roleProfiles" and "backends".`,
+			`Invalid agent configuration in "${configPath}": legacy keys "roles"/"agents" are no longer supported; use "backends" with catalog-backed role profiles.`,
 		);
 	}
 	if (
-		!rawObj.roleProfiles
-		|| typeof rawObj.roleProfiles !== 'object'
-		|| Array.isArray(rawObj.roleProfiles)
+		rawObj.roleProfiles !== undefined
+		&& (typeof rawObj.roleProfiles !== 'object'
+			|| rawObj.roleProfiles === null
+			|| Array.isArray(rawObj.roleProfiles))
 	) {
 		throw new Error(
-			`Invalid agent configuration in "${configPath}": missing or invalid "roleProfiles" object.`,
+			`Invalid agent configuration in "${configPath}": invalid "roleProfiles" object.`,
 		);
 	}
 	if (!rawObj.backends || typeof rawObj.backends !== 'object' || Array.isArray(rawObj.backends)) {
@@ -155,7 +157,14 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		);
 	}
 	const parsed = rawObj as Partial<HubConfig>;
-	const roleProfiles = parsed.roleProfiles as HubConfig['roleProfiles'];
+	// ADR-0007: the typed catalog in orchestrationConfig.ts is the source of
+	// truth for role profiles; config/agents.json carries operator overrides
+	// (backend binaries, quotas, sandbox, allowed roots) and may override
+	// individual profile fields, validated fail-closed below.
+	const roleProfiles: HubConfig['roleProfiles'] = hubRoleProfilesFromCatalog();
+	for (const [profileId, override] of Object.entries(parsed.roleProfiles ?? {})) {
+		roleProfiles[profileId] = Object.assign({}, roleProfiles[profileId], override);
+	}
 	const backends = parsed.backends as HubConfig['backends'];
 	const config: HubConfig = {
 		defaults: {
@@ -176,6 +185,19 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		roleProfiles,
 		backends,
 	};
+	// Fail-closed drift check applies to the shipped repo config. Env-redirected
+	// or fixture configs (simulator-only test harnesses) legitimately omit most
+	// catalog backends; dispatch already skips candidates whose backend is absent.
+	if (resolve(configPath) === resolve(process.cwd(), 'config', 'agents.json')) {
+		const alignmentIssues = verifyHubConfigAlignment(config);
+		if (alignmentIssues.length > 0) {
+			throw new Error(
+				`Hub configuration drift against the TypeScript catalog in "${configPath}": ${alignmentIssues
+					.map((issue) => `${issue.path} ${issue.message}`)
+					.join('; ')}`,
+			);
+		}
+	}
 	cachedHubConfig = { path: configPath, mtimeMs: st.mtimeMs, size: st.size, config };
 	return config;
 }

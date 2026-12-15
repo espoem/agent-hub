@@ -453,6 +453,18 @@ export function createAgentHubMcpServer(
 					.optional()
 					.describe('Automatically chain read-only verifier on write tasks (default: true).'),
 				owns: z.array(z.string()).optional().describe('Declared disjoint file ownership globs.'),
+				tier: z
+					.enum(['cheap', 'standard', 'capable'])
+					.optional()
+					.describe(
+						'Model tier override for single dispatch; domain floors may raise the role tier.',
+					),
+				domain: z
+					.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+					.optional()
+					.describe(
+						'Closed-set domain label; inferred fail-open by the classifier branch when absent.',
+					),
 				eval_cmd: z.string().optional().describe('Deterministic eval command for Best-of-N.'),
 				n: z.number().int().min(2).max(20).optional().describe('Candidate count for Best-of-N.'),
 			},
@@ -489,6 +501,8 @@ export function createAgentHubMcpServer(
 					requireApproval: args.require_approval,
 					autoVerify: args.auto_verify ?? true,
 					owns: args.owns,
+					tier: args.tier,
+					domain: args.domain,
 					evalCmd: args.eval_cmd,
 					n: args.n,
 					abortOnFailure: true,
@@ -594,6 +608,18 @@ export function createAgentHubMcpServer(
 					.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 					.optional()
 					.describe('Requested model effort level'),
+				tier: z
+					.enum(['cheap', 'standard', 'capable'])
+					.optional()
+					.describe(
+						'Requested model tier override; defaults to the role profile tier raised by any domain floor',
+					),
+				domain: z
+					.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+					.optional()
+					.describe(
+						'Closed-set domain label; when absent a bounded classifier branch may infer it, fail-open to role defaults',
+					),
 				review_target_task_id: z
 					.string()
 					.optional()
@@ -645,6 +671,8 @@ export function createAgentHubMcpServer(
 				route: args.route,
 				contextMode: args.context_mode,
 				effort: args.effort,
+				tier: args.tier,
+				domain: args.domain,
 				reviewTargetTaskId: args.review_target_task_id,
 				depth: activeLease ? activeLease.depth : runtimeDepth,
 				parentRunId: activeLease ? activeLease.workerRunId : undefined,
@@ -683,6 +711,10 @@ export function createAgentHubMcpServer(
 				constraints: z.array(z.string()).optional(),
 				target_files: z.array(z.string()).optional(),
 				deliverable: z.string().optional(),
+				tier: z.enum(['cheap', 'standard', 'capable']).optional(),
+				domain: z
+					.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+					.optional(),
 				isolate: z.boolean().optional(),
 				force: z.boolean().optional(),
 			},
@@ -716,6 +748,8 @@ export function createAgentHubMcpServer(
 				sourceHarness: 'mcp',
 				route: args.route,
 				contextMode: args.context_mode,
+				tier: args.tier,
+				domain: args.domain,
 				constraints: args.constraints,
 				targetFiles: args.target_files,
 				deliverable: args.deliverable,
@@ -1044,6 +1078,13 @@ export function createAgentHubMcpServer(
 				(id) => store.checkBreaker(id).status,
 				(id) => {
 					store.recordSuccess(id);
+				},
+				(harness) => {
+					try {
+						return store.getRuntimeCatalogCache(harness as never)?.models ?? null;
+					} catch {
+						return null;
+					}
 				},
 			);
 			return {

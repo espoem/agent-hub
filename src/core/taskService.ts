@@ -14,11 +14,18 @@ import { auditLaneWorktree, evaluateStopCheck } from './laneCheck';
 import { assertCanNest, type VerifiedLease } from './nestingLease';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
 import { evaluateHighRiskTriggers, evaluateRoutingPolicy } from './policies';
+import {
+	classifyDomainLocal,
+	createCliDomainClassifier,
+	ModelClassifierBranch,
+	resolveRoutingDecision,
+} from './routingDecision';
 import { runRole, runTaskWithIsolation } from './runner';
 import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
 import type { HubStore } from './store';
 import type {
 	ContextMode,
+	DomainLabel,
 	EffortLevel,
 	EscalationReason,
 	ExecutionHooks,
@@ -28,6 +35,7 @@ import type {
 	HarnessId,
 	HighRiskEvaluation,
 	HubConfig,
+	ModelTier,
 	PendingPatch,
 	RootTaskEnvelope,
 	TaskRecord,
@@ -122,6 +130,10 @@ export const CoordinateInputSchema = z.object({
 	autoVerify: z.boolean().default(true),
 	owns: z.array(z.string().min(1).max(200)).max(32).optional(),
 	targetFiles: z.array(z.string().min(1).max(200)).max(32).optional(),
+	tier: z.enum(['cheap', 'standard', 'capable']).optional(),
+	domain: z
+		.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+		.optional(),
 	nodes: z.array(DagNodeSpecSchema).max(16).optional(),
 	evalCmd: z.string().min(1).max(1000).optional(),
 	n: z.number().int().min(2).max(20).optional(),
@@ -150,6 +162,8 @@ export interface DispatchTaskInput {
 	route?: ExecutionRoute;
 	contextMode?: ContextMode;
 	effort?: EffortLevel;
+	tier?: ModelTier;
+	domain?: DomainLabel;
 	autoVerify?: boolean;
 	reviewTargetTaskId?: string;
 	allowSimulator?: boolean;
@@ -176,6 +190,32 @@ export interface DispatchTaskOutput {
 	result: ExecutionResult;
 	conflicts: WorktreeConflict[];
 	envelope: RootTaskEnvelope;
+}
+
+let sharedModelClassifierBranch: ModelClassifierBranch | null | undefined;
+
+/**
+ * Lazily builds the optional model classifier branch from
+ * AGENT_HUB_DOMAIN_CLASSIFIER_BACKEND / AGENT_HUB_DOMAIN_CLASSIFIER_MODEL.
+ * Unset means the local lexical classifier is the only classifier stage.
+ */
+function getModelClassifierBranch(cfg: HubConfig): ModelClassifierBranch | null {
+	const backendId = process.env.AGENT_HUB_DOMAIN_CLASSIFIER_BACKEND?.trim();
+	if (!backendId) return null;
+	if (sharedModelClassifierBranch === undefined) {
+		try {
+			sharedModelClassifierBranch = new ModelClassifierBranch(
+				createCliDomainClassifier(
+					cfg,
+					backendId,
+					process.env.AGENT_HUB_DOMAIN_CLASSIFIER_MODEL?.trim() || undefined,
+				),
+			);
+		} catch {
+			sharedModelClassifierBranch = null;
+		}
+	}
+	return sharedModelClassifierBranch;
 }
 
 /**
@@ -340,6 +380,38 @@ export async function dispatchAndPersistTask(
 		}
 	}
 
+	let modelDomain: { label: DomainLabel; confidence: null } | null = null;
+	if (!input.domain && !input.agent) {
+		const localProbe = classifyDomainLocal([input.prompt, ...(input.targetFiles ?? [])].join('\n'));
+		if (!localProbe.label) {
+			const branch = getModelClassifierBranch(cfg);
+			if (branch) {
+				modelDomain = await branch.classify(input.prompt);
+			}
+		}
+	}
+	const routingDecision = resolveRoutingDecision({
+		prompt: input.prompt,
+		role: roleName,
+		roleTier: roleCfg?.modelTier ?? null,
+		tier: input.tier,
+		domain: input.domain,
+		modelDomain,
+		targetFiles: input.targetFiles,
+		highRiskTriggers: input.highRiskTriggers,
+		isolate: input.isolate,
+	});
+	hubStore.appendEvent({
+		traceId: taskId,
+		taskId,
+		contextId,
+		harness: input.sourceHarness,
+		eventType: 'routing.decision',
+		severity: 'info',
+		message: `Routing decision: pattern=${routingDecision.pattern} tier=${routingDecision.tier ?? 'profile'} domain=${routingDecision.domain ?? 'none'} (${routingDecision.domainSource})`,
+		metadata: { ...routingDecision, role: roleName ?? input.agent ?? null },
+	});
+
 	const reqObj: ExecutionRequest = {
 		taskId,
 		dagRunId: input.dagRunId,
@@ -349,9 +421,14 @@ export async function dispatchAndPersistTask(
 		route,
 		contextMode,
 		effort: input.effort,
+		tier: routingDecision.tier ?? undefined,
+		domain: routingDecision.domain ?? undefined,
+		routingDecision,
 		reviewTargetTaskId: input.reviewTargetTaskId,
 		allowSimulator: input.allowSimulator,
-		highRiskTriggers: input.highRiskTriggers,
+		highRiskTriggers: routingDecision.highRiskTriggers.length
+			? routingDecision.highRiskTriggers
+			: input.highRiskTriggers,
 		allowedOwns: input.allowedOwns,
 		depth: authoritativeDepth,
 		prompt: effectivePrompt,
@@ -992,13 +1069,38 @@ export async function coordinateTask(
 	const contextId = input.contextId ?? `coord-${randomUUID().slice(0, 8)}`;
 	const cwd = input.cwd ?? process.cwd();
 
+	const routingDecision = resolveRoutingDecision({
+		prompt: input.prompt,
+		role: input.role,
+		roleTier: input.role ? (cfg.roleProfiles[input.role]?.modelTier ?? null) : null,
+		tier: input.tier,
+		domain: input.domain,
+		evalCmd: input.evalCmd,
+		nodes: input.nodes,
+		owns: input.owns,
+		targetFiles: input.targetFiles,
+		isolate: input.isolate,
+	});
+
 	const resolvedMode: 'single' | 'dag' | 'best_of_n' =
 		input.mode === 'best_of_n' || (input.mode === 'auto' && Boolean(input.evalCmd))
 			? 'best_of_n'
 			: input.mode === 'dag'
 				  || (input.mode === 'auto' && Boolean(input.nodes && input.nodes.length > 0))
+				  || (input.mode === 'auto' && routingDecision.pattern === 'lanes')
 				? 'dag'
 				: 'single';
+
+	if (resolvedMode !== 'single') {
+		hubStore.appendEvent({
+			contextId,
+			harness: input.sourceHarness,
+			eventType: 'routing.decision',
+			severity: 'info',
+			message: `Routing decision: pattern=${routingDecision.pattern} tier=${routingDecision.tier ?? 'profile'} domain=${routingDecision.domain ?? 'none'} (${routingDecision.domainSource}) mode=${resolvedMode}`,
+			metadata: { ...routingDecision, role: input.role ?? null, mode: resolvedMode },
+		});
+	}
 
 	if (resolvedMode === 'best_of_n') {
 		if (!input.evalCmd) {
@@ -1068,6 +1170,8 @@ export async function coordinateTask(
 		isolate: input.isolate,
 		requireApproval: input.requireApproval,
 		autoVerify: input.autoVerify,
+		tier: input.tier,
+		domain: input.domain,
 		targetFiles: input.targetFiles ?? input.owns,
 	});
 

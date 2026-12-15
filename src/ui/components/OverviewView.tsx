@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import type {
+	DomainLabel,
 	HarnessId,
+	ModelTier,
 	ParsedPatchFile,
 	RoutingPolicyDecision,
 	TaskRecord,
@@ -47,6 +49,8 @@ const STATE_LABELS: Record<string, { text: string; tone: string }> = {
 
 export function OverviewView(props: OverviewViewProps) {
 	const [role, setRole] = createSignal('implementer');
+	const [tier, setTier] = createSignal<ModelTier | ''>('');
+	const [domain, setDomain] = createSignal<DomainLabel | ''>('');
 	const [sourceHarness, setSourceHarness] = createSignal<HarnessId>('ui');
 	const [contextId, setContextId] = createSignal('');
 	const [selectedTemplateId, setSelectedTemplateId] = createSignal('');
@@ -194,6 +198,8 @@ export function OverviewView(props: OverviewViewProps) {
 				.filter(Boolean);
 			const res = await dispatchTask({
 				role: role(),
+				tier: tier() || undefined,
+				domain: domain() || undefined,
 				prompt: prompt().trim(),
 				contextId: contextId().trim() || undefined,
 				sourceHarness: sourceHarness(),
@@ -436,6 +442,48 @@ export function OverviewView(props: OverviewViewProps) {
 									<For each={HARNESS_OPTIONS}>
 										{(opt) => <option value={opt.id}>{opt.label}</option>}
 									</For>
+								</select>
+							</div>
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							<div>
+								<label for="dispatch-tier" class="block text-xs font-medium text-slate-700 mb-1.5">
+									Tier Override (ADR-0007)
+								</label>
+								<select
+									id="dispatch-tier"
+									value={tier()}
+									onChange={(e) => setTier(e.currentTarget.value as ModelTier | '')}
+									class="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+								>
+									<option value="">Auto (role profile default)</option>
+									<option value="cheap">cheap</option>
+									<option value="standard">standard</option>
+									<option value="capable">capable</option>
+								</select>
+							</div>
+
+							<div>
+								<label
+									for="dispatch-domain"
+									class="block text-xs font-medium text-slate-700 mb-1.5"
+								>
+									Domain Label (ADR-0007)
+								</label>
+								<select
+									id="dispatch-domain"
+									value={domain()}
+									onChange={(e) => setDomain(e.currentTarget.value as DomainLabel | '')}
+									class="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+								>
+									<option value="">Auto (classifier branch)</option>
+									<option value="security">security</option>
+									<option value="ui">ui</option>
+									<option value="data-migration">data-migration</option>
+									<option value="backend-api">backend-api</option>
+									<option value="research-docs">research-docs</option>
+									<option value="testing">testing</option>
 								</select>
 							</div>
 						</div>

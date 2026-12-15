@@ -1287,12 +1287,16 @@ export async function runActiveHealthProbes(
 	cfg: HubConfig,
 	breakerStatusOf: (agentId: string) => 'closed' | 'open' | 'half-open',
 	onHalfOpenRecovered?: (agentId: string) => void,
+	catalogModelsOf?: (harness: string) => string[] | null,
 ): Promise<{ probedAt: string; results: HealthProbeItem[] }> {
 	const results: HealthProbeItem[] = [];
 
 	for (const [agentId, a] of Object.entries(cfg.backends)) {
 		const t0 = Date.now();
 		const brState = breakerStatusOf(agentId);
+		const brNorm = String(brState).toLowerCase();
+		const breakerOpen = brNorm.startsWith('open');
+		const breakerHalfOpen = brNorm.startsWith('half-open');
 
 		if (a.type === 'simulator') {
 			results.push({
@@ -1312,10 +1316,10 @@ export async function runActiveHealthProbes(
 				agentId,
 				harness: a.harness,
 				kind: 'openrouter',
-				status: hasKey ? 'healthy' : 'degraded',
+				status: hasKey && !breakerOpen ? 'healthy' : 'degraded',
 				latencyMs: Math.max(1, Date.now() - t0),
 				detail: hasKey
-					? `OPENROUTER_API_KEY configured (${a.models?.length ?? 0} free models in chain).`
+					? `OPENROUTER_API_KEY configured (${a.models?.length ?? 0} free models in chain).${breakerOpen ? ` Circuit breaker is OPEN (${String(brState)}) — recent inference failures recorded.` : ''}`
 					: 'OPENROUTER_API_KEY is not set — automatic fallback will be used during delegation.',
 			});
 			continue;
@@ -1329,7 +1333,7 @@ export async function runActiveHealthProbes(
 			).replace(/\/+$/, '');
 			const ping = await pingLocalUrl(`${base}/models`, 1200);
 			let recovered = false;
-			if (ping.ok && brState === 'half-open') {
+			if (ping.ok && breakerHalfOpen) {
 				onHalfOpenRecovered?.(agentId);
 				recovered = true;
 			}
@@ -1363,18 +1367,40 @@ export async function runActiveHealthProbes(
 		// presence alone must not erase exponential backoff while the warm daemon
 		// it depends on is still down or demanding credentials.
 		let recovered = false;
-		if (binFound && warmOk && brState === 'half-open') {
+		if (binFound && warmOk && breakerHalfOpen) {
 			onHalfOpenRecovered?.(agentId);
 			recovered = true;
 		}
+		const liveModels = catalogModelsOf ? catalogModelsOf(a.harness) : null;
+		const configuredModels = a.models ?? [];
+		const modelsMissing =
+			liveModels !== null
+			&& liveModels.length > 0
+			&& configuredModels.length > 0
+			&& !configuredModels.some((m) =>
+				liveModels.some((live) => live === m || live.endsWith(`/${m}`)),
+			);
+		const capabilityStatus = !binFound
+			? 'unavailable'
+			: breakerOpen || modelsMissing
+				? 'degraded'
+				: 'healthy';
 		results.push({
 			agentId,
 			harness: a.harness,
 			kind: a.warm ? 'warm-daemon' : 'cli',
-			status: binFound ? 'healthy' : 'unavailable',
+			status: capabilityStatus,
 			latencyMs: Math.max(1, Date.now() - t0),
 			detail: binFound
-				? `Binary "${a.cmd}" found (${binPath})${warmNote}`
+				? `Binary "${a.cmd}" found (${binPath})${warmNote}${
+						breakerOpen
+							? ` | Circuit breaker is OPEN (${String(brState)}) — recent failures recorded.`
+							: ''
+					}${
+						modelsMissing
+							? ` | Configured models absent from live catalog for "${a.harness}": ${configuredModels.join(', ')}`
+							: ''
+					}`
 				: `Binary "${a.cmd}" not found in PATH${warmNote} — automatically falling back.`,
 			breakerRecovered: recovered,
 		});

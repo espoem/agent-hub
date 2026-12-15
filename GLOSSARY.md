@@ -28,6 +28,18 @@ _Avoid_: Best-effort lookup, implicit string pass-through
 The ordered sequence of verified candidate models across a **Role Profile**, **Runtime** tier defaults, and healthy cross-runtime alternatives that terminates in an **Escalation Payload** when exhausted in production.
 _Avoid_: Silent simulator fallback
 
+**Domain Label**:
+A closed-set classification of a task's subject (`security`, `ui`, `data-migration`, `backend-api`, `research-docs`, `testing`) supplied by the caller or inferred by the **Classifier Branch**, used only to bias **Role Profile** and tier selection inside a **Routing Decision**.
+_Avoid_: Free-form topic string, repo name, role name
+
+**Classifier Branch**:
+The fail-open best-effort stage of a **Routing Decision** that fills in a missing **Domain Label** under a bounded time budget, circuit breaker, and result cache, falling back to **Role Profile** defaults on any failure.
+_Avoid_: Blocking pre-dispatch gate, unbounded model call
+
+**Routing Decision**:
+The recorded outcome of resolving role, tier, **Runtime**, model, family, and effort for one dispatch, including the orchestration pattern chosen and the reason each input was accepted or overridden.
+_Avoid_: Implicit dispatch, resolved plan guess
+
 **Coordinator Context**:
 The persistent isolated state inside Agent Hub holding full worker transcripts, artifact references, review rounds, and author provenance.
 _Avoid_: Root history, chat log
