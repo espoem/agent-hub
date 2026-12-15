@@ -195,7 +195,10 @@ test('health probe degrades on open breaker and missing live catalog models', as
 			'fake-cli': {
 				type: 'cli',
 				harness: 'opencode',
-				cmd: 'opencode',
+				// `node` exists in every environment this suite runs in; a real
+				// agent CLI binary may be absent in CI, which would (correctly)
+				// report "unavailable" before the degraded paths under test.
+				cmd: 'node',
 				args: ['run', '{prompt}'],
 				models: ['configured-but-absent-model'],
 			},
