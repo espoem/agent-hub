@@ -23,6 +23,7 @@ import type {
 	DagNodeSpec,
 	DagPlan,
 	DagRunRecord,
+	DomainLabel,
 	FederationDispatchResult,
 	FederationPeerHealth,
 	FederationPeerRecord,
@@ -33,6 +34,7 @@ import type {
 	HybridMemoryResult,
 	MemoryEntry,
 	MemoryKind,
+	ModelTier,
 	MemoryScope,
 	ParsedPatchFile,
 	PluginRegistrySnapshot,
@@ -281,6 +283,8 @@ export function coordinateTaskApi(payload: {
 export function dispatchTask(payload: {
 	role?: string;
 	agent?: string;
+	tier?: ModelTier;
+	domain?: DomainLabel;
 	prompt: string;
 	contextId?: string;
 	sourceHarness?: HarnessId;

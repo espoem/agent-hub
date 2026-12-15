@@ -114,6 +114,10 @@ const DispatchSchema = z.object({
 	route: ExecutionRouteSchema.optional(),
 	contextMode: ContextModeSchema.optional(),
 	effort: EffortLevelSchema.optional(),
+	tier: z.enum(['cheap', 'standard', 'capable']).optional(),
+	domain: z
+		.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+		.optional(),
 	reviewTargetTaskId: z.string().trim().min(1).max(120).optional(),
 	highRiskTriggers: z.array(z.string().max(64)).max(20).optional(),
 	constraints: z.array(z.string().max(500)).max(20).optional(),
@@ -676,6 +680,8 @@ async function startServer() {
 			route: input.route,
 			contextMode: input.contextMode,
 			effort: input.effort,
+			tier: input.tier,
+			domain: input.domain,
 			reviewTargetTaskId: input.reviewTargetTaskId,
 			highRiskTriggers: input.highRiskTriggers,
 			constraints: input.constraints,

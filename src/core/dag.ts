@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { buildDagRootEnvelope, stripProvenanceBanners } from './contextFirewall';
 import { auditLaneWorktree, evaluateStopCheck, isWriteDagNode, planDagLanes } from './laneCheck';
 import { evaluateHighRiskTriggers } from './policies';
+import { resolveRoutingDecision } from './routingDecision';
 import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
 import type { HubStore } from './store';
 import type {
@@ -41,6 +42,10 @@ export const DagNodeSpecSchema = z.object({
 	prompt: z.string().trim().min(3).max(4000),
 	dependsOn: z.array(z.string().trim()).max(16).default([]),
 	owns: z.array(z.string().trim().min(1).max(200)).max(32).optional(),
+	tier: z.enum(['cheap', 'standard', 'capable']).optional(),
+	domain: z
+		.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
+		.optional(),
 	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	sandbox: SandboxModeSchema.optional(),
@@ -340,6 +345,25 @@ export async function executeDagPlan(
 							? 'dag-node'
 							: 'interactive';
 
+				const nodeRouting = resolveRoutingDecision({
+					prompt: spec.prompt,
+					role: validRole,
+					roleTier: roleCfg?.modelTier ?? null,
+					tier: spec.tier,
+					domain: spec.domain,
+					owns: spec.owns,
+					isolate: spec.isolate ?? false,
+				});
+				store.appendEvent({
+					traceId: runId,
+					contextId,
+					harness: 'ui',
+					eventType: 'routing.decision',
+					severity: 'info',
+					message: `Routing decision: node=${spec.id} pattern=${nodeRouting.pattern} tier=${nodeRouting.tier ?? 'profile'} domain=${nodeRouting.domain ?? 'none'} (${nodeRouting.domainSource})`,
+					metadata: { ...nodeRouting, role: validRole, dagNodeId: spec.id },
+				});
+
 				const nodeStart = Date.now();
 				try {
 					const res = await runNode({
@@ -354,6 +378,9 @@ export async function executeDagPlan(
 						executionOrigin,
 						readOnly: !nodeIsWrite,
 						allowedOwns: spec.owns,
+						tier: nodeRouting.tier ?? undefined,
+						domain: nodeRouting.domain ?? undefined,
+						routingDecision: nodeRouting,
 						isolate: spec.isolate ?? false,
 						requireApproval: spec.requireApproval ?? false,
 						sandbox: spec.sandbox,

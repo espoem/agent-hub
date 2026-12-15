@@ -11,8 +11,10 @@ import type {
 	ExecutionRoute,
 	ModelCandidateEntry,
 	ModelCandidateSpec,
+	HubConfig,
 	ModelTier,
 	OwnershipMode,
+	RoleProfileConfig,
 	RoleType,
 	RuntimeCatalogSnapshot,
 	RuntimeId,
@@ -144,6 +146,11 @@ export const OrchestrationRoleProfileSchema = z.object({
 	requireApproval: z.boolean().optional(),
 	strategy: z.enum(['fallback', 'race', 'council']).optional(),
 	capabilities: z.array(z.string().trim().min(1)).optional(),
+	backends: z.array(z.string().trim().min(1)).optional(),
+	members: z.array(z.string().trim().min(1)).optional(),
+	synthesizer: z.array(z.string().trim().min(1)).optional(),
+	hedgeDelayMs: z.number().int().min(0).optional(),
+	isolationMode: z.enum(['worktree', 'cow']).optional(),
 	models: z.array(ModelCandidateEntrySchema).min(1),
 	routing: RoleRoutingConfigSchema,
 	description: z.string().optional(),
@@ -927,12 +934,12 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'low',
 			read_only: true,
 			strategy: 'fallback',
+			backends: ['opencode-go', 'claude-sub'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
 				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
-				{ runtime: 'opencode', model: 'glm-5.3-flash' },
 			],
 			routing: {
 				routes: ['ephemeral'],
@@ -943,19 +950,20 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['none', 'findings'],
 			},
-			description: 'Selects a worker and tier for bounded work.',
+			description: 'Selects a worker role, route, and tier for bounded work.',
 		},
 		scout: {
 			role_type: 'scout',
 			model_tier: 'cheap',
 			effort: 'low',
 			read_only: true,
+			hedgeDelayMs: 4500,
 			strategy: 'race',
+			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
 				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
-				{ runtime: 'opencode', model: 'glm-5.3-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
@@ -968,7 +976,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['none', 'findings'],
 			},
-			description: 'Fast local read-only search. Returns evidence with paths or nothing found.',
+			description: 'Fast local read-only search with semantic cache and hedged cross-harness race.',
 		},
 		researcher: {
 			role_type: 'researcher',
@@ -976,11 +984,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'low',
 			read_only: true,
 			strategy: 'fallback',
+			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
 				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
-				{ runtime: 'opencode', model: 'glm-5.3-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
@@ -993,7 +1001,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['findings', 'review'],
 			},
-			description: 'External docs and prior art. Returns a findings path or compact summary.',
+			description: 'External docs and prior art lookup returning compact findings.',
 		},
 		visual: {
 			role_type: 'scout',
@@ -1002,6 +1010,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			read_only: true,
 			strategy: 'fallback',
 			capabilities: ['images'],
+			backends: ['claude-sub', 'opencode-go', 'antigravity'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'opencode', model: 'glm-5.3-flash' },
@@ -1025,6 +1034,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'low',
 			read_only: true,
 			strategy: 'council',
+			members: ['claude-sub', 'opencode-go', 'antigravity', 'pi'],
+			synthesizer: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'opencode', model: 'glm-5.3-flash' },
@@ -1048,8 +1059,10 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			model_tier: 'standard',
 			effort: 'medium',
 			isolate: true,
+			isolationMode: 'worktree',
 			requireApproval: true,
 			strategy: 'fallback',
+			backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
@@ -1066,7 +1079,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['implementation'],
 			},
-			description: 'Executes one owned scope in clean isolated context with approval gate.',
+			description:
+				'Isolated implementation in git worktree and OS sandbox with INPUT_REQUIRED approval gate.',
 		},
 		verifier: {
 			role_type: 'verifier',
@@ -1074,6 +1088,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'medium',
 			read_only: true,
 			strategy: 'fallback',
+			backends: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
@@ -1089,7 +1104,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['review'],
 			},
-			description: 'Executes deterministic tests and repros read-only without editing files.',
+			description:
+				'Executes deterministic tests and repros read-only without modifying workspace files.',
 		},
 		designer: {
 			role_type: 'designer',
@@ -1097,6 +1113,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'medium',
 			strategy: 'fallback',
 			capabilities: ['images'],
+			backends: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
@@ -1119,6 +1136,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			model_tier: 'capable',
 			effort: 'medium',
 			strategy: 'fallback',
+			backends: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
 				{ runtime: 'claude-code', model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -1135,13 +1153,14 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: true,
 				allowed_artifact_modes: ['plan', 'architecture', 'integration'],
 			},
-			description: 'Plans, spawns, and integrates one durable subtree.',
+			description: 'Plans, spawns, and integrates one durable subtree up to maxDepth 5.',
 		},
 		planner: {
 			role_type: 'planner',
 			model_tier: 'capable',
 			effort: 'high',
 			strategy: 'fallback',
+			backends: ['antigravity', 'claude-sub', 'copilot', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
@@ -1164,6 +1183,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			model_tier: 'capable',
 			effort: 'high',
 			strategy: 'fallback',
+			backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
@@ -1180,7 +1200,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['architecture'],
 			},
-			description: 'System and interface boundaries in isolated context.',
+			description: 'Complex debugging, architecture design, and cross-module boundary definition.',
 		},
 		reviewer: {
 			role_type: 'reviewer',
@@ -1188,6 +1208,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'high',
 			read_only: true,
 			strategy: 'council',
+			members: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
+			synthesizer: ['copilot', 'antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
@@ -1204,7 +1226,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['review'],
 			},
-			description: 'Reviews a diff or spec in isolated context using a different family or model.',
+			description: 'Independent cross-family multi-harness review panel with anonymized synthesis.',
 		},
 		challenger: {
 			role_type: 'challenger',
@@ -1212,6 +1234,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'high',
 			read_only: true,
 			strategy: 'fallback',
+			backends: ['claude-sub', 'antigravity', 'opencode-go'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
@@ -1227,13 +1250,14 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['review'],
 			},
-			description: 'Attacks a claim in isolated context without the parent preferred answer.',
+			description: 'Adversarial review attacking claims in isolated context.',
 		},
 		integrator: {
 			role_type: 'integrator',
 			model_tier: 'capable',
 			effort: 'high',
 			strategy: 'fallback',
+			backends: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
@@ -1248,7 +1272,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['integration'],
 			},
-			description: 'Combines worker results across subtrees.',
+			description: 'Combines worker results across subtrees and resolves integration checks.',
 		},
 		advisor: {
 			role_type: 'advisor',
@@ -1256,6 +1280,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			effort: 'high',
 			read_only: true,
 			strategy: 'fallback',
+			backends: ['claude-sub', 'antigravity', 'opencode-go'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
@@ -1271,7 +1296,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				can_nest: false,
 				allowed_artifact_modes: ['review'],
 			},
-			description: 'Read-only frontier consult. Options and one recommendation.',
+			description: 'Read-only frontier consult providing options and one recommendation.',
 		},
 	},
 };
@@ -1324,11 +1349,102 @@ export function deepMergeOrchestration<T>(base: T, override: unknown): T {
 }
 
 /**
+ * Converts the typed catalog role profiles (ADR-0007 source of truth) into the
+ * camelCase `RoleProfileConfig` shape consumed by the runner/store.
+ * `config/agents.json` may carry per-profile operator overrides, merged over
+ * this conversion by `loadConfig`; drift against the catalog fails closed via
+ * `verifyHubConfigAlignment`.
+ */
+export function hubRoleProfilesFromCatalog(
+	cfg: OrchestrationConfig = DEFAULT_ORCHESTRATION_CONFIG,
+): Record<string, RoleProfileConfig> {
+	const profiles: Record<string, RoleProfileConfig> = {};
+	for (const [profileId, profile] of Object.entries(cfg.roleProfiles)) {
+		profiles[profileId] = {
+			strategy: profile.strategy ?? 'fallback',
+			description: profile.description,
+			backends: profile.backends,
+			members: profile.members,
+			synthesizer: profile.synthesizer,
+			hedgeDelayMs: profile.hedgeDelayMs,
+			isolate: profile.isolate,
+			isolationMode: profile.isolationMode,
+			requireApproval: profile.requireApproval,
+			roleType: profile.role_type,
+			modelTier: profile.model_tier,
+			effort: profile.effort,
+			readOnly: profile.read_only,
+			capabilities: profile.capabilities,
+			routing: profile.routing,
+			models: profile.models,
+		};
+	}
+	return profiles;
+}
+
+/**
  * Layer 1 Static Context Verifier: validates schema, catalog metadata, referential integrity,
  * capabilities, multi-family requirements, `can_nest` constraints, and non-empty fallback paths.
  */
 export function verifyOrchestrationConfig(input: unknown): OrchestrationConfig {
 	return OrchestrationConfigSchema.parse(input);
+}
+
+export interface HubConfigAlignmentIssue {
+	path: string;
+	message: string;
+}
+
+/**
+ * Verifies that the operator-edited HubConfig (config/agents.json) agrees with the
+ * authoritative TypeScript Model Catalog and role profiles. The catalog is the
+ * source of truth for models and tiers; agents.json carries operator overrides
+ * (backend wiring, quotas, sandbox) that must not silently drift from it.
+ */
+export function verifyHubConfigAlignment(
+	cfgDoc: HubConfig,
+	catalog: OrchestrationConfig = DEFAULT_ORCHESTRATION_CONFIG,
+): HubConfigAlignmentIssue[] {
+	const issues: HubConfigAlignmentIssue[] = [];
+	for (const [roleId, profile] of Object.entries(cfgDoc.roleProfiles)) {
+		const catalogProfile = catalog.roleProfiles[roleId];
+		if (!catalogProfile) {
+			issues.push({
+				path: `roleProfiles.${roleId}`,
+				message: `Role profile "${roleId}" does not exist in the TypeScript catalog.`,
+			});
+			continue;
+		}
+		if (profile.modelTier && profile.modelTier !== catalogProfile.model_tier) {
+			issues.push({
+				path: `roleProfiles.${roleId}.modelTier`,
+				message: `Tier drift for "${roleId}": agents.json declares "${profile.modelTier}" but the catalog declares "${catalogProfile.model_tier}".`,
+			});
+		}
+		for (const entry of profile.models ?? []) {
+			const modelId = typeof entry === 'string' ? entry : entry.model;
+			if (!catalog.catalog.models[modelId]) {
+				issues.push({
+					path: `roleProfiles.${roleId}.models`,
+					message: `Model "${modelId}" in role "${roleId}" is not registered in the TypeScript catalog.`,
+				});
+			}
+		}
+		const referencedBackends = [
+			...(profile.backends ?? []),
+			...(profile.members ?? []),
+			...(profile.synthesizer ?? []),
+		];
+		for (const backendId of referencedBackends) {
+			if (!cfgDoc.backends[backendId]) {
+				issues.push({
+					path: `roleProfiles.${roleId}.backends`,
+					message: `Backend "${backendId}" referenced by role "${roleId}" is not defined in agents.json backends.`,
+				});
+			}
+		}
+	}
+	return issues;
 }
 
 export function safeVerifyOrchestrationConfig(
@@ -1613,6 +1729,7 @@ export type EffortResolutionSource =
 export interface ResolveEffortOptions {
 	taskOverride?: EffortLevel;
 	entryEffort?: EffortLevel;
+	tierOverride?: ModelTier;
 }
 
 export interface ResolvedModelAndEffort {
@@ -1693,8 +1810,8 @@ export function resolveModelAndEffort(
 	} else if (cfg.effort.by_role_type[profile.role_type] !== undefined) {
 		requestedEffort = cfg.effort.by_role_type[profile.role_type] as EffortLevel;
 		source = 'by_role_type';
-	} else if (cfg.effort.by_tier[profile.model_tier] !== undefined) {
-		requestedEffort = cfg.effort.by_tier[profile.model_tier] as EffortLevel;
+	} else if (cfg.effort.by_tier[options.tierOverride ?? profile.model_tier] !== undefined) {
+		requestedEffort = cfg.effort.by_tier[options.tierOverride ?? profile.model_tier] as EffortLevel;
 		source = 'by_tier';
 	} else {
 		requestedEffort = cfg.effort.default;
@@ -1796,6 +1913,7 @@ export type FallbackChainResult =
 export interface ResolveFallbackChainInput {
 	roleProfileId: string;
 	preferredRuntime?: RuntimeId;
+	tierOverride?: ModelTier;
 	taskEffortOverride?: EffortLevel;
 	requiredCapabilities?: string[];
 	liveCatalogs?: Partial<Record<RuntimeId, RuntimeCatalogSnapshot | string[]>>;
@@ -1844,6 +1962,7 @@ export function resolveFallbackChain(
 	const requiredCaps = [
 		...new Set([...(profile.capabilities ?? []), ...(input.requiredCapabilities ?? [])]),
 	];
+	const effectiveTier = input.tierOverride ?? profile.model_tier;
 
 	const candidates: Array<{
 		runtimeId: RuntimeId;
@@ -1855,7 +1974,7 @@ export function resolveFallbackChain(
 	const pushRuntimeFallbacks = (rtId: RuntimeId, stage: 'runtime_fallback' | 'cross_runtime') => {
 		const rtCfg = cfg.runtimes[rtId];
 		if (!rtCfg) return;
-		const fbEntries = rtCfg.fallbacks[profile.model_tier] ?? [];
+		const fbEntries = rtCfg.fallbacks[effectiveTier] ?? [];
 		for (const raw of fbEntries) {
 			const spec = normalizeCandidate(raw);
 			candidates.push({
@@ -1865,7 +1984,7 @@ export function resolveFallbackChain(
 				stage,
 			});
 		}
-		const primaryTierModel = rtCfg.models[profile.model_tier];
+		const primaryTierModel = rtCfg.models[effectiveTier];
 		if (primaryTierModel) {
 			candidates.push({
 				runtimeId: rtId,
@@ -2058,6 +2177,7 @@ export function resolveFallbackChain(
 			{
 				taskOverride: input.taskEffortOverride,
 				entryEffort: candidate.entryEffort,
+				tierOverride: input.tierOverride,
 			},
 		);
 
@@ -2066,6 +2186,15 @@ export function resolveFallbackChain(
 			family: modelMeta.family,
 			stage: candidate.stage,
 			capabilities: [...modelMeta.capabilities],
+		});
+	}
+
+	if (input.tierOverride) {
+		const targetTier = input.tierOverride;
+		chain.sort((a, b) => {
+			const aMatch = cfg.catalog.models[a.modelId]?.tier === targetTier ? 0 : 1;
+			const bMatch = cfg.catalog.models[b.modelId]?.tier === targetTier ? 0 : 1;
+			return aMatch - bMatch;
 		});
 	}
 
