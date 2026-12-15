@@ -713,9 +713,9 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capable: 'gemini-4-neon',
 			},
 			fallbacks: {
-				cheap: [{ model: 'gemini-4-hydrogen', effort: 'low' }, 'claude-sonnet-5-5'],
-				standard: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
-				capable: ['gemini-4-neon', 'gemini-4-carbon', 'claude-opus-5-5'],
+				cheap: [{ model: 'gemini-4-hydrogen', effort: 'low' }],
+				standard: ['gemini-4-hydrogen'],
+				capable: ['gemini-4-neon'],
 			},
 		},
 		'claude-code': {
@@ -728,13 +728,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			},
 			models: {
 				cheap: 'claude-haiku-5-5',
-				standard: 'claude-sonnet-5-5',
+				standard: 'claude-opus-5-5',
 				capable: 'claude-opus-5-5',
 			},
 			fallbacks: {
-				cheap: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
-				standard: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
-				capable: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+				cheap: ['claude-haiku-5-5'],
+				standard: ['claude-opus-5-5', 'claude-haiku-5-5'],
+				capable: ['claude-opus-5-5'],
 			},
 		},
 		opencode: {
@@ -742,39 +742,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			spawn_parent: true,
 			models: {
 				cheap: 'muse-ember-1.1-free',
-				standard: 'subq-savant-1.4-free',
+				standard: 'muse-spark-1.3-contributor',
 				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
-				cheap: [
-					'muse-ember-1.1-free',
-					'subq-savant-1.4-free',
-					'deepseek-v4.1-flash',
-					'glm-5.3-flash',
-					{ model: 'gpt-6-luna', effort: 'low' },
-					{ model: 'claude-haiku-5-5', effort: 'low' },
-					'hy4-flash',
-				],
-				standard: [
-					'muse-ember-1.1-free',
-					'subq-savant-1.4-free',
-					'deepseek-v4.1-flash',
-					'muse-spark-1.3-contributor',
-					'glm-5.4',
-					'minimax-m4',
-					'gemini-4-hydrogen',
-					'claude-sonnet-5-5',
-				],
-				capable: [
-					'subq-savant-1.4-free',
-					'muse-ember-1.1-free',
-					'deepseek-v4.1-flash',
-					'grok-4.7',
-					'gemini-4-neon',
-					'claude-opus-5-5',
-					'kimi-k3.1-pro',
-					'muse-spark-1.3-contributor',
-				],
+				cheap: ['muse-ember-1.1-free', 'deepseek-v4.1-flash'],
+				standard: ['muse-ember-1.1-free', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
+				capable: ['muse-ember-1.1-free', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
 			},
 		},
 		pi: {
@@ -937,7 +911,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['opencode-go', 'claude-sub'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
-				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 			],
@@ -962,7 +935,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
-				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
@@ -987,7 +959,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
 				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
-				{ runtime: 'opencode', model: 'subq-savant-1.4-free' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
@@ -1013,8 +984,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['claude-sub', 'opencode-go', 'antigravity'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
-				{ runtime: 'opencode', model: 'glm-5.3-flash' },
-				{ runtime: 'opencode', model: 'gpt-6-luna', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -1038,9 +1007,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			synthesizer: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
-				{ runtime: 'opencode', model: 'glm-5.3-flash' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
-				{ runtime: 'opencode', model: 'gpt-6-luna', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -1064,11 +1031,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
 			models: [
-				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
-				{ runtime: 'opencode', model: 'glm-5.4' },
-				{ runtime: 'antigravity', model: 'claude-sonnet-5-5' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
@@ -1091,7 +1055,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
-				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
 				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
 				{ runtime: 'copilot', model: 'gpt-6.1-sol', effort: 'high' },
 			],
@@ -1114,12 +1077,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			capabilities: ['images'],
 			backends: ['antigravity', 'claude-sub', 'opencode-go'],
-			models: [
-				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
-				{ runtime: 'claude-code', model: 'claude-sonnet-5-5' },
-				{ runtime: 'opencode', model: 'glm-5.4' },
-				{ runtime: 'opencode', model: 'minimax-m4' },
-			],
+			models: [{ runtime: 'antigravity', model: 'gemini-4-hydrogen' }],
 			routing: {
 				routes: ['ephemeral'],
 				default_route: 'ephemeral',
@@ -1139,7 +1097,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
-				{ runtime: 'claude-code', model: 'claude-sonnet-5-5', effort: 'medium' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon', effort: 'high' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5', effort: 'medium' },
 				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor', effort: 'high' },
@@ -1164,7 +1121,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'antigravity', model: 'gemini-4-carbon' },
 				{ runtime: 'copilot', model: 'gpt-6.1-sol', effort: 'xhigh' },
 			],
 			routing: {
@@ -1187,9 +1143,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'antigravity', model: 'gemini-4-carbon' },
 				{ runtime: 'pi', model: 'kimi-k3.1-pro' },
-				{ runtime: 'opencode', model: 'grok-4.7' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
@@ -1213,8 +1167,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'antigravity', model: 'gemini-4-carbon' },
-				{ runtime: 'opencode', model: 'grok-4.7' },
 				{ runtime: 'copilot', model: 'gpt-6.1-sol', effort: 'xhigh' },
 			],
 			routing: {
@@ -1238,8 +1190,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
-				{ runtime: 'opencode', model: 'grok-4.7' },
-				{ runtime: 'antigravity', model: 'gemini-4-carbon' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
@@ -1284,8 +1234,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
-				{ runtime: 'antigravity', model: 'gemini-4-carbon' },
-				{ runtime: 'opencode', model: 'grok-4.7' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],

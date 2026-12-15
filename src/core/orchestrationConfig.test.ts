@@ -321,7 +321,7 @@ effort:
 				reviewer: {
 					models: [
 						{ runtime: 'antigravity', model: 'gemini-4-neon' },
-						{ runtime: 'antigravity', model: 'gemini-4-carbon' },
+						{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 					],
 				},
 			},
@@ -365,9 +365,9 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 		// 1. taskOverride
 		const s1 = resolveModelAndEffort(
 			DEFAULT_ORCHESTRATION_CONFIG,
-			'opencode',
-			'dispatcher',
-			'gpt-6-luna',
+			'antigravity',
+			'scout',
+			'gemini-4-hydrogen',
 			{ taskOverride: 'xhigh', entryEffort: 'low' },
 		);
 		assert.equal(s1.source, 'task_override');
@@ -376,9 +376,9 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 		// 2. entryEffort (from roleProfile.models entry)
 		const s2 = resolveModelAndEffort(
 			DEFAULT_ORCHESTRATION_CONFIG,
-			'opencode',
-			'dispatcher',
-			'gpt-6-luna',
+			'antigravity',
+			'scout',
+			'gemini-4-hydrogen',
 		);
 		assert.equal(s2.source, 'entry_effort');
 		assert.equal(s2.effort, 'low');
@@ -395,13 +395,8 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 
 		// 4. roleProfile.effort (when model not in by_model and no entryEffort)
 		const cfgNoByModel = deepMergeOrchestration(DEFAULT_ORCHESTRATION_CONFIG, {});
-		delete cfgNoByModel.effort.by_model['claude-sonnet-5-5'];
-		const s4 = resolveModelAndEffort(
-			cfgNoByModel,
-			'claude-code',
-			'implementer',
-			'claude-sonnet-5-5',
-		);
+		delete cfgNoByModel.effort.by_model['claude-opus-5-5'];
+		const s4 = resolveModelAndEffort(cfgNoByModel, 'claude-code', 'implementer', 'claude-opus-5-5');
 		assert.equal(s4.source, 'role_profile');
 		assert.equal(s4.effort, 'medium');
 
@@ -412,7 +407,7 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 			cfgNoProfileEffort,
 			'claude-code',
 			'implementer',
-			'claude-sonnet-5-5',
+			'claude-opus-5-5',
 		);
 		assert.equal(s5.source, 'by_role_type');
 		assert.equal(s5.effort, 'medium');
@@ -424,7 +419,7 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 			cfgNoRoleType,
 			'claude-code',
 			'implementer',
-			'claude-sonnet-5-5',
+			'claude-opus-5-5',
 		);
 		assert.equal(s6.source, 'by_tier');
 		assert.equal(s6.effort, 'medium');
@@ -437,19 +432,19 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 			cfgDefaultOnly,
 			'claude-code',
 			'implementer',
-			'claude-sonnet-5-5',
+			'claude-opus-5-5',
 		);
 		assert.equal(s7.source, 'default');
 		assert.equal(s7.effort, 'high');
 	});
 
 	it('clamps downward, clamps upward with up-to-min, and maps runtime effort_map', () => {
-		// Downward clamping: claude-sonnet-5-5 allows [low, medium, high, xhigh]
+		// Downward clamping: claude-opus-5-5 allows [low, medium, high, xhigh]
 		const down = resolveModelAndEffort(
 			DEFAULT_ORCHESTRATION_CONFIG,
 			'claude-code',
 			'implementer',
-			'claude-sonnet-5-5',
+			'claude-opus-5-5',
 			{ taskOverride: 'max' },
 		);
 		assert.equal(down.requestedEffort, 'max');
@@ -496,28 +491,28 @@ describe('runtimeCatalog and Layer 2 live catalog filtering', () => {
 		const ocOut = `
 # Available models
 \u001b[32mopencode-go/deepseek-v4.1-flash\u001b[0m
-opencode-go/glm-5.3-flash [thinking, images]
+opencode-go/muse-spark-1.3-contributor [thinking]
 anthropic/claude-haiku-5-5
 `;
 		const ocParsed = parseOpencodeModelsOutput(ocOut);
 		assert.deepEqual(
 			ocParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'glm-5.3-flash', 'claude-haiku-5-5'],
+			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-haiku-5-5'],
 		);
 		assert.equal(ocParsed[0].provider, 'opencode-go');
-		assert.deepEqual(ocParsed[1].capabilities, ['thinking', 'images']);
+		assert.deepEqual(ocParsed[1].capabilities, ['thinking']);
 
 		const piOut = `
 provider      model                       context  max-out  thinking  images
 ------------  --------------------------  -------  -------  --------  ------
 opencode-go   deepseek-v4.1-flash         128K     16K      yes       no
 opencode-go   muse-spark-1.3-contributor  200K     32K      yes       no
-anthropic     claude-sonnet-5-5           200K     64K      yes       yes
+anthropic     claude-opus-5-5           200K     64K      yes       yes
 `;
 		const piParsed = parsePiModelsOutput(piOut);
 		assert.deepEqual(
 			piParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-sonnet-5-5'],
+			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-opus-5-5'],
 		);
 		assert.equal(piParsed[0].contextWindow, 128_000);
 		assert.deepEqual(piParsed[0].capabilities, ['thinking']);
@@ -534,7 +529,7 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 				probeCalls += 1;
 				assert.equal(cmd, 'opencode');
 				assert.deepEqual(args, ['models']);
-				return 'opencode-go/glm-5.3-flash\nopencode-go/deepseek-v4.1-flash\n';
+				return 'opencode-go/muse-ember-1.1-free\nopencode-go/deepseek-v4.1-flash\n';
 			},
 		});
 
@@ -542,7 +537,7 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 		assert.ok(first);
 		assert.equal(probeCalls, 1);
 		assert.equal(first.source, 'cli');
-		assert.deepEqual(first.models, ['glm-5.3-flash', 'deepseek-v4.1-flash']);
+		assert.deepEqual(first.models, ['muse-ember-1.1-free', 'deepseek-v4.1-flash']);
 
 		// Second call uses SQLite cache within TTL
 		const second = await provider.getCatalog('opencode');
@@ -575,7 +570,7 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 			roleProfileId: 'scout',
 			preferredRuntime: 'opencode',
 			liveCatalogs: {
-				opencode: ['opencode-go/glm-5.3-flash'],
+				opencode: ['opencode-go/deepseek-v4.1-flash'],
 				'claude-code': [],
 				antigravity: [],
 			},
@@ -584,10 +579,10 @@ anthropic     claude-sonnet-5-5           200K     64K      yes       yes
 		assert.equal(res.ok, true);
 		if (res.ok) {
 			assert.equal(res.selected.runtimeId, 'opencode');
-			assert.equal(res.selected.modelId, 'glm-5.3-flash');
+			assert.equal(res.selected.modelId, 'deepseek-v4.1-flash');
 			assert.equal(
 				res.skipped.some(
-					(s) => s.modelId === 'deepseek-v4.1-flash' && s.reason === 'not_in_live_catalog',
+					(s) => s.modelId === 'muse-ember-1.1-free' && s.reason === 'not_in_live_catalog',
 				),
 				true,
 			);
@@ -757,16 +752,22 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 	it('throws in resolveModelAndEffort on unknown effort or empty allowedEfforts', () => {
 		assert.throws(
 			() =>
-				resolveModelAndEffort(DEFAULT_ORCHESTRATION_CONFIG, 'opencode', 'scout', 'glm-5.3-flash', {
-					taskOverride: 'ultra' as never,
-				}),
+				resolveModelAndEffort(
+					DEFAULT_ORCHESTRATION_CONFIG,
+					'opencode',
+					'scout',
+					'deepseek-v4.1-flash',
+					{
+						taskOverride: 'ultra' as never,
+					},
+				),
 			/Invalid effort level/,
 		);
 
 		const emptyEffortCfg = structuredClone(DEFAULT_ORCHESTRATION_CONFIG);
-		emptyEffortCfg.catalog.models['glm-5.3-flash'].allowedEfforts = [];
+		emptyEffortCfg.catalog.models['deepseek-v4.1-flash'].allowedEfforts = [];
 		assert.throws(
-			() => resolveModelAndEffort(emptyEffortCfg, 'opencode', 'scout', 'glm-5.3-flash'),
+			() => resolveModelAndEffort(emptyEffortCfg, 'opencode', 'scout', 'deepseek-v4.1-flash'),
 			/no allowedEfforts/,
 		);
 	});
@@ -782,10 +783,10 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 
 		const osc = `${String.fromCharCode(27)}]0;opencode${String.fromCharCode(7)}`;
 		const csi = `${String.fromCharCode(27)}[2K`;
-		const parsed = parseOpencodeModelsOutput(`${osc}${csi}opencode-go/glm-5.3-flash\n`);
+		const parsed = parseOpencodeModelsOutput(`${osc}${csi}opencode-go/muse-ember-1.1-free\n`);
 		assert.equal(parsed.length, 1);
 		assert.equal(parsed[0].provider, 'opencode-go');
-		assert.equal(parsed[0].id, 'glm-5.3-flash');
+		assert.equal(parsed[0].id, 'muse-ember-1.1-free');
 	});
 
 	it('honors options.ttlMs exact boundary, forceRefresh stale fallback, non-caching empty probes, env sanitization, and onProbeError', async () => {
@@ -798,7 +799,7 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 			ttlMs: 60_000,
 			execProbe: async () => {
 				calls += 1;
-				if (calls === 1) return 'opencode-go/glm-5.3-flash\n';
+				if (calls === 1) return 'opencode-go/muse-ember-1.1-free\n';
 				if (calls === 2) throw new Error('ETIMEDOUT bearer sk-secret-1234567890abcdef');
 				return 'Warning: not logged in\n';
 			},
@@ -830,7 +831,7 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		assert.ok(forcedStale);
 		// Call 3 returned empty/warning -> not cached, cache still holds call 1's model
 		const stillCached = store.getRuntimeCatalogCache('opencode', t0 + 2000);
-		assert.ok(stillCached?.models.includes('glm-5.3-flash'));
+		assert.ok(stillCached?.models.includes('muse-ember-1.1-free'));
 
 		// Sanitized env strips AGENT_HUB_TOKEN and *_KEY/*_TOKEN/*_SECRET
 		const env = buildSanitizedProbeEnv({

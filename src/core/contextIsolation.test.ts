@@ -55,7 +55,7 @@ const SIMULATOR_CFG: HubConfig = {
 			layer: 'subscription',
 			description: 'Simulated primary CLI backend',
 			cmd: 'claude',
-			models: ['claude-sonnet-5-5'],
+			models: ['claude-opus-5-5'],
 			estimatedCostPerCallUsd: 0.01,
 		},
 		'local-simulator': {
@@ -166,9 +166,9 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 		store.recordProvenance({
 			workerRunId: run1.id,
 			taskId: 't-cap-1',
-			model: 'claude-sonnet-5-5',
+			model: 'claude-opus-5-5',
 			family: 'anthropic',
-			tier: 'standard',
+			tier: 'capable',
 			effort: 'medium',
 			runtime: 'claude-code',
 			harness: 'claude-code',
@@ -399,7 +399,7 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 			const prov = store.listProvenance({ taskId: out.task.id });
 			assert.equal(prov.length, runs.length);
 			assert.equal(prov[0]?.family, 'anthropic');
-			assert.equal(prov[0]?.model, 'claude-sonnet-5-5');
+			assert.equal(prov[0]?.model, 'claude-opus-5-5');
 			assert.equal(prov[prov.length - 1]?.agentId, 'local-simulator');
 			assert.ok(
 				(prov[prov.length - 1]?.fallbackChain.length ?? 0) >= 1,
