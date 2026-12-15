@@ -375,6 +375,8 @@ export interface ExecutorBackendConfig {
 	unsetEnv?: string[];
 	env?: Record<string, string>;
 	allowWriteDirs?: string[];
+	/** Preferred OS sandbox backend when the requested sandbox mode is "auto" (falls back to autoPreference when unavailable). */
+	sandboxPreference?: SandboxBackendId;
 	allowLocalBinding?: boolean;
 	/** Lets srt reach trustd so Go/Security-framework CLIs can verify its MITM CA (macOS). */
 	enableWeakerNetworkIsolation?: boolean;

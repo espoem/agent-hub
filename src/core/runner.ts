@@ -555,6 +555,7 @@ async function runCliAgent(
 		? wrapWithSandbox(cfg.cmd, finalArgs, {
 				workDir: req.cwd,
 				sandbox: req.sandbox ?? sandboxConfig.defaultMode ?? defaults.sandbox,
+				preferredBackend: cfg.sandboxPreference,
 				allowWriteDirs: cfg.allowWriteDirs ?? [],
 				extraAllowedDomains: cfg.allowedDomains ?? [],
 				allowLocalBinding: Boolean(cfg.warm || cfg.allowLocalBinding),

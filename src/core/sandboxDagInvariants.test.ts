@@ -9,6 +9,7 @@ import {
 	buildSrtSettings,
 	DEFAULT_SANDBOX_CONFIG,
 	previewSandboxInvocation,
+	probeSandboxBackends,
 	wrapWithSandbox,
 } from './sandbox';
 import { HubStore, loadConfig } from './store';
@@ -146,6 +147,63 @@ describe('Sandbox srt/seatbelt & DAG route invariants (dag-6b3a986a regression p
 				false,
 				'undeclared arbitrary host must remain blocked',
 			);
+		}
+	});
+
+	it('seatbelt profile allows PTY devices and backend inference egress under localhost-only/deny-all', () => {
+		// Regression (2026-12-15): agy terminal tool failed with
+		// "failed to create PTY: operation not permitted" inside both srt and
+		// the hub seatbelt profile, which denied writes outside its allowlist
+		// (no /dev/ptmx). Localhost-only seatbelt rules also denied the
+		// harness inference endpoints agy validates models against.
+		const localhostOnly = buildSeatbeltProfile(
+			'/tmp/demo-ws',
+			['~/.gemini'],
+			{ mode: 'localhost-only' },
+			{ extraAllowedDomains: ['*.googleapis.com'] },
+		);
+		assert.match(localhostOnly, /\/dev\/ptmx/);
+		assert.match(localhostOnly, /\/dev\/ttys\[0-9\]\+/);
+		assert.match(localhostOnly, /allowlist-policy: \*\.googleapis\.com/);
+		// DNS resolves via the local mDNSResponder unix socket; denying it
+		// makes agy model validation fail before any output is produced.
+		assert.match(localhostOnly, /local unix-socket/);
+
+		const denyAll = buildSeatbeltProfile(
+			'/tmp/demo-ws',
+			[],
+			{ mode: 'deny-all' },
+			{ extraAllowedDomains: ['*.googleapis.com'] },
+		);
+		assert.match(denyAll, /allowlist-policy: \*\.googleapis\.com/);
+
+		const strictDenyAll = buildSeatbeltProfile(
+			'/tmp/demo-ws',
+			[],
+			{ mode: 'deny-all', allowInferenceEgress: false },
+			{ extraAllowedDomains: ['*.googleapis.com'] },
+		);
+		assert.doesNotMatch(strictDenyAll, /allowlist-policy:/);
+	});
+
+	it('honors the antigravity sandboxPreference under auto when the preferred backend is available', () => {
+		const antigravity = cfg.backends.antigravity;
+		assert.equal(antigravity?.sandboxPreference, 'seatbelt');
+		const seatbeltProbe = probeSandboxBackends().find((p) => p.id === 'seatbelt');
+		const wrapped = wrapWithSandbox('agy', ['-p', 'ping'], {
+			workDir: '/tmp/demo-ws',
+			sandbox: 'auto',
+			preferredBackend: antigravity.sandboxPreference,
+			persistSrtSettings: false,
+		});
+		try {
+			if (seatbeltProbe?.enabled && seatbeltProbe.available && seatbeltProbe.supportedOnPlatform) {
+				assert.equal(wrapped.sandboxUsed, 'seatbelt');
+			} else {
+				assert.notEqual(wrapped.sandboxUsed, 'seatbelt');
+			}
+		} finally {
+			wrapped.cleanup?.();
 		}
 	});
 

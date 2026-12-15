@@ -285,7 +285,12 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		'low',
 	]);
 
-	// Antigravity uses official agy CLI --model / --effort flags without custom wrapper flags
+	// Antigravity uses official agy CLI --model flag without custom wrapper flags.
+	// No --effort: current agy rejects bare model IDs combined with --effort
+	// ("--effort is not supported for model ..."); effort variants are encoded
+	// in suffixed model IDs (gemini-4-hydrogen-medium), which the catalog does
+	// not yet emit, so the backend declares no effortArgs and agy applies its
+	// default effort for the bare model.
 	const agyArgs = buildBackendCliArgs({
 		backendId: 'antigravity',
 		cfg: cfg.backends.antigravity,
@@ -294,6 +299,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		readOnly: true,
 		canNest: false,
 	});
+	// readOnly runs additionally carry --mode plan so agy cannot write.
 	assert.deepEqual(agyArgs, [
 		'-p',
 		'design',
@@ -301,8 +307,8 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		'text',
 		'--model',
 		'gemini-4-neon',
-		'--effort',
-		'high',
+		'--mode',
+		'plan',
 	]);
 
 	// 3. Thinking-gated API reasoning payload (`hy4-flash` has capabilities: [])
