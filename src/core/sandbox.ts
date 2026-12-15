@@ -529,11 +529,39 @@ function sanitizeDomainPatterns(domains: string[] = []): string[] {
 	];
 }
 
-export function buildSeatbeltNetworkRules(networkPolicy?: SandboxNetworkPolicy): string[] {
+export function buildSeatbeltNetworkRules(
+	networkPolicy?: SandboxNetworkPolicy,
+	extraAllowedDomains: string[] = [],
+): string[] {
 	const mode = networkPolicy?.mode ?? 'unrestricted';
 	if (mode === 'unrestricted') return [];
+	// SBPL cannot filter outbound connections by hostname, so (like the
+	// allowlist branch below) declared backend inference domains are carried
+	// as policy comments on a wildcard outbound allowance. This mirrors
+	// buildSrtSettings: deny-all/localhost-only still reach the dispatched
+	// harness's own control-plane endpoints unless allowInferenceEgress is
+	// explicitly false.
+	const inferenceHosts =
+		networkPolicy?.allowInferenceEgress === false
+			? []
+			: sanitizeDomainPatterns(extraAllowedDomains);
+	const inferenceRules = inferenceHosts.map(
+		(host) => `(allow network-outbound (remote ip "*:*")) ; allowlist-policy: ${escapeSbpl(host)}`,
+	);
+	// DNS on macOS resolves through the local mDNSResponder unix socket;
+	// without this allowance "(deny network*)" makes getaddrinfo fail and
+	// CLIs that validate models/endpoints at startup (agy) exit before
+	// producing output.
+	const unixSocketRule = '(allow network* (local unix-socket))';
 	if (mode === 'deny-all') {
-		return ['(deny network*)'];
+		if (inferenceRules.length === 0) return ['(deny network*)'];
+		return [
+			'(deny network*)',
+			'(allow network* (local ip "localhost:*"))',
+			'(allow network* (remote ip "localhost:*"))',
+			unixSocketRule,
+			...inferenceRules,
+		];
 	}
 	if (mode === 'localhost-only') {
 		// SBPL network addresses accept only "*" or "localhost" — a literal
@@ -542,6 +570,8 @@ export function buildSeatbeltNetworkRules(networkPolicy?: SandboxNetworkPolicy):
 			'(deny network*)',
 			'(allow network* (local ip "localhost:*"))',
 			'(allow network* (remote ip "localhost:*"))',
+			unixSocketRule,
+			...inferenceRules,
 		];
 	}
 	const hosts = sanitizeAllowedHosts(networkPolicy?.allowedHosts ?? ['localhost', '127.0.0.1']);
@@ -549,6 +579,7 @@ export function buildSeatbeltNetworkRules(networkPolicy?: SandboxNetworkPolicy):
 		'(deny network*)',
 		'(allow network* (local ip "localhost:*"))',
 		'(allow network* (remote ip "localhost:*"))',
+		unixSocketRule,
 	];
 	for (const host of hosts) {
 		if (host === 'localhost' || host === '127.0.0.1') continue;
@@ -556,13 +587,15 @@ export function buildSeatbeltNetworkRules(networkPolicy?: SandboxNetworkPolicy):
 			`(allow network-outbound (remote ip "*:*")) ; allowlist-policy: ${escapeSbpl(host)}`,
 		);
 	}
-	return rules;
+	rules.push(...inferenceRules);
+	return [...new Set(rules)];
 }
 
 export function buildSeatbeltProfile(
 	workDir: string,
 	extraWriteDirs: string[] = [],
 	networkPolicy?: SandboxNetworkPolicy,
+	opts?: { extraAllowedDomains?: string[] },
 ): string {
 	const home = safeRealpath(homedir());
 	const realWork = safeRealpath(workDir);
@@ -599,10 +632,13 @@ export function buildSeatbeltProfile(
 	return [
 		'(version 1)',
 		'(allow default)',
-		...buildSeatbeltNetworkRules(networkPolicy),
+		...buildSeatbeltNetworkRules(networkPolicy, opts?.extraAllowedDomains ?? []),
 		denyReads.length > 0 ? `(deny file-read* ${denyReads.join(' ')})` : '',
 		'(deny file-write*)',
-		`(allow file-write* (literal "/dev/null") (literal "/dev/tty") ${allowWrites.join(' ')})`,
+		// PTY devices: CLI terminal tools (agy run_command) allocate a
+		// pty master (/dev/ptmx) and slave (/dev/ttysN, /dev/ptypN); without
+		// these allowances openpty fails with EPERM inside the sandbox.
+		`(allow file-write* (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ptmx$") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/ptyp[0-9]+$") ${allowWrites.join(' ')})`,
 	]
 		.filter(Boolean)
 		.join('\n');
@@ -982,6 +1018,8 @@ export function wrapWithSandbox(
 	opts: {
 		workDir?: string;
 		sandbox?: SandboxMode;
+		/** Backend preferred when sandbox is "auto" (e.g. seatbelt for CLIs whose terminal tool needs PTY allocation that srt's profile denies); falls back to autoPreference when unavailable. */
+		preferredBackend?: SandboxBackendId;
 		allowWriteDirs?: string[];
 		extraAllowedDomains?: string[];
 		allowLocalBinding?: boolean;
@@ -1005,7 +1043,17 @@ export function wrapWithSandbox(
 	}
 
 	const probes = probeSandboxBackends(cfg);
-	const chosen = resolveEffectiveSandboxBackend(requested, cfg, probes);
+	const preferredProbe = opts.preferredBackend
+		? probes.find((p) => p.id === opts.preferredBackend)
+		: undefined;
+	const chosen =
+		requested === 'auto'
+		&& opts.preferredBackend
+		&& preferredProbe?.enabled
+		&& preferredProbe.available
+		&& preferredProbe.supportedOnPlatform
+			? opts.preferredBackend
+			: resolveEffectiveSandboxBackend(requested, cfg, probes);
 	if (chosen === 'none') {
 		return { cmd, args, sandboxUsed: 'none', networkQuarantine: netMode };
 	}
@@ -1068,6 +1116,9 @@ export function wrapWithSandbox(
 			opts.workDir,
 			opts.allowWriteDirs ?? [],
 			opts.networkPolicy,
+			{
+				extraAllowedDomains: opts.extraAllowedDomains,
+			},
 		);
 		return {
 			cmd: '/usr/bin/sandbox-exec',
@@ -1205,7 +1256,9 @@ export function previewSandboxInvocation(opts: {
 	}
 
 	if (targetBackend === 'seatbelt') {
-		const profile = buildSeatbeltProfile(workDir, opts.allowWriteDirs ?? [], netPolicy);
+		const profile = buildSeatbeltProfile(workDir, opts.allowWriteDirs ?? [], netPolicy, {
+			extraAllowedDomains: opts.extraAllowedDomains,
+		});
 		const argv = ['/usr/bin/sandbox-exec', '-p', '<SBPL_PROFILE>', sampleCmd, ...sampleArgs];
 		return {
 			requestedMode: opts.mode,
