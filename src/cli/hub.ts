@@ -449,25 +449,22 @@ async function main(): Promise<void> {
 			);
 			app.post('/mcp', httpRateLimit, async (req, res) => {
 				const runToken = req.header('x-agent-hub-run-token')?.trim();
-				if (runToken) {
-					const activeLease = defaultLeaseRegistry.validateToken(runToken);
-					if (!activeLease) {
-						res.status(401).json({
-							jsonrpc: '2.0',
-							id: null,
-							error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
-						});
-						return;
-					}
-					await handleMcpHttpRequest(req, res, baseUrl, { activeLease, toolLock });
+				const activeLease = runToken ? defaultLeaseRegistry.validateToken(runToken) : null;
+				if (runToken && !activeLease) {
+					res.status(401).json({
+						jsonrpc: '2.0',
+						id: null,
+						error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
+					});
 					return;
 				}
-				if (!verifyBearerToken(req)) {
+				const bearerAuthorized = verifyBearerToken(req);
+				if (!activeLease && !bearerAuthorized) {
 					res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 					res.status(401).json({ error: 'Unauthorized.' });
 					return;
 				}
-				await handleMcpHttpRequest(req, res, baseUrl, { toolLock });
+				await handleMcpHttpRequest(req, res, baseUrl, { activeLease, toolLock });
 			});
 			mountA2aRoutes(app, baseUrl);
 			app.use(

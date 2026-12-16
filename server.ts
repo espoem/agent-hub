@@ -1579,29 +1579,26 @@ async function startServer() {
 	// --- Latest MCP Streamable HTTP Endpoint (/mcp) ---
 	app.post('/mcp', apiRateLimit, async (req, res) => {
 		const runToken = req.header('x-agent-hub-run-token')?.trim();
-		if (runToken) {
-			const activeLease = defaultLeaseRegistry.validateToken(runToken);
-			if (!activeLease) {
-				const rpcId =
-					typeof req.body === 'object' && req.body !== null && 'id' in req.body
-						? ((req.body as { id?: unknown }).id ?? null)
-						: null;
-				res.status(401).json({
-					jsonrpc: '2.0',
-					id: rpcId,
-					error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
-				});
-				return;
-			}
-			await handleMcpHttpRequest(req, res, publicUrl, { activeLease, toolLock });
+		const activeLease = runToken ? defaultLeaseRegistry.validateToken(runToken) : null;
+		if (runToken && !activeLease) {
+			const rpcId =
+				typeof req.body === 'object' && req.body !== null && 'id' in req.body
+					? ((req.body as { id?: unknown }).id ?? null)
+					: null;
+			res.status(401).json({
+				jsonrpc: '2.0',
+				id: rpcId,
+				error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
+			});
 			return;
 		}
-		if (!verifyBearerToken(req)) {
+		const bearerAuthorized = verifyBearerToken(req);
+		if (!activeLease && !bearerAuthorized) {
 			res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 			res.status(401).json({ error: 'Unauthorized.' });
 			return;
 		}
-		await handleMcpHttpRequest(req, res, publicUrl, { toolLock });
+		await handleMcpHttpRequest(req, res, publicUrl, { activeLease, toolLock });
 	});
 
 	// --- A2A HTTP + SSE + Agent Card ---
