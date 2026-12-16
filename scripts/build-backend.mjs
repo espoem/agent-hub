@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = resolve(rootDir, 'dist-server');
 
-mkdirSync(outDir, { recursive: true });
+mkdirSync(resolve(outDir, 'config'), { recursive: true });
+copyFileSync(resolve(rootDir, 'config/mcp-lock.json'), resolve(outDir, 'config/mcp-lock.json'));
 
 await Promise.all([
 	build({

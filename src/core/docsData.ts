@@ -112,6 +112,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 			'A single local singleton daemon (daemon.lock with 0600 permissions, Node.js >= 26 + Express 5 + SQLite WAL) serves the Web UI, MCP, MCP Apps, and A2A; --mcp and --acp act as thin bridge clients over the same FIFO queue.',
 			'All /api/* routes (except /api/health), /mcp, and /a2a are protected by an optional Bearer token (AGENT_HUB_TOKEN); the local server binds to 127.0.0.1 by default and validates inputs with Zod.',
 			'DLP secret redaction and the cryptographic SHA-256 hash chain are applied centrally on writes to memory and the unified event log.',
+			'The local HTTP perimeter rejects unlisted Host and Origin headers with 403 before body parsing/store access; opaque Origin:null is limited to GET/HEAD of public MCP App assets, exact-match CORS is allowlist-only, MCP tools are pinned by a full-definition SHA-256 lockfile, and Nesting Lease tokens are Ed25519-signed with domain separation.',
 		],
 	},
 	{
@@ -245,7 +246,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   W1 -->|"Failure + abortOnFailure=true"| RB["Rollback: cleanup all wave worktrees + status=rolled-back"]
   W1 -->|"Post-lane audit + High-Risk Triggers"| W2["Wave 2: Verifier / PoLL Jury -> Compact Result Envelope or high_risk_gate"]
 
-  N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrl() HTTPS + block cloud metadata"}
+  N1 -.->|"Optional A2A federation"| FED{"assertSafeFederationUrlResolved() HTTPS + private/reserved block + pinned IP"}
   FED -->|"Bearer from process.env[authEnvVar]"| REM["Remote Agent Hub (/a2a message/send)"]
   REM -->|"Timeout / error"| LOC["Automatic local fallback (local runner)"]`,
 		keyTakeaways: [

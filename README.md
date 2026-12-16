@@ -29,7 +29,7 @@ bun install
 npm run dev
 ```
 
-Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` outside `/api/health`, `/mcp`, and `/a2a`), `OPENROUTER_API_KEY` (for `openrouter-free`), `OPENCODE_PASSWORD` (shared password for the `opencode` warm daemon on `127.0.0.1:4096`), `PORT` / `AGENT_HUB_PORT`, `AGENT_HUB_HOST`, `AGENT_HUB_HOME`, and `AGENT_HUB_DB`. See [.env.example](.env.example) and [Operations runbook](docs/RUNBOOK.md) for all environment variables.
+Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` outside `/api/health`, `/mcp`, and `/a2a`), `AGENT_HUB_ALLOWED_HOSTS` (exact `host[:port]` allowlist for non-loopback `Host` headers; wildcard binds do not add hosts), `AGENT_HUB_ALLOWED_ORIGINS` (exact browser origins admitted by the perimeter and exact-match CORS; `Origin: null` is limited to GET/HEAD of public MCP App assets), `OPENROUTER_API_KEY` (for `openrouter-free`), `OPENCODE_PASSWORD` (shared password for the `opencode` warm daemon on `127.0.0.1:4096`), `PORT` / `AGENT_HUB_PORT`, `AGENT_HUB_HOST`, `AGENT_HUB_HOME`, and `AGENT_HUB_DB`. See [.env.example](.env.example) and [Operations runbook](docs/RUNBOOK.md) for all environment variables.
 
 ## Scripts and CLI
 
@@ -37,10 +37,11 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 | :--- | :--- |
 | `npm run dev` | Start Express 5 and Vite development server (`tsx server.ts`) |
 | `npm run format` | Format codebase with Oxfmt tab indentation (`oxfmt --write .`) |
-| `npm run lint` | Run TypeScript type checking, Oxlint linting, and Oxfmt check (`tsc --noEmit && oxlint . && oxfmt --check .`) |
-| `npm test` | Run core tests (`tsx --test src/core/*.test.ts`) |
+| `npm run lint` | Run TypeScript type checking, Oxlint linting, and Oxfmt check (`node scripts/run-lint.mjs`) |
+| `npm test` | Run core tests (`node scripts/run-tests.mjs`) |
 | `npm run build` | Build frontend (`dist/`) and backend (`dist-server/`) |
 | `npm run start:prod` | Run compiled production server (`NODE_ENV=production node dist-server/server.mjs`) |
+| `npm run mcp-lock` | Regenerate the reviewed MCP tool-definition lockfile (`config/mcp-lock.json`) from the SDK-advertised `tools/list` output after an intentional tool change |
 | `npm run hub -- --start` | Start the singleton daemon |
 | `npm run hub -- --status` | Check daemon status |
 | `npm run hub -- --stop` | Stop the singleton daemon |
@@ -65,5 +66,6 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 - [ADR-0001](docs/adr/0001-orchestrating-integration-and-coordinator-context-isolation.md): Orchestration integration, **Model Catalog**, **Context Firewall**, and retirement criteria.
 - [Orchestrating cutover runbook](docs/ORCHESTRATING_CUTOVER.md): Automated **Parity Exit Gate** and **Dual-Run Shadow Verification** checklist.
 - [Architecture](docs/ARCHITECTURE.md): System layers, transports, SQLite WAL schema, sandbox backends, DAG orchestrator, and security model.
+- [Control-plane pattern matrix](docs/CONTROL_PLANE_MATRIX.md): Pattern-by-pattern gap decisions for Batches 8 & 9, including the local perimeter, Ed25519 capability tokens, DNS-resolved federation SSRF guard, and pinned MCP tool lockfile.
 - [User guide](docs/USER_GUIDE.md): Web UI sections, harness setup, sandbox configuration, hunk review, DAG runs, **Best-of-N Runs**, A2A federation, and `.ahub` memory bundles.
 - [Operations runbook](docs/RUNBOOK.md): Environment requirements, production procedures, backups, SQLite v2/v3 rollback, token rotation, and incident playbooks.

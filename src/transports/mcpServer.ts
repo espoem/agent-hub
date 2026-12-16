@@ -5,6 +5,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
+	CallToolRequestSchema,
+	ListToolsRequestSchema,
 	SubscribeRequestSchema,
 	UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -23,6 +25,13 @@ import {
 import { runBestOfN } from '../core/bestOfN';
 import { DagNodeSpecSchema, executeDagPlan } from '../core/dag';
 import { HarnessIdSchema, toErrorMessage } from '../core/errors';
+import {
+	loadMcpToolLock,
+	McpToolLockError,
+	type McpToolLockManifest,
+	verifyMcpToolAgainstLock,
+	verifyMcpToolCatalogAgainstLock,
+} from '../core/mcpToolLock';
 import { assertCanNest, defaultLeaseRegistry, type VerifiedLease } from '../core/nestingLease';
 import { ContextModeSchema, ExecutionRouteSchema } from '../core/orchestrationConfig';
 import { parseUnifiedDiffHunks } from '../core/patchReview';
@@ -230,12 +239,33 @@ function compactEnvelopeToolResult(envelope: RootTaskEnvelope, isError = false) 
 	};
 }
 
+export interface CreateMcpServerOptions {
+	activeLease?: VerifiedLease | null;
+	/** Lock manifest to enforce; defaults to the checked-in config/mcp-lock.json. Null is allowed only with collectToolDefinitions. */
+	toolLock?: McpToolLockManifest | null;
+	/** Generation-only collector: receives the exact SDK-advertised tool definitions from tools/list. */
+	collectToolDefinitions?: (tools: unknown[]) => void;
+}
+
+function extractAdvertisedTools(result: unknown): unknown[] {
+	const tools =
+		result && typeof result === 'object' ? (result as { tools?: unknown }).tools : undefined;
+	return Array.isArray(tools) ? tools : [];
+}
+
 export function createAgentHubMcpServer(
 	publicBaseUrl = 'http://localhost:3000',
-	options: { activeLease?: VerifiedLease | null } = {},
+	options: CreateMcpServerOptions = {},
 ): McpServer {
+	const toolLock = options.toolLock === undefined ? loadMcpToolLock() : options.toolLock;
+	if (!toolLock && !options.collectToolDefinitions) {
+		throw new McpToolLockError(
+			'MCP_TOOL_LOCK_INVALID',
+			'MCP tool lock verification cannot be disabled without a definition collector.',
+		);
+	}
 	const sessionKey = `mcp-${randomUUID().slice(0, 8)}`;
-	const subscribedUris = subscriptionRegistry.registerSession(sessionKey);
+	let subscribedUris: Set<string> | null = null;
 
 	const server = new McpServer(
 		{
@@ -252,39 +282,93 @@ export function createAgentHubMcpServer(
 		},
 	);
 
+	// Enforce the pinned lock at the MCP protocol boundary (tools/list and tools/call)
+	// instead of patching individual registration helpers. This covers server.tool(),
+	// registerTool(), and RegisteredTool.update/enable/disable/remove drift.
+	let rawListToolsHandler: ((request: unknown, extra: unknown) => unknown) | null = null;
+	const lowLevelServer = server.server as unknown as {
+		setRequestHandler: (schema: unknown, handler: (...args: unknown[]) => unknown) => void;
+	};
+	const originalSetRequestHandler = lowLevelServer.setRequestHandler.bind(lowLevelServer);
+	const assertLockedCatalog = (tools: unknown[]) => {
+		if (!toolLock) return;
+		const verified = verifyMcpToolCatalogAgainstLock(tools, toolLock);
+		if (!verified.ok) {
+			throw new McpToolLockError(verified.code, verified.message);
+		}
+	};
+	const readAdvertisedTools = (request: unknown, extra: unknown): unknown[] => {
+		if (!rawListToolsHandler) {
+			throw new McpToolLockError(
+				'MCP_TOOL_LOCK_INVALID',
+				'MCP server has no tools/list handler; refusing to expose unpinned tools.',
+			);
+		}
+		const result = rawListToolsHandler(request, extra);
+		if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+			throw new McpToolLockError(
+				'MCP_TOOL_LOCK_INVALID',
+				'Advertised MCP tools/list handler unexpectedly returned a promise.',
+			);
+		}
+		return extractAdvertisedTools(result);
+	};
+	lowLevelServer.setRequestHandler = (
+		schema: unknown,
+		handler: (...args: unknown[]) => unknown,
+	) => {
+		if (schema === ListToolsRequestSchema) {
+			rawListToolsHandler = handler;
+			return originalSetRequestHandler(schema, (request: unknown, extra: unknown) => {
+				const result = handler(request, extra);
+				if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+					return (result as Promise<unknown>).then((resolved) => {
+						assertLockedCatalog(extractAdvertisedTools(resolved));
+						return resolved;
+					});
+				}
+				assertLockedCatalog(extractAdvertisedTools(result));
+				return result;
+			});
+		}
+		if (schema === CallToolRequestSchema) {
+			return originalSetRequestHandler(schema, async (request: unknown, extra: unknown) => {
+				const toolName = (request as { params?: { name?: unknown } } | null)?.params?.name;
+				const activeLease = options.activeLease ?? null;
+				if (
+					activeLease
+					&& typeof toolName === 'string'
+					&& !defaultLeaseRegistry.isToolAllowed(activeLease, toolName)
+				) {
+					throw new Error(`Tool "${toolName}" is not permitted for scoped Nesting Lease.`);
+				}
+				if (toolLock && typeof toolName === 'string' && rawListToolsHandler) {
+					const advertised = readAdvertisedTools({ method: 'tools/list' }, extra).find(
+						(tool) => (tool as { name?: unknown } | null)?.name === toolName,
+					);
+					if (advertised) {
+						const verified = verifyMcpToolAgainstLock(advertised, toolLock);
+						if (!verified.ok) {
+							throw new McpToolLockError(verified.code, verified.message);
+						}
+					}
+				}
+				return handler(request, extra);
+			});
+		}
+		return originalSetRequestHandler(schema, handler);
+	};
+
 	// Bidirectional MCP Resource Subscriptions (explicit subscribe/unsubscribe + cleanup)
 	server.server.setRequestHandler(SubscribeRequestSchema, async (req) => {
-		subscribedUris.add(req.params.uri);
+		subscribedUris?.add(req.params.uri);
 		return {};
 	});
 
 	server.server.setRequestHandler(UnsubscribeRequestSchema, async (req) => {
-		subscribedUris.delete(req.params.uri);
+		subscribedUris?.delete(req.params.uri);
 		return {};
 	});
-
-	const detachEventListener = store.onEvent((evt) => {
-		if (subscribedUris.size === 0) return;
-		const impacted = mapEventTypeToResourceUris(evt.eventType);
-		for (const uri of impacted) {
-			if (subscribedUris.has(uri)) {
-				subscriptionRegistry.recordNotificationPushed();
-				void server.server.sendResourceUpdated({ uri }).catch(() => {
-					// client transport closed
-				});
-			}
-		}
-	});
-
-	let closed = false;
-	const originalClose = server.close.bind(server);
-	server.close = async () => {
-		if (closed) return;
-		closed = true;
-		detachEventListener();
-		subscriptionRegistry.unregisterSession(sessionKey);
-		return originalClose();
-	};
 
 	// 1. Register MCP App Interactive Resource (ui://agent-hub/control-panel.html)
 	// Includes SEP-1865 bare-origin CSP allowlist compatible with Antigravity, Claude Code & Copilot hosts.
@@ -1514,6 +1598,42 @@ export function createAgentHubMcpServer(
 		},
 	);
 
+	const advertisedTools = readAdvertisedTools({ method: 'tools/list' }, undefined);
+	if (options.collectToolDefinitions) {
+		options.collectToolDefinitions(advertisedTools);
+	}
+	if (toolLock) {
+		const verified = verifyMcpToolCatalogAgainstLock(advertisedTools, toolLock);
+		if (!verified.ok) {
+			throw new McpToolLockError(verified.code, verified.message);
+		}
+	}
+
+	// Attach session/listener state only after all registrations and lock checks pass,
+	// so failed construction leaks no subscription session or store listener.
+	subscribedUris = subscriptionRegistry.registerSession(sessionKey);
+	const detachEventListener = store.onEvent((evt) => {
+		if (!subscribedUris || subscribedUris.size === 0) return;
+		const impacted = mapEventTypeToResourceUris(evt.eventType);
+		for (const uri of impacted) {
+			if (subscribedUris.has(uri)) {
+				subscriptionRegistry.recordNotificationPushed();
+				void server.server.sendResourceUpdated({ uri }).catch(() => {
+					// client transport closed
+				});
+			}
+		}
+	});
+	let closed = false;
+	const originalClose = server.close.bind(server);
+	server.close = async () => {
+		if (closed) return;
+		closed = true;
+		detachEventListener();
+		subscriptionRegistry.unregisterSession(sessionKey);
+		return originalClose();
+	};
+
 	return server;
 }
 
@@ -1531,28 +1651,35 @@ export async function handleMcpHttpRequest(
 	req: Request,
 	res: Response,
 	publicBaseUrl: string,
-	options: { activeLease?: VerifiedLease | null } = {},
+	options: { activeLease?: VerifiedLease | null; toolLock?: McpToolLockManifest } = {},
 ): Promise<void> {
 	const activeLease = options.activeLease ?? null;
 	if (activeLease && typeof req.body === 'object' && req.body !== null) {
-		const rpc = req.body as { id?: unknown; method?: string; params?: { name?: string } };
-		if (rpc.method === 'tools/call') {
-			const toolName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
-			if (!defaultLeaseRegistry.isToolAllowed(activeLease, toolName)) {
-				res.status(403).json({
-					jsonrpc: '2.0',
-					id: rpc.id ?? null,
-					error: {
-						code: -32003,
-						message: `Tool "${toolName}" is not permitted for scoped Nesting Lease.`,
-					},
-				});
-				return;
+		const entries = Array.isArray(req.body) ? req.body : [req.body];
+		for (const entry of entries) {
+			if (!entry || typeof entry !== 'object') continue;
+			const rpc = entry as { id?: unknown; method?: string; params?: { name?: string } };
+			if (rpc.method === 'tools/call') {
+				const toolName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
+				if (!defaultLeaseRegistry.isToolAllowed(activeLease, toolName)) {
+					res.status(403).json({
+						jsonrpc: '2.0',
+						id: rpc.id ?? null,
+						error: {
+							code: -32003,
+							message: `Tool "${toolName}" is not permitted for scoped Nesting Lease.`,
+						},
+					});
+					return;
+				}
 			}
 		}
 	}
 
-	const server = createAgentHubMcpServer(publicBaseUrl, { activeLease });
+	const server = createAgentHubMcpServer(publicBaseUrl, {
+		activeLease,
+		...(options.toolLock ? { toolLock: options.toolLock } : {}),
+	});
 	const transport = new StreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 	});

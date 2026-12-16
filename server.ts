@@ -41,7 +41,16 @@ import {
 } from './src/core/federation';
 import { buildOtlpTraceExport, evaluatePredictiveQuota } from './src/core/finops';
 import { listHarnessConfigs } from './src/core/harnesses';
+import { loadMcpToolLock } from './src/core/mcpToolLock';
 import { defaultLeaseRegistry } from './src/core/nestingLease';
+import {
+	createLocalCorsMiddleware,
+	createLocalPerimeterGuard,
+	createLocalPerimeterPolicy,
+	isWildcardBindHost,
+	parseAllowedHosts,
+	parseAllowedOrigins,
+} from './src/core/perimeter';
 import {
 	ContextModeSchema,
 	EffortLevelSchema,
@@ -329,6 +338,18 @@ async function startServer() {
 	const isProd = process.env.NODE_ENV === 'production';
 	const hubPaths = resolveHubPaths({ env: process.env });
 
+	// Validate the MCP tool lockfile eagerly; a drifted/missing manifest must fail
+	// startup instead of surfacing only on the first /mcp request.
+	let toolLock: ReturnType<typeof loadMcpToolLock>;
+	try {
+		toolLock = loadMcpToolLock();
+	} catch (err) {
+		process.stderr.write(
+			`[agent-hub] MCP tool lock check failed: ${err instanceof Error ? err.message : String(err)}\n`,
+		);
+		process.exit(1);
+	}
+
 	// Enforce at most ONE central server instance per Agent Hub home via atomic PID lockfile
 	const daemonLock = acquireDaemonLock(hubPaths.lockPath, {
 		pid: process.pid,
@@ -347,6 +368,24 @@ async function startServer() {
 	store.seedInitialDataIfEmpty();
 
 	const app = express();
+
+	// Local perimeter gate runs before body parsing, rate limiting and any store access.
+	// Rejects DNS-rebinding Host headers and non-allowlisted browser Origins.
+	const localPerimeter = createLocalPerimeterPolicy({
+		port,
+		bindHost,
+		publicUrl,
+		allowedOrigins: parseAllowedOrigins(process.env.AGENT_HUB_ALLOWED_ORIGINS),
+		allowedHosts: parseAllowedHosts(process.env.AGENT_HUB_ALLOWED_HOSTS),
+	});
+	if (isWildcardBindHost(bindHost) && !localPerimeter.allowsExternalHost) {
+		console.warn(
+			'[agent-hub] Bound to a wildcard address without APP_URL or AGENT_HUB_ALLOWED_HOSTS; remote requests will be rejected with 403 until an explicit Host is configured.',
+		);
+	}
+	app.use(createLocalPerimeterGuard(localPerimeter));
+	app.use(createLocalCorsMiddleware(localPerimeter));
+
 	app.use(express.json({ limit: '2mb' }));
 
 	const httpRateLimit = rateLimit({
@@ -1554,7 +1593,7 @@ async function startServer() {
 				});
 				return;
 			}
-			await handleMcpHttpRequest(req, res, publicUrl, { activeLease });
+			await handleMcpHttpRequest(req, res, publicUrl, { activeLease, toolLock });
 			return;
 		}
 		if (!verifyBearerToken(req)) {
@@ -1562,7 +1601,7 @@ async function startServer() {
 			res.status(401).json({ error: 'Unauthorized.' });
 			return;
 		}
-		await handleMcpHttpRequest(req, res, publicUrl);
+		await handleMcpHttpRequest(req, res, publicUrl, { toolLock });
 	});
 
 	// --- A2A HTTP + SSE + Agent Card ---

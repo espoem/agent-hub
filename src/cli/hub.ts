@@ -17,6 +17,16 @@ import {
 import { toErrorMessage } from '../core/errors';
 import { buildOtlpTraceExport } from '../core/finops';
 import { listHarnessConfigs } from '../core/harnesses';
+import { loadMcpToolLock } from '../core/mcpToolLock';
+import { defaultLeaseRegistry } from '../core/nestingLease';
+import {
+	createLocalCorsMiddleware,
+	createLocalPerimeterGuard,
+	createLocalPerimeterPolicy,
+	isWildcardBindHost,
+	parseAllowedHosts,
+	parseAllowedOrigins,
+} from '../core/perimeter';
 import { discoverPlugins } from '../core/plugins';
 import { runTaskWithIsolation, warmPool } from '../core/runner';
 import { CronScheduler } from '../core/scheduler';
@@ -370,6 +380,15 @@ async function main(): Promise<void> {
 			return shutdown(0);
 		}
 		case 'http': {
+			let toolLock: ReturnType<typeof loadMcpToolLock>;
+			try {
+				toolLock = loadMcpToolLock();
+			} catch (err) {
+				process.stderr.write(
+					`[agent-hub] MCP tool lock check failed: ${err instanceof Error ? err.message : String(err)}\n`,
+				);
+				return shutdown(1);
+			}
 			const lock = acquireDaemonLock(hubPaths.lockPath, {
 				pid: process.pid,
 				host: opts.host,
@@ -386,6 +405,21 @@ async function main(): Promise<void> {
 			process.on('exit', () => lock.release());
 
 			const app = express();
+			// Same local Host/Origin perimeter as the full server: before body parsing/rate limit.
+			const localPerimeter = createLocalPerimeterPolicy({
+				port: opts.port,
+				bindHost: opts.host,
+				publicUrl: opts.publicUrl || process.env.APP_URL || baseUrl,
+				allowedOrigins: parseAllowedOrigins(process.env.AGENT_HUB_ALLOWED_ORIGINS),
+				allowedHosts: parseAllowedHosts(process.env.AGENT_HUB_ALLOWED_HOSTS),
+			});
+			if (isWildcardBindHost(opts.host) && !localPerimeter.allowsExternalHost) {
+				process.stderr.write(
+					'[agent-hub] Bound to a wildcard address without APP_URL or AGENT_HUB_ALLOWED_HOSTS; remote requests will be rejected with 403 until an explicit Host is configured.\n',
+				);
+			}
+			app.use(createLocalPerimeterGuard(localPerimeter));
+			app.use(createLocalCorsMiddleware(localPerimeter));
 			app.use(express.json({ limit: '2mb' }));
 			const httpRateLimit = rateLimit({
 				windowMs: 60_000,
@@ -414,12 +448,26 @@ async function main(): Promise<void> {
 				}),
 			);
 			app.post('/mcp', httpRateLimit, async (req, res) => {
+				const runToken = req.header('x-agent-hub-run-token')?.trim();
+				if (runToken) {
+					const activeLease = defaultLeaseRegistry.validateToken(runToken);
+					if (!activeLease) {
+						res.status(401).json({
+							jsonrpc: '2.0',
+							id: null,
+							error: { code: -32001, message: 'Invalid or expired X-Agent-Hub-Run-Token lease.' },
+						});
+						return;
+					}
+					await handleMcpHttpRequest(req, res, baseUrl, { activeLease, toolLock });
+					return;
+				}
 				if (!verifyBearerToken(req)) {
 					res.setHeader('WWW-Authenticate', 'Bearer realm="local-agent-hub"');
 					res.status(401).json({ error: 'Unauthorized.' });
 					return;
 				}
-				await handleMcpHttpRequest(req, res, baseUrl);
+				await handleMcpHttpRequest(req, res, baseUrl, { toolLock });
 			});
 			mountA2aRoutes(app, baseUrl);
 			app.use(
