@@ -80,6 +80,18 @@ _Avoid_: Council turn, review chat
 A time-bounded, revocable capability granted exclusively to a durable `orchestrator` **Worker Run** below the leaf depth limit, authorizing scoped child delegation within a bounded subtree budget.
 _Avoid_: Self-reported depth header, ambient parent token
 
+**Capability Token**:
+The Ed25519-signed, domain-separated (`hub-cap:v1:`) wire token representing a **Nesting Lease** with subject, task/root IDs, depth, route, allowed tools, issued-at, and expiry claims.
+_Avoid_: Raw opaque run token, unsigned depth header
+
+**Local Perimeter**:
+The deterministic HTTP boundary that admits only loopback, `APP_URL`, explicitly allowlisted `AGENT_HUB_ALLOWED_HOSTS`, and concrete bind-IP hosts plus exact-match browser origins before body parsing or store access; opaque `Origin: null` is limited to GET/HEAD of public MCP App static assets.
+_Avoid_: Bearer-token-only localhost trust, DNS-rebinding-tolerant bind
+
+**MCP Tool Lock**:
+The checked-in SHA-256 manifest (`config/mcp-lock.json`, version 2) pinning each SDK-advertised MCP tool definition (`name`, `title`, `description`, draft-7 input/output schemas, annotations, execution, `_meta`) under the `hub-mcp-tool-lock:v2:` domain; enforced at `tools/list`/`tools/call` and eager server construction.
+_Avoid_: Unreviewed live tool schema, runtime-only tool description trust
+
 **Working-Tree Invariance**:
 The post-execution guarantee that a read-only **Worker Run** leaves tracked and untracked repository files unchanged, failing closed with exact dirty paths if violated.
 _Avoid_: Silent auto-revert, best-effort read-only prompt

@@ -63,8 +63,10 @@ export interface DaemonStatusSnapshot {
 
 export function getPackageRoot(): string {
 	const here = dirname(fileURLToPath(import.meta.url));
-	// Works both from src/core/daemon.ts and bundled dist-server/*.mjs
-	const candidates = [resolve(here, '../..'), resolve(here, '..'), process.cwd()];
+	// Works both from src/core/daemon.ts (src has no package.json) and bundled
+	// dist-server/*.mjs (its parent is the package root). Prefer the nearer
+	// ancestor so a parent monorepo package.json cannot shadow the real root.
+	const candidates = [resolve(here, '..'), resolve(here, '../..'), process.cwd()];
 	for (const dir of candidates) {
 		if (existsSync(join(dir, 'package.json'))) {
 			return dir;

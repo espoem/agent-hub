@@ -238,12 +238,12 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		backendId: 'claude-sub',
 		cfg: cfg.backends['claude-sub'],
 		prompt: 'check files',
-		candidate: { model: 'claude-sonnet-5-5', runtimeEffort: 'high' },
+		candidate: { model: 'claude-opus-5-5', runtimeEffort: 'high' },
 		readOnly: true,
 		canNest: false,
 	});
 	assert.ok(claudeNonNest.includes('--model'));
-	assert.ok(claudeNonNest.includes('claude-sonnet-5-5'));
+	assert.ok(claudeNonNest.includes('claude-opus-5-5'));
 	assert.ok(claudeNonNest.includes('--effort'));
 	assert.ok(claudeNonNest.includes('--permission-mode'));
 	assert.ok(claudeNonNest.includes('plan'));
@@ -264,9 +264,14 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		backendId: 'opencode-go',
 		cfg: cfg.backends['opencode-go'],
 		prompt: 'implement',
-		candidate: { model: 'glm-5.4', runtimeEffort: 'high' },
+		candidate: { model: 'muse-spark-1.3-contributor', runtimeEffort: 'high' },
 	});
-	assert.deepEqual(opencodeArgs, ['run', '--model', 'opencode-go/glm-5.4', 'implement']);
+	assert.deepEqual(opencodeArgs, [
+		'run',
+		'--model',
+		'opencode-go/muse-spark-1.3-contributor',
+		'implement',
+	]);
 
 	const piArgs = buildBackendCliArgs({
 		backendId: 'pi',
@@ -484,10 +489,10 @@ test('Cross-family independent_review avoids author collision, re-dispatches on 
 		assert.equal(
 			hasAuthorCollision(
 				{
-					model: 'claude-sonnet-5-5',
+					model: 'claude-haiku-5-5',
 					family: 'anthropic',
 					runtime: 'claude-code',
-					tier: 'standard',
+					tier: 'cheap',
 				},
 				{ model: 'claude-opus-5-5', family: 'anthropic', runtime: 'claude-code', tier: 'capable' },
 			),
@@ -622,8 +627,8 @@ test('PoLL blind_eval jury selects >=3 disjoint families, persists review_rounds
 			{
 				jurorId: 'j2',
 				runtime: 'opencode',
-				model: 'glm-5.3-flash',
-				family: 'zhipu',
+				model: 'deepseek-v4.1-flash',
+				family: 'deepseek',
 				tier: 'cheap',
 				candidateLabel: 'Candidate-A',
 				score: 3,

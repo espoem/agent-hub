@@ -208,9 +208,9 @@ test('Parity Criterion 2: Context Firewall strips provenance across independent_
 		s.recordProvenance({
 			workerRunId: run.id,
 			taskId: 'author-task-1',
-			model: 'claude-sonnet-5-5',
+			model: 'claude-opus-5-5',
 			family: 'anthropic',
-			tier: 'standard',
+			tier: 'capable',
 			effort: 'medium',
 			runtime: 'claude-code',
 			harness: 'claude-code',

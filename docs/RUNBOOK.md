@@ -21,7 +21,9 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | `AGENT_HUB_HOST` | `127.0.0.1` | Bind interface (loopback `127.0.0.1` locally; `0.0.0.0` in containerized preview). |
 | `AGENT_HUB_HOME` | *(auto)* | Root directory for `config/agents.json`, SQLite DB, and `daemon.lock` (defaults to local repo or `~/.agent-hub`). |
 | `AGENT_HUB_URL` | `http://127.0.0.1:3000` | Target URL of the central HTTP daemon for thin `--mcp`/`--acp` bridge processes. |
-| `APP_URL` | `http://localhost:3000` | Public URL used when generating harness configs (`agent-hub-http`) and the Agent Card. |
+| `APP_URL` | `http://localhost:3000` | Public URL used when generating harness configs (`agent-hub-http`), the Agent Card, and the perimeter Host/Origin allowlist. |
+| `AGENT_HUB_ALLOWED_HOSTS` | *(empty)* | Comma-separated exact `host[:port]` allowlist for non-loopback deployments. Wildcard binds (`0.0.0.0`/`::`) add no hosts; Cloud Run/LAN operators must set the exact ingress Host here or via `APP_URL` (a warning is logged when neither is set). |
+| `AGENT_HUB_ALLOWED_ORIGINS` | *(empty)* | Comma-separated exact browser Origins admitted by the perimeter and exact-match CORS (no wildcard, no credentials). `Origin: null` is limited to GET/HEAD of `/mcp-app.html` and `/assets/*`. |
 | `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Path to the SQLite WAL database. |
 | `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
 | `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
@@ -52,6 +54,12 @@ node dist-server/cli.mjs --stop
 npm run lint
 npm test
 ```
+
+### Perimeter and federation notes
+
+- **MCP tool lock**: `server.ts` and the headless `--http` daemon validate `config/mcp-lock.json` (version 2, full advertised tool definitions) once before listening and fail startup on a missing/corrupt/drifted manifest. After an intentional tool change run `npm run mcp-lock`; `npm run build` copies the manifest to `dist-server/config/mcp-lock.json`.
+- **Non-loopback exposure**: Binding to `0.0.0.0`/`::` requires `APP_URL` or exact `AGENT_HUB_ALLOWED_HOSTS` entries for every ingress Host; otherwise remote requests receive `403 LOCAL_PERIMETER_DENIED`. Set `AGENT_HUB_TOKEN` and network/reverse-proxy controls before exposing non-loopback listeners. `AGENT_HUB_ALLOWED_ORIGINS` grants exact-match CORS only for the listed origins; opaque `Origin: null` is limited to GET/HEAD of `/mcp-app.html` and `/assets/*`.
+- **Federation peers**: Peer URLs must use HTTPS outside localhost; private/reserved/NAT64/6to4/metadata addresses are rejected and DNS resolution is pinned to the socket. Peers that respond with HTTP redirects (including HTTP→HTTPS/canonical redirects) are rejected intentionally; register the final URL. DNS, connect, headers, and body share the peer `timeoutMs` budget (probe capped at 5 s), and responses are limited to 1 MiB before JSON parsing.
 
 ### Automatic startup
 

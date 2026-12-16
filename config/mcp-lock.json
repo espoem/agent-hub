@@ -1,0 +1,81 @@
+{
+	"version": 2,
+	"domain": "hub-mcp-tool-lock:v2:",
+	"tools": {
+		"best_of_n": {
+			"definitionSha256": "ded5004e8531f04f4904884eec10c024b6ba5f0501be3d7850b0ff3b72fd2c93"
+		},
+		"checkpoint_create": {
+			"definitionSha256": "6430ec234d7f852ac7035021d95b3894daee9d30fcd311d8c1b35788c714628d"
+		},
+		"checkpoint_replay": {
+			"definitionSha256": "e09771142316d44e18cc0e22a129b23250617f5a1b7ccd27a19c6f191992dd32"
+		},
+		"coordinate": {
+			"definitionSha256": "028fbebf70ba2ca8b51ef31b7f823941a6b340f1e0a7f0ac9323c9d1e7b658ae"
+		},
+		"dag_execute": {
+			"definitionSha256": "5cbca0cde8fa41923712ccf3ce4a3b838c95442b2abe70930d5cdccd75da1d9c"
+		},
+		"delegate_agent": {
+			"definitionSha256": "6712c6f3d082e73fd2c329a03ba6886c608c0eedb1f6de271dca995c8da4e8ac"
+		},
+		"delegate_role": {
+			"definitionSha256": "abbe2d6f1bfbaedf5dc1e1cae7622d44324ae58a37d0eb9b1caa1350f22b6cb4"
+		},
+		"event_log_query": {
+			"definitionSha256": "813a8dfd0f56b7cb111dc24955f5d26077015720d11eee3a628a7ca16e25639a"
+		},
+		"federation_peers_list": {
+			"definitionSha256": "5d11361adb2af1eebe415d0d092d2f452f6bad08a038d3a91d9d60dfc9fd1152"
+		},
+		"health_probe": {
+			"definitionSha256": "5166221236ef819a9e5479ad52ff87952c5a20cd184bf71c2101fbdda9c300b4"
+		},
+		"hub_app_state": {
+			"definitionSha256": "c4b8a399e4e9e22439c07960373ef410c8c1c341c674ca393a6c7f71dbf6f12e"
+		},
+		"hub_status": {
+			"definitionSha256": "40ec686f5e4bfd53741da9a27486c47c6edd5a693ec7d932c0c4e87fde0ca3d3"
+		},
+		"memory_detect_stale": {
+			"definitionSha256": "7d8a8d7386d3f891fcef97992ba5e9f28cde3e6c970d391f81c8fc682f13e692"
+		},
+		"memory_hybrid_search": {
+			"definitionSha256": "d60f9b9ac8b967fe4aeb9b1ba8846829382143e1e3f468b0f7418d6f0abe00b2"
+		},
+		"memory_query": {
+			"definitionSha256": "0b89697f5de0e90db08171039a91f030e9fc64a1a8d3078ceec75a00dbd71a35"
+		},
+		"memory_write": {
+			"definitionSha256": "7633c070259f90f36f2193f11a7fdb101e5f35146b18deb1dd8230d3f45fa01d"
+		},
+		"open_control_panel": {
+			"definitionSha256": "13377820689d9b08f50c286e8433d08effbd1362580394948c15dc28131856c9"
+		},
+		"review_patch": {
+			"definitionSha256": "106fc202efba608e431f726729ba72cb4e057a5e01d89379771cad47fc9d4e34"
+		},
+		"routing_policy_evaluate": {
+			"definitionSha256": "d797d24372879e03176bf155c9b3d647d1d65a05de0abe80f9019d7991638c66"
+		},
+		"sandbox_config_get": {
+			"definitionSha256": "b7a56957f323b3c5a7398e2c9a28c16d9ee4cb8fdb57addf1babbf78008836ea"
+		},
+		"session_handoff": {
+			"definitionSha256": "92ad3cb7c11b34535244857933d12ca1b605fcd0fd07b0c4f7f8e4e3e680dc65"
+		},
+		"sync_instructions": {
+			"definitionSha256": "d556e35c15c9aff478267b9bdc90a6fcc7c9b75efcba724b0be2ef3e27a1778d"
+		},
+		"task_inspect": {
+			"definitionSha256": "1ffd98fbcf23cf56913a397e48c76e143714e15abb830dabd4bb865cafb9d8ad"
+		},
+		"task_list": {
+			"definitionSha256": "5c646e5d2cf9913e518706573c10dd3fdd6f19269c6148e42a5ac16a99e4b439"
+		},
+		"verify_audit_chain": {
+			"definitionSha256": "ebb14707ded5819289b697932728554a41a5fff950ce2ae9e42b7584e481a85c"
+		}
+	}
+}

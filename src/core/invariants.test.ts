@@ -773,8 +773,8 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 			liveCatalogs: {
 				opencode: [
 					'opencode-go/muse-ember-1.1-free',
-					'opencode-go/subq-savant-1.4-free',
 					'opencode-go/deepseek-v4.1-flash',
+					'opencode-go/muse-spark-1.3-contributor',
 				],
 				'claude-code': [],
 				antigravity: [],
@@ -788,14 +788,14 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 			roleProfileId: 'scout',
 			preferredRuntime: 'opencode',
 			liveCatalogs: {
-				opencode: ['opencode-go/subq-savant-1.4-free', 'opencode-go/deepseek-v4.1-flash'],
+				opencode: ['opencode-go/deepseek-v4.1-flash', 'opencode-go/muse-spark-1.3-contributor'],
 				'claude-code': [],
 				antigravity: [],
 			},
 		});
 		assert.equal(opencodeFallback2.ok, true);
 		if (opencodeFallback2.ok) {
-			assert.equal(opencodeFallback2.selected.modelId, 'subq-savant-1.4-free');
+			assert.equal(opencodeFallback2.selected.modelId, 'deepseek-v4.1-flash');
 		}
 		const opencodeFallback3 = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
 			roleProfileId: 'scout',

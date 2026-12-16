@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (Phases 1–4 settled; Phases 5–6 proposed)
 - **Date:** 2026-12-04
-- **Updated:** 2026-12-07
+- **Updated:** 2026-12-16
 - **Scope:** `agent-hub` core (`src/core/*`, `src/transports/mcpServer.ts`, `config/*`), SQLite schema, and canonical project instructions (`AGENTS.md`, `.agents/`)
 
 ## Context
@@ -33,28 +33,28 @@ Running `orchestrating` purely as an uncompiled markdown skill leaves enforcemen
 
 1. **Clean separation of Executor Backend and Role Profile.** Replace overloaded `agents`/`roles` terminology (`coder`, `council`, `pi-agent`, `github-copilot`) across `config/`, `src/core/`, `src/ui/`, and tests. **Executor Backends** (`backends`) hold runnable CLI/API details, warm daemon settings, and ToS quotas; **Role Profiles** (`roleProfiles`) hold the 15 built-in profiles (`dispatcher`, `scout`, `researcher`, `visual`, `juror`, `implementer`, `verifier`, `designer`, `orchestrator`, `planner`, `architect`, `reviewer`, `challenger`, `integrator`, `advisor`) spanning the 14 canonical `role_types` plus user-defined custom profiles. Each `RoleProfile` declares ordered candidates using `{ runtime?, model, effort? }` across at least two **Runtimes** (primarily `antigravity`, `claude-code`, and `opencode`, plus `copilot` and `pi`) so no role depends on a single vendor.
 2. **Benchmark-backed `2026-12-04` catalog, YAML overrides, and custom models.** Bundle refreshed defaults in TypeScript (`yaml` package added for Node 26 YAML parsing). Remove all legacy 2024-2025 model strings (`qwen3-coder`, `qwen2.5-coder:*`, `deepseek-r1*`, `llama-3.3-70b-instruct:free`, `llama3.1:8b`, `gemma-3-27b-it:free`), exclude `gemini-4-argon` and `gemini-3.5-flash-lite` from built-in defaults, and keep `step-5` off primary role paths. Apply the benchmark-backed `2026-12-04` hierarchy across built-in **Runtimes** (`antigravity`, `claude-code`, `opencode`, `pi`, `copilot`, `amp`, `codex`, `openrouter`, `local-llm`, `hub-simulator`):
-   - `capable`: `antigravity/gemini-4-neon` over `antigravity/gemini-4-carbon`, alongside `claude-code/claude-opus-5-5`, `opencode/grok-4.7`, `copilot/gpt-6.1-sol`, `pi/kimi-k3.1-pro`, and `opencode/muse-spark-1.3-contributor`.
-   - `standard`: `antigravity/gemini-4-hydrogen`, `claude-code/claude-sonnet-5-5`, `opencode/muse-spark-1.3-contributor`, `opencode/glm-5.4`, `opencode/minimax-m4`, and `copilot/gpt-6.1-sol`.
-   - `cheap`: `claude-code/claude-haiku-5-5`, `opencode/glm-5.3-flash`, `opencode/deepseek-v4.1-flash`, `opencode/gpt-6-luna`, `opencode/hy4-flash`, and `antigravity/gemini-4-hydrogen` (`low`).
-   Merge overrides in strict order: built-in defaults, `~/.agents/orchestrating.local.{yaml,json}`, then `.agents/orchestration.local.{yaml,json}` (deep-merge maps, replace arrays, cached by file mtime). Overrides may register custom models and custom or extended `RoleProfiles`.
+   - `capable`: `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `opencode/muse-spark-1.3-contributor`, `copilot/gpt-6.1-sol`, `pi/kimi-k3.1-pro`.
+   - `standard`: `antigravity/gemini-4-hydrogen`, `claude-code/claude-opus-5-5`, `opencode/muse-spark-1.3-contributor`, `copilot/gpt-6.1-sol`.
+   - `cheap`: `claude-code/claude-haiku-5-5`, `antigravity/gemini-4-hydrogen` (`low`), `opencode/muse-ember-1.1-free`, `opencode/deepseek-v4.1-flash`.
+   Operator allowlists narrow `antigravity` to `gemini-4-neon` and `gemini-4-hydrogen`, `claude-code` to `claude-opus-5-5` and `claude-haiku-5-5`, and `opencode` to `muse-ember-1.1-free`, `deepseek-v4.1-flash`, and `muse-spark-1.3-contributor`; runtime fallbacks and role profiles reference only those models per runtime. Merge overrides in strict order: built-in defaults, `~/.agents/orchestrating.local.{yaml,json}`, then `.agents/orchestration.local.{yaml,json}` (deep-merge maps, replace arrays, cached by file mtime). Overrides may register custom models and custom or extended `RoleProfiles`.
 
    | Profile | Tier | Default effort | Key flags | Ordered `{ runtime?, model, effort? }` candidates |
    | :--- | :--- | :--- | :--- | :--- |
-   | `dispatcher` | `cheap` | `low` | `read_only: true` | `claude-code/claude-haiku-5-5`, `opencode/gpt-6-luna` (`low`), `opencode/glm-5.3-flash`, `opencode/hy4-flash` |
-   | `scout` | `cheap` | `low` | `read_only: true` | `claude-code/claude-haiku-5-5`, `opencode/deepseek-v4.1-flash`, `opencode/glm-5.3-flash`, `antigravity/gemini-4-hydrogen` (`low`) |
-   | `researcher` | `cheap` | `low` | `read_only: true` | `opencode/glm-5.3-flash`, `claude-code/claude-haiku-5-5`, `opencode/deepseek-v4.1-flash`, `antigravity/gemini-4-hydrogen` (`low`) |
-   | `visual` | `cheap` | `low` | `role_type: scout`, `read_only: true`, `capabilities: ['images']` | `claude-code/claude-haiku-5-5`, `opencode/glm-5.3-flash`, `opencode/gpt-6-luna` (`low`), `antigravity/gemini-4-hydrogen` (`low`) |
-   | `juror` | `cheap` | `low` | `read_only: true`, `context_mode: blind_eval` | `claude-code/claude-haiku-5-5` (`anthropic`), `opencode/glm-5.3-flash` (`glm`), `opencode/deepseek-v4.1-flash` (`deepseek`), `opencode/gpt-6-luna` (`low`, `openai`), `antigravity/gemini-4-hydrogen` (`low`, `google`) |
-   | `implementer` | `standard` | `medium` | `isolate: true`, `requireApproval: true` | `claude-code/claude-sonnet-5-5`, `antigravity/gemini-4-hydrogen`, `opencode/muse-spark-1.3-contributor`, `opencode/glm-5.4`, `antigravity/claude-sonnet-5-5` |
-   | `verifier` | `standard` | `medium` | `read_only: true` | `antigravity/gemini-4-hydrogen`, `claude-code/claude-sonnet-5-5`, `opencode/muse-spark-1.3-contributor`, `copilot/gpt-6.1-sol` (`high`) |
-   | `designer` | `standard` | `medium` | `capabilities: ['images']` | `antigravity/gemini-4-hydrogen`, `claude-code/claude-sonnet-5-5`, `opencode/glm-5.4`, `opencode/minimax-m4` |
-   | `orchestrator` | `capable` | `medium` | `route: durable`, `can_nest: true` | `antigravity/gemini-4-hydrogen` (`high`), `claude-code/claude-sonnet-5-5` (`medium`), `antigravity/gemini-4-neon` (`high`), `claude-code/claude-opus-5-5` (`medium`), `opencode/muse-spark-1.3-contributor` (`high`) |
-   | `planner` | `capable` | `high` | `none` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `antigravity/gemini-4-carbon`, `copilot/gpt-6.1-sol` (`xhigh`) |
-   | `architect` | `capable` | `high` | `none` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `antigravity/gemini-4-carbon`, `pi/kimi-k3.1-pro`, `opencode/grok-4.7` |
-   | `reviewer` | `capable` | `high` | `read_only: true`, `strategy: council` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `antigravity/gemini-4-carbon`, `opencode/grok-4.7`, `copilot/gpt-6.1-sol` (`xhigh`) |
-   | `challenger` | `capable` | `high` | `read_only: true` | `claude-code/claude-opus-5-5`, `antigravity/gemini-4-neon`, `opencode/grok-4.7`, `antigravity/gemini-4-carbon` |
+   | `dispatcher` | `cheap` | `low` | `read_only: true` | `opencode/muse-ember-1.1-free`, `opencode/deepseek-v4.1-flash`, `claude-code/claude-haiku-5-5` |
+   | `scout` | `cheap` | `low` | `read_only: true` | `opencode/muse-ember-1.1-free`, `opencode/deepseek-v4.1-flash`, `claude-code/claude-haiku-5-5`, `antigravity/gemini-4-hydrogen` (`low`) |
+   | `researcher` | `cheap` | `low` | `read_only: true` | `opencode/muse-ember-1.1-free`, `opencode/deepseek-v4.1-flash`, `claude-code/claude-haiku-5-5`, `antigravity/gemini-4-hydrogen` (`low`) |
+   | `visual` | `cheap` | `low` | `role_type: scout`, `read_only: true`, `capabilities: ['images']` | `claude-code/claude-haiku-5-5`, `antigravity/gemini-4-hydrogen` (`low`) |
+   | `juror` | `cheap` | `low` | `read_only: true`, `context_mode: blind_eval` | `claude-code/claude-haiku-5-5` (`anthropic`), `opencode/deepseek-v4.1-flash` (`deepseek`), `antigravity/gemini-4-hydrogen` (`low`, `google`) |
+   | `implementer` | `standard` | `medium` | `isolate: true`, `requireApproval: true` | `antigravity/gemini-4-hydrogen`, `opencode/muse-spark-1.3-contributor` |
+   | `verifier` | `standard` | `medium` | `read_only: true` | `antigravity/gemini-4-hydrogen`, `opencode/muse-spark-1.3-contributor`, `copilot/gpt-6.1-sol` (`high`) |
+   | `designer` | `standard` | `medium` | `capabilities: ['images']` | `antigravity/gemini-4-hydrogen` |
+   | `orchestrator` | `capable` | `medium` | `route: durable`, `can_nest: true` | `antigravity/gemini-4-hydrogen` (`high`), `antigravity/gemini-4-neon` (`high`), `claude-code/claude-opus-5-5` (`medium`), `opencode/muse-spark-1.3-contributor` (`high`) |
+   | `planner` | `capable` | `high` | `none` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `copilot/gpt-6.1-sol` (`xhigh`) |
+   | `architect` | `capable` | `high` | `none` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `pi/kimi-k3.1-pro` |
+   | `reviewer` | `capable` | `high` | `read_only: true`, `strategy: council` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `copilot/gpt-6.1-sol` (`xhigh`) |
+   | `challenger` | `capable` | `high` | `read_only: true` | `claude-code/claude-opus-5-5`, `antigravity/gemini-4-neon` |
    | `integrator` | `capable` | `high` | `none` | `antigravity/gemini-4-neon`, `claude-code/claude-opus-5-5`, `opencode/muse-spark-1.3-contributor` (`high`) |
-   | `advisor` | `capable` | `high` | `read_only: true` | `claude-code/claude-opus-5-5`, `antigravity/gemini-4-neon`, `antigravity/gemini-4-carbon`, `opencode/grok-4.7` |
+   | `advisor` | `capable` | `high` | `read_only: true` | `claude-code/claude-opus-5-5`, `antigravity/gemini-4-neon` |
 3. **Two-layer deterministic Context Verifier and guaranteed Fallback Chain.**
    - *Layer 1 (Static config invariant verifier)*: Every built-in and custom model must declare `family`, `supportedRuntimes`, `allowedEfforts`, and `capabilities` (`images`, `thinking`). Zod `superRefine` checks referential integrity, guarantees a non-empty verified **Fallback Chain** for every `(roleProfile, runtime)` pair, and enforces >= 2 distinct `family` entries for multi-family `reviewer`/`juror` profiles.
    - *Layer 2 (Runtime catalog verifier)*: A `RuntimeCatalogProvider` interface with live CLI probe adapters (`opencode models`, `pi --list-models`, etc., cached with TTL in SQLite) validates that candidate models exist in the target **Runtime** before dispatch and deterministically skips stale or incompatible models.

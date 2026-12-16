@@ -1,4 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
+import {
+	generateCapabilityKeyPair,
+	hashCapabilityToken,
+	randomCapabilityId,
+	signCapabilityToken,
+	verifyCapabilityToken,
+} from './capabilityTokens';
 import type { ExecutionRoute, NestingDecisionInfo, NestingDecisionReason } from './types';
 
 export const MAX_NESTING_DEPTH = 5;
@@ -191,15 +197,13 @@ interface StoredLease extends VerifiedLease {
 	childRunIds: Set<string>;
 }
 
-function hashRunToken(rawToken: string): string {
-	return createHash('sha256').update(rawToken, 'utf8').digest('hex');
-}
-
 /**
  * In-memory registry of capability-based Nesting Leases keyed by SHA-256 token hash.
- * Raw tokens are returned once at spawn time and never persisted to SQLite or telemetry logs.
+ * Raw tokens are Ed25519-signed, domain-separated capability tokens returned once at
+ * spawn time and never persisted to SQLite or telemetry logs.
  */
 export class ActiveLeaseRegistry {
+	readonly #capabilityKeys = generateCapabilityKeyPair();
 	readonly #byHash = new Map<string, StoredLease>();
 	readonly #hashByRunId = new Map<string, string>();
 	readonly #abortByRunId = new Map<string, AbortController>();
@@ -227,10 +231,27 @@ export class ActiveLeaseRegistry {
 			return null;
 		}
 
-		const rawToken = randomBytes(32).toString('hex');
-		const tokenHash = hashRunToken(rawToken);
 		const nowMs = input.nowMs ?? Date.now();
 		const ttlMs = Math.max(1000, input.ttlMs ?? DEFAULT_LEASE_TTL_MS);
+		const expiresAt = nowMs + ttlMs;
+		const rawToken = signCapabilityToken(
+			{
+				v: 1,
+				jti: randomCapabilityId(),
+				sub: input.workerRunId,
+				rootTaskId: input.rootTaskId,
+				taskId: input.taskId,
+				parentRunId: input.parentRunId ?? null,
+				depth: input.depth,
+				roleType: 'orchestrator',
+				route: 'durable',
+				allowedTools: [...NESTING_SCOPED_MCP_TOOLS],
+				issuedAt: nowMs,
+				expiresAt,
+			},
+			this.#capabilityKeys.privateKey,
+		);
+		const tokenHash = hashCapabilityToken(rawToken);
 
 		const stored: StoredLease = {
 			tokenHash,
@@ -243,7 +264,7 @@ export class ActiveLeaseRegistry {
 			route: 'durable',
 			allowedTools: NESTING_SCOPED_MCP_TOOLS,
 			issuedAt: nowMs,
-			expiresAt: nowMs + ttlMs,
+			expiresAt,
 			abortController: input.abortController,
 			childRunIds: new Set(),
 		};
@@ -294,11 +315,16 @@ export class ActiveLeaseRegistry {
 	/** Validates a presented `X-Agent-Hub-Run-Token`, pruning expired leases automatically. */
 	validateToken(rawToken: string | undefined | null, nowMs = Date.now()): VerifiedLease | null {
 		if (!rawToken || !rawToken.trim()) return null;
-		const tokenHash = hashRunToken(rawToken.trim());
+		const trimmed = rawToken.trim();
+		const tokenHash = hashCapabilityToken(trimmed);
 		const stored = this.#byHash.get(tokenHash);
 		if (!stored) return null;
 		if (nowMs >= stored.expiresAt) {
 			this.revokeLeaseByRunId(stored.workerRunId);
+			return null;
+		}
+		const claims = verifyCapabilityToken(trimmed, this.#capabilityKeys.publicKey, nowMs);
+		if (!claims || claims.sub !== stored.workerRunId || claims.expiresAt !== stored.expiresAt) {
 			return null;
 		}
 		const {
