@@ -574,10 +574,19 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'muse',
 				tier: 'standard',
 				frontier: true,
-				supportedRuntimes: ['opencode', 'pi', 'amp', 'openrouter'],
+				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.05 },
+			},
+			'muse-spark-1.3': {
+				family: 'muse',
+				tier: 'standard',
+				frontier: true,
+				supportedRuntimes: ['amp', 'openrouter'],
+				allowedEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+				capabilities: ['thinking', 'images'],
+				pricing: { inputPer1MUsd: 1.25, outputPer1MUsd: 4.25 },
 			},
 			'minimax-m4': {
 				family: 'minimax',
@@ -686,6 +695,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'deepseek-v4.1-flash': 'low',
 			'hy4-flash': 'low',
 			'muse-spark-1.3-contributor': 'high',
+			'muse-spark-1.3': 'high',
 			'minimax-m4': 'medium',
 			'grok-4.7': 'high',
 			'kimi-k3.1-pro': 'high',
@@ -826,7 +836,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			},
 			models: {
 				cheap: 'deepseek-v4.1-flash',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-spark-1.3',
 				capable: 'grok-4.7',
 			},
 			fallbacks: {
@@ -835,13 +845,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					{ model: 'claude-haiku-5-5', effort: 'low' },
 					'deepseek-v4.1-flash',
 				],
-				standard: [
-					'muse-spark-1.3-contributor',
-					'gemini-helium',
-					'claude-sonnet-5-5',
-					'gemini-4-hydrogen',
-				],
-				capable: ['grok-4.7', 'claude-opus-5-5', 'muse-spark-1.3-contributor'],
+				standard: ['muse-spark-1.3', 'gemini-helium', 'claude-sonnet-5-5', 'gemini-4-hydrogen'],
+				capable: ['grok-4.7', 'claude-opus-5-5', 'muse-spark-1.3'],
 			},
 		},
 		codex: {

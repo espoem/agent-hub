@@ -579,6 +579,16 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		}
 	});
 
+	it('uses muse-spark-1.3 on amp, which does not offer the contributor variant', () => {
+		const { catalog, runtimes } = DEFAULT_ORCHESTRATION_CONFIG;
+		assert.equal(runtimes.amp?.models?.standard, 'muse-spark-1.3');
+		assert.equal(catalog.models['muse-spark-1.3']?.supportedRuntimes.includes('amp'), true);
+		assert.equal(
+			catalog.models['muse-spark-1.3-contributor']?.supportedRuntimes.includes('amp'),
+			false,
+		);
+	});
+
 	it('skips stale models missing from liveCatalogs and fails closed unless allowSimulator is true', () => {
 		const res = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
 			roleProfileId: 'scout',
@@ -688,6 +698,7 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 			'gemini-pro-orchestrator-neon',
 			'gemini-helium',
 			'muse-ember-1.1',
+			'muse-spark-1.3',
 		]) {
 			assert.ok(
 				DEFAULT_ORCHESTRATION_CONFIG.catalog.models[modelId],
