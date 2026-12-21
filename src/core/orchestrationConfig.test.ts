@@ -386,9 +386,9 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 		// 3. effort.by_model
 		const s3 = resolveModelAndEffort(
 			DEFAULT_ORCHESTRATION_CONFIG,
-			'opencode',
+			'amp',
 			'implementer',
-			'muse-spark-1.3-contributor',
+			'muse-spark-1.3',
 		);
 		assert.equal(s3.source, 'by_model');
 		assert.equal(s3.effort, 'high');
@@ -491,13 +491,13 @@ describe('runtimeCatalog and Layer 2 live catalog filtering', () => {
 		const ocOut = `
 # Available models
 \u001b[32mopencode-go/deepseek-v4.1-flash\u001b[0m
-opencode-go/muse-spark-1.3-contributor [thinking]
+opencode-go/muse-ember-1.1 [thinking]
 anthropic/claude-haiku-5-5
 `;
 		const ocParsed = parseOpencodeModelsOutput(ocOut);
 		assert.deepEqual(
 			ocParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-haiku-5-5'],
+			['deepseek-v4.1-flash', 'muse-ember-1.1', 'claude-haiku-5-5'],
 		);
 		assert.equal(ocParsed[0].provider, 'opencode-go');
 		assert.deepEqual(ocParsed[1].capabilities, ['thinking']);
@@ -506,13 +506,13 @@ anthropic/claude-haiku-5-5
 provider      model                       context  max-out  thinking  images
 ------------  --------------------------  -------  -------  --------  ------
 opencode-go   deepseek-v4.1-flash         128K     16K      yes       no
-opencode-go   muse-spark-1.3-contributor  200K     32K      yes       no
+opencode-go   muse-ember-1.1              200K     32K      yes       no
 anthropic     claude-opus-5-5           200K     64K      yes       yes
 `;
 		const piParsed = parsePiModelsOutput(piOut);
 		assert.deepEqual(
 			piParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-opus-5-5'],
+			['deepseek-v4.1-flash', 'muse-ember-1.1', 'claude-opus-5-5'],
 		);
 		assert.equal(piParsed[0].contextWindow, 128_000);
 		assert.deepEqual(piParsed[0].capabilities, ['thinking']);
@@ -579,14 +579,29 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		}
 	});
 
-	it('uses muse-spark-1.3 on amp, which does not offer the contributor variant', () => {
-		const { catalog, runtimes } = DEFAULT_ORCHESTRATION_CONFIG;
+	it('drops the deprecated muse-spark-1.3-contributor and uses the replacement on each runtime', () => {
+		const { runtimes, roleProfiles } = DEFAULT_ORCHESTRATION_CONFIG;
+		for (const source of [DEFAULT_ORCHESTRATION_CONFIG, loadConfig()]) {
+			assert.equal(JSON.stringify(source).includes('muse-spark-1.3-contributor'), false);
+		}
 		assert.equal(runtimes.amp?.models?.standard, 'muse-spark-1.3');
-		assert.equal(catalog.models['muse-spark-1.3']?.supportedRuntimes.includes('amp'), true);
-		assert.equal(
-			catalog.models['muse-spark-1.3-contributor']?.supportedRuntimes.includes('amp'),
-			false,
-		);
+		assert.equal(runtimes.opencode?.models?.standard, 'muse-ember-1.1');
+		assert.equal(runtimes.pi?.models?.standard, 'muse-ember-1.1');
+
+		const opencodeModel = (role: string) =>
+			roleProfiles[role]?.models?.find((m) => typeof m !== 'string' && m.runtime === 'opencode');
+		for (const role of ['implementer', 'orchestrator', 'integrator']) {
+			assert.deepEqual(opencodeModel(role), {
+				runtime: 'opencode',
+				model: 'muse-ember-1.1',
+				effort: 'high',
+			});
+		}
+		assert.deepEqual(opencodeModel('verifier'), {
+			runtime: 'opencode',
+			model: 'deepseek-v4.1-flash',
+			effort: 'high',
+		});
 	});
 
 	it('skips stale models missing from liveCatalogs and fails closed unless allowSimulator is true', () => {

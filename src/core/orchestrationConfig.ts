@@ -570,15 +570,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capabilities: [],
 				pricing: { costPerCallUsd: 0.005 },
 			},
-			'muse-spark-1.3-contributor': {
-				family: 'muse',
-				tier: 'standard',
-				frontier: true,
-				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
-				allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-				capabilities: ['thinking'],
-				pricing: { costPerCallUsd: 0.05 },
-			},
 			'muse-spark-1.3': {
 				family: 'muse',
 				tier: 'standard',
@@ -694,7 +685,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'glm-5.4': 'medium',
 			'deepseek-v4.1-flash': 'low',
 			'hy4-flash': 'low',
-			'muse-spark-1.3-contributor': 'high',
 			'muse-spark-1.3': 'high',
 			'minimax-m4': 'medium',
 			'grok-4.7': 'high',
@@ -761,13 +751,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			spawn_parent: true,
 			models: {
 				cheap: 'muse-ember-1.1',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-ember-1.1',
 				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
 				cheap: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
-				standard: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
-				capable: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
+				standard: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
+				capable: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
 			},
 		},
 		pi: {
@@ -775,7 +765,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			spawn_parent: false,
 			models: {
 				cheap: 'deepseek-v4.1-flash',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-ember-1.1',
 				capable: 'kimi-k3.1-pro',
 			},
 			fallbacks: {
@@ -787,7 +777,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'hy4-flash',
 				],
 				standard: [
-					'muse-spark-1.3-contributor',
+					'muse-ember-1.1',
+					'deepseek-v4.1-flash',
 					'glm-5.4',
 					'minimax-m4',
 					'gemini-helium',
@@ -799,7 +790,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'grok-4.7',
 					'gemini-4-neon',
 					'claude-opus-5-5',
-					'muse-spark-1.3-contributor',
+					'muse-ember-1.1',
 				],
 			},
 			effort_map: {
@@ -1062,7 +1053,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-helium' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 			],
 			routing: {
@@ -1086,7 +1077,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-helium' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
+				{ runtime: 'opencode', model: 'deepseek-v4.1-flash', effort: 'high' },
 				{ runtime: 'copilot', model: 'gpt-6.1-sol', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 			],
@@ -1134,7 +1125,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon', effort: 'high' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5', effort: 'medium' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor', effort: 'high' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
 			],
 			routing: {
@@ -1247,7 +1238,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor', effort: 'high' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],

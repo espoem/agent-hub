@@ -771,11 +771,7 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 			roleProfileId: 'scout',
 			preferredRuntime: 'opencode',
 			liveCatalogs: {
-				opencode: [
-					'opencode-go/muse-ember-1.1',
-					'opencode-go/deepseek-v4.1-flash',
-					'opencode-go/muse-spark-1.3-contributor',
-				],
+				opencode: ['opencode-go/muse-ember-1.1', 'opencode-go/deepseek-v4.1-flash'],
 				'claude-code': [],
 				antigravity: [],
 			},
@@ -788,7 +784,7 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 			roleProfileId: 'scout',
 			preferredRuntime: 'opencode',
 			liveCatalogs: {
-				opencode: ['opencode-go/deepseek-v4.1-flash', 'opencode-go/muse-spark-1.3-contributor'],
+				opencode: ['opencode-go/deepseek-v4.1-flash'],
 				'claude-code': [],
 				antigravity: [],
 			},
@@ -796,19 +792,6 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 		assert.equal(opencodeFallback2.ok, true);
 		if (opencodeFallback2.ok) {
 			assert.equal(opencodeFallback2.selected.modelId, 'deepseek-v4.1-flash');
-		}
-		const opencodeFallback3 = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
-			roleProfileId: 'scout',
-			preferredRuntime: 'opencode',
-			liveCatalogs: {
-				opencode: ['opencode-go/deepseek-v4.1-flash'],
-				'claude-code': [],
-				antigravity: [],
-			},
-		});
-		assert.equal(opencodeFallback3.ok, true);
-		if (opencodeFallback3.ok) {
-			assert.equal(opencodeFallback3.selected.modelId, 'deepseek-v4.1-flash');
 		}
 	} finally {
 		memStore.close();
