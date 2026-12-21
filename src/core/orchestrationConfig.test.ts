@@ -529,7 +529,7 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 				probeCalls += 1;
 				assert.equal(cmd, 'opencode');
 				assert.deepEqual(args, ['models']);
-				return 'opencode-go/muse-ember-1.1-free\nopencode-go/deepseek-v4.1-flash\n';
+				return 'opencode-go/muse-ember-1.1\nopencode-go/deepseek-v4.1-flash\n';
 			},
 		});
 
@@ -537,7 +537,7 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		assert.ok(first);
 		assert.equal(probeCalls, 1);
 		assert.equal(first.source, 'cli');
-		assert.deepEqual(first.models, ['muse-ember-1.1-free', 'deepseek-v4.1-flash']);
+		assert.deepEqual(first.models, ['muse-ember-1.1', 'deepseek-v4.1-flash']);
 
 		// Second call uses SQLite cache within TTL
 		const second = await provider.getCatalog('opencode');
@@ -582,7 +582,7 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 			assert.equal(res.selected.modelId, 'deepseek-v4.1-flash');
 			assert.equal(
 				res.skipped.some(
-					(s) => s.modelId === 'muse-ember-1.1-free' && s.reason === 'not_in_live_catalog',
+					(s) => s.modelId === 'muse-ember-1.1' && s.reason === 'not_in_live_catalog',
 				),
 				true,
 			);
@@ -783,10 +783,10 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 
 		const osc = `${String.fromCharCode(27)}]0;opencode${String.fromCharCode(7)}`;
 		const csi = `${String.fromCharCode(27)}[2K`;
-		const parsed = parseOpencodeModelsOutput(`${osc}${csi}opencode-go/muse-ember-1.1-free\n`);
+		const parsed = parseOpencodeModelsOutput(`${osc}${csi}opencode-go/muse-ember-1.1\n`);
 		assert.equal(parsed.length, 1);
 		assert.equal(parsed[0].provider, 'opencode-go');
-		assert.equal(parsed[0].id, 'muse-ember-1.1-free');
+		assert.equal(parsed[0].id, 'muse-ember-1.1');
 	});
 
 	it('honors options.ttlMs exact boundary, forceRefresh stale fallback, non-caching empty probes, env sanitization, and onProbeError', async () => {
@@ -799,7 +799,7 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 			ttlMs: 60_000,
 			execProbe: async () => {
 				calls += 1;
-				if (calls === 1) return 'opencode-go/muse-ember-1.1-free\n';
+				if (calls === 1) return 'opencode-go/muse-ember-1.1\n';
 				if (calls === 2) throw new Error('ETIMEDOUT bearer sk-secret-1234567890abcdef');
 				return 'Warning: not logged in\n';
 			},
@@ -831,7 +831,7 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		assert.ok(forcedStale);
 		// Call 3 returned empty/warning -> not cached, cache still holds call 1's model
 		const stillCached = store.getRuntimeCatalogCache('opencode', t0 + 2000);
-		assert.ok(stillCached?.models.includes('muse-ember-1.1-free'));
+		assert.ok(stillCached?.models.includes('muse-ember-1.1'));
 
 		// Sanitized env strips AGENT_HUB_TOKEN and *_KEY/*_TOKEN/*_SECRET
 		const env = buildSanitizedProbeEnv({

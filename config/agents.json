@@ -135,7 +135,7 @@
 				"attachArgs": ["--server", "http://127.0.0.1:4096"],
 				"idleShutdownMs": 600000
 			},
-			"models": ["muse-ember-1.1-free", "deepseek-v4.1-flash", "muse-spark-1.3-contributor"],
+			"models": ["muse-ember-1.1", "deepseek-v4.1-flash", "muse-spark-1.3-contributor"],
 			"estimatedCostPerCallUsd": 0.04,
 			"quota": {
 				"maxCalls": 60,
