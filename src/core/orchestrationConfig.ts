@@ -596,15 +596,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.1 },
 			},
-			'kimi-k3.1-pro': {
-				family: 'kimi',
-				tier: 'capable',
-				frontier: true,
-				supportedRuntimes: ['pi', 'opencode', 'openrouter', 'amp'],
-				allowedEfforts: ['low', 'medium', 'high'],
-				capabilities: ['thinking'],
-				pricing: { costPerCallUsd: 0.09 },
-			},
 			'qwen4-local-14b': {
 				family: 'qwen',
 				tier: 'standard',
@@ -688,7 +679,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'muse-spark-1.3': 'high',
 			'minimax-m4': 'medium',
 			'grok-4.7': 'high',
-			'kimi-k3.1-pro': 'high',
 		},
 		by_role_type: {
 			dispatcher: 'low',
@@ -766,7 +756,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: {
 				cheap: 'deepseek-v4.1-flash',
 				standard: 'muse-ember-1.1',
-				capable: 'kimi-k3.1-pro',
+				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
 				cheap: [
@@ -786,11 +776,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'gemini-4-hydrogen',
 				],
 				capable: [
-					'kimi-k3.1-pro',
+					{ model: 'deepseek-v4.1-flash', effort: 'high' },
+					'muse-ember-1.1',
 					'grok-4.7',
 					'gemini-4-neon',
 					'claude-opus-5-5',
-					'muse-ember-1.1',
 				],
 			},
 			effort_map: {
@@ -886,7 +876,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'claude-sonnet-5-5',
 					'gemini-4-hydrogen',
 				],
-				capable: ['grok-4.7', 'gemini-4-neon', 'claude-opus-5-5', 'kimi-k3.1-pro'],
+				capable: ['grok-4.7', 'gemini-4-neon', 'claude-opus-5-5'],
 			},
 		},
 		'local-llm': {
@@ -1170,7 +1160,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'pi', model: 'kimi-k3.1-pro' },
+				{ runtime: 'pi', model: 'deepseek-v4.1-flash', effort: 'high' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],

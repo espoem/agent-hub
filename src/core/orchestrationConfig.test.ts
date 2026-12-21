@@ -579,14 +579,17 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		}
 	});
 
-	it('drops the deprecated muse-spark-1.3-contributor and uses the replacement on each runtime', () => {
+	it('drops the unavailable models and uses the replacement on each runtime', () => {
 		const { runtimes, roleProfiles } = DEFAULT_ORCHESTRATION_CONFIG;
 		for (const source of [DEFAULT_ORCHESTRATION_CONFIG, loadConfig()]) {
-			assert.equal(JSON.stringify(source).includes('muse-spark-1.3-contributor'), false);
+			for (const removed of ['muse-spark-1.3-contributor', 'kimi-k3.1-pro']) {
+				assert.equal(JSON.stringify(source).includes(removed), false, removed);
+			}
 		}
 		assert.equal(runtimes.amp?.models?.standard, 'muse-spark-1.3');
 		assert.equal(runtimes.opencode?.models?.standard, 'muse-ember-1.1');
 		assert.equal(runtimes.pi?.models?.standard, 'muse-ember-1.1');
+		assert.equal(runtimes.pi?.models?.capable, 'deepseek-v4.1-flash');
 
 		const opencodeModel = (role: string) =>
 			roleProfiles[role]?.models?.find((m) => typeof m !== 'string' && m.runtime === 'opencode');
@@ -641,7 +644,6 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 				'subq',
 				'minimax',
 				'xai',
-				'kimi',
 				'qwen',
 			],
 		});
@@ -671,7 +673,6 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 				'subq',
 				'minimax',
 				'xai',
-				'kimi',
 				'qwen',
 			],
 		});
