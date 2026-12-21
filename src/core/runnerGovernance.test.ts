@@ -272,7 +272,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		backendId: 'pi',
 		cfg: cfg.backends.pi,
 		prompt: 'inspect',
-		candidate: { model: 'kimi-k3.1-pro', runtimeEffort: 'low' },
+		candidate: { model: 'deepseek-v4.1-flash', runtimeEffort: 'low' },
 	});
 	assert.deepEqual(piArgs, [
 		'--print',
@@ -280,7 +280,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		'--provider',
 		'opencode-go',
 		'--model',
-		'kimi-k3.1-pro',
+		'deepseek-v4.1-flash',
 		'--thinking',
 		'low',
 	]);

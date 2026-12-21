@@ -156,7 +156,7 @@
 			"resumeArgs": ["--continue", "{sessionId}"],
 			"allowWriteDirs": ["~/.pi"],
 			"allowedDomains": ["opencode.ai", "*.opencode.ai"],
-			"models": ["deepseek-v4.1-flash", "muse-ember-1.1", "kimi-k3.1-pro"],
+			"models": ["deepseek-v4.1-flash", "muse-ember-1.1"],
 			"estimatedCostPerCallUsd": 0.03,
 			"quota": {
 				"maxCalls": 80,
