@@ -76,7 +76,7 @@ test('Parity Criterion 1: Refreshed catalog, 15 roleProfiles, 7+ runtimes, Conte
 		);
 	}
 
-	// Refreshed 2026-12-04 catalog covers >= 18 models across >= 13 families
+	// Refreshed 2026-12-18 catalog covers >= 18 models across >= 13 families
 	const catalogEntries = Object.entries(DEFAULT_ORCHESTRATION_CONFIG.catalog.models);
 	assert.ok(catalogEntries.length >= 18);
 	const families = new Set(catalogEntries.map(([, m]) => m.family));

@@ -565,6 +565,20 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		assert.equal(staleFallback.error, 'ENOENT');
 	});
 
+	it('prefers gemini-helium on antigravity and falls back to gemini-4-hydrogen when it is not live', () => {
+		for (const [antigravity, expected] of [
+			[['gemini-helium', 'gemini-4-hydrogen'], 'gemini-helium'],
+			[['gemini-4-hydrogen'], 'gemini-4-hydrogen'],
+		] as const) {
+			const res = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+				roleProfileId: 'designer',
+				preferredRuntime: 'antigravity',
+				liveCatalogs: { antigravity: [...antigravity], 'claude-code': [], opencode: [] },
+			});
+			assert.equal(res.ok && res.selected.modelId, expected);
+		}
+	});
+
 	it('skips stale models missing from liveCatalogs and fails closed unless allowSimulator is true', () => {
 		const res = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
 			roleProfileId: 'scout',
@@ -662,7 +676,8 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		assert.equal(safeVerifyOrchestrationConfig(excessiveDepth).ok, false);
 	});
 
-	it('includes all 2026-12-04 catalog models', () => {
+	it('includes all 2026-12-18 catalog models', () => {
+		assert.equal(DEFAULT_ORCHESTRATION_CONFIG.version, '2026-12-18');
 		for (const modelId of [
 			'beam-contributor',
 			'longcat-2.5',
@@ -671,6 +686,8 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 			'gemini-pro-orchestrator',
 			'gemini-pro-orchestrator-argon',
 			'gemini-pro-orchestrator-neon',
+			'gemini-helium',
+			'muse-ember-1.1',
 		]) {
 			assert.ok(
 				DEFAULT_ORCHESTRATION_CONFIG.catalog.models[modelId],
