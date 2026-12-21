@@ -80,7 +80,7 @@ flowchart TB
 | :--- | :--- |
 | `server.ts` | Express 5 HTTP singleton daemon (`daemon.lock`), Zod validation, Bearer auth for `/mcp`, `/a2a`, and `/api/*` (including `POST /api/tasks/dispatch`, `/api/dag/run`, `/api/best-of-n`), Vite/dist UI mounting. |
 | `src/core/daemon.ts` | Atomic singleton lockfile (`0600`), stale PID auto-recovery, `ensureDaemonRunning()`, `stopDaemon()`, portable `AGENT_HUB_HOME` / `~/.agent-hub` paths. |
-| `src/core/orchestrationConfig.ts` | Versioned `2026-12-04` **Model Catalog**, `15` **Role Profiles** across `14` `role_types`, **Executor Backends**, Layer 1 **Context Verifier**, and 7-step `effort` resolver with floor clamping. |
+| `src/core/orchestrationConfig.ts` | Versioned `2026-12-18` **Model Catalog**, `15` **Role Profiles** across `14` `role_types`, **Executor Backends**, Layer 1 **Context Verifier**, and 7-step `effort` resolver with floor clamping. |
 | `src/core/runtimeCatalog.ts` | Layer 2 live CLI **Runtime** catalog probes (`opencode`, `pi`, etc.) and SQLite TTL caching (`runtime_catalog_cache`). |
 | `src/core/contextFirewall.ts` | **Context Firewall** allowlist envelopes (`minimal_handoff`, `decision_log`, `blind_eval`), provenance scrubbing, **Compact Result Envelopes**, and **Escalation Payloads**. |
 | `src/core/nestingLease.ts` | Revocable bounded **Nesting Leases** (`max_depth: 5`, durable `orchestrator` gate, Ed25519 capability-token issuance/validation, SHA-256 token hashing) and cascading abort controllers. |

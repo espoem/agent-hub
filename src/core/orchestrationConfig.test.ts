@@ -386,9 +386,9 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 		// 3. effort.by_model
 		const s3 = resolveModelAndEffort(
 			DEFAULT_ORCHESTRATION_CONFIG,
-			'opencode',
+			'amp',
 			'implementer',
-			'muse-spark-1.3-contributor',
+			'muse-spark-1.3',
 		);
 		assert.equal(s3.source, 'by_model');
 		assert.equal(s3.effort, 'high');
@@ -491,13 +491,13 @@ describe('runtimeCatalog and Layer 2 live catalog filtering', () => {
 		const ocOut = `
 # Available models
 \u001b[32mopencode-go/deepseek-v4.1-flash\u001b[0m
-opencode-go/muse-spark-1.3-contributor [thinking]
+opencode-go/muse-ember-1.1 [thinking]
 anthropic/claude-haiku-5-5
 `;
 		const ocParsed = parseOpencodeModelsOutput(ocOut);
 		assert.deepEqual(
 			ocParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-haiku-5-5'],
+			['deepseek-v4.1-flash', 'muse-ember-1.1', 'claude-haiku-5-5'],
 		);
 		assert.equal(ocParsed[0].provider, 'opencode-go');
 		assert.deepEqual(ocParsed[1].capabilities, ['thinking']);
@@ -506,13 +506,13 @@ anthropic/claude-haiku-5-5
 provider      model                       context  max-out  thinking  images
 ------------  --------------------------  -------  -------  --------  ------
 opencode-go   deepseek-v4.1-flash         128K     16K      yes       no
-opencode-go   muse-spark-1.3-contributor  200K     32K      yes       no
+opencode-go   muse-ember-1.1              200K     32K      yes       no
 anthropic     claude-opus-5-5           200K     64K      yes       yes
 `;
 		const piParsed = parsePiModelsOutput(piOut);
 		assert.deepEqual(
 			piParsed.map((e) => e.id),
-			['deepseek-v4.1-flash', 'muse-spark-1.3-contributor', 'claude-opus-5-5'],
+			['deepseek-v4.1-flash', 'muse-ember-1.1', 'claude-opus-5-5'],
 		);
 		assert.equal(piParsed[0].contextWindow, 128_000);
 		assert.deepEqual(piParsed[0].capabilities, ['thinking']);
@@ -563,6 +563,45 @@ anthropic     claude-opus-5-5           200K     64K      yes       yes
 		assert.ok(staleFallback);
 		assert.equal(staleFallback.stale, true);
 		assert.equal(staleFallback.error, 'ENOENT');
+	});
+
+	it('prefers gemini-helium on antigravity and falls back to gemini-4-hydrogen when it is not live', () => {
+		for (const [antigravity, expected] of [
+			[['gemini-helium', 'gemini-4-hydrogen'], 'gemini-helium'],
+			[['gemini-4-hydrogen'], 'gemini-4-hydrogen'],
+		] as const) {
+			const res = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
+				roleProfileId: 'designer',
+				preferredRuntime: 'antigravity',
+				liveCatalogs: { antigravity: [...antigravity], 'claude-code': [], opencode: [] },
+			});
+			assert.equal(res.ok && res.selected.modelId, expected);
+		}
+	});
+
+	it('drops the deprecated muse-spark-1.3-contributor and uses the replacement on each runtime', () => {
+		const { runtimes, roleProfiles } = DEFAULT_ORCHESTRATION_CONFIG;
+		for (const source of [DEFAULT_ORCHESTRATION_CONFIG, loadConfig()]) {
+			assert.equal(JSON.stringify(source).includes('muse-spark-1.3-contributor'), false);
+		}
+		assert.equal(runtimes.amp?.models?.standard, 'muse-spark-1.3');
+		assert.equal(runtimes.opencode?.models?.standard, 'muse-ember-1.1');
+		assert.equal(runtimes.pi?.models?.standard, 'muse-ember-1.1');
+
+		const opencodeModel = (role: string) =>
+			roleProfiles[role]?.models?.find((m) => typeof m !== 'string' && m.runtime === 'opencode');
+		for (const role of ['implementer', 'orchestrator', 'integrator']) {
+			assert.deepEqual(opencodeModel(role), {
+				runtime: 'opencode',
+				model: 'muse-ember-1.1',
+				effort: 'high',
+			});
+		}
+		assert.deepEqual(opencodeModel('verifier'), {
+			runtime: 'opencode',
+			model: 'deepseek-v4.1-flash',
+			effort: 'high',
+		});
 	});
 
 	it('skips stale models missing from liveCatalogs and fails closed unless allowSimulator is true', () => {
@@ -662,7 +701,8 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		assert.equal(safeVerifyOrchestrationConfig(excessiveDepth).ok, false);
 	});
 
-	it('includes all 2026-12-04 catalog models', () => {
+	it('includes all 2026-12-18 catalog models', () => {
+		assert.equal(DEFAULT_ORCHESTRATION_CONFIG.version, '2026-12-18');
 		for (const modelId of [
 			'beam-contributor',
 			'longcat-2.5',
@@ -671,6 +711,9 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 			'gemini-pro-orchestrator',
 			'gemini-pro-orchestrator-argon',
 			'gemini-pro-orchestrator-neon',
+			'gemini-helium',
+			'muse-ember-1.1',
+			'muse-spark-1.3',
 		]) {
 			assert.ok(
 				DEFAULT_ORCHESTRATION_CONFIG.catalog.models[modelId],

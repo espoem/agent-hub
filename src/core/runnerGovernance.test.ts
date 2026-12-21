@@ -264,14 +264,9 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		backendId: 'opencode-go',
 		cfg: cfg.backends['opencode-go'],
 		prompt: 'implement',
-		candidate: { model: 'muse-spark-1.3-contributor', runtimeEffort: 'high' },
+		candidate: { model: 'muse-ember-1.1', runtimeEffort: 'high' },
 	});
-	assert.deepEqual(opencodeArgs, [
-		'run',
-		'--model',
-		'opencode-go/muse-spark-1.3-contributor',
-		'implement',
-	]);
+	assert.deepEqual(opencodeArgs, ['run', '--model', 'opencode-go/muse-ember-1.1', 'implement']);
 
 	const piArgs = buildBackendCliArgs({
 		backendId: 'pi',
@@ -439,7 +434,7 @@ test('Two-layer read_only Working-Tree Invariance detects dirty git edits withou
 			description: 'Mock verifier that dirties workspace',
 			cmd: process.execPath,
 			args: ['-e', dirtyScript],
-			models: ['muse-spark-1.3-contributor'],
+			models: ['muse-ember-1.1'],
 		};
 
 		const res = await executeAgent(

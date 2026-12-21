@@ -396,7 +396,7 @@ export const OrchestrationConfigSchema = BaseOrchestrationConfigSchema.superRefi
 });
 
 export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
-	version: '2026-12-04',
+	version: '2026-12-18',
 	max_depth: 5,
 	high_risk_triggers: [...HIGH_RISK_TRIGGERS],
 	catalog: {
@@ -457,7 +457,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'google',
 				tier: 'capable',
 				frontier: true,
-				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.12 },
@@ -466,7 +466,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'google',
 				tier: 'capable',
 				frontier: true,
-				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.11 },
@@ -474,7 +474,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'gemini-4-hydrogen': {
 				family: 'google',
 				tier: 'standard',
-				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.05 },
@@ -509,7 +509,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'openai',
 				tier: 'capable',
 				frontier: true,
-				supportedRuntimes: ['copilot', 'codex', 'opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['copilot', 'codex', 'opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.14 },
@@ -525,7 +525,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'glm-5.3-flash': {
 				family: 'glm',
 				tier: 'cheap',
-				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['none', 'low', 'medium', 'high'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.01 },
@@ -533,7 +533,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'glm-5.4': {
 				family: 'glm',
 				tier: 'standard',
-				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
 				capabilities: ['thinking', 'images'],
 				pricing: { costPerCallUsd: 0.04 },
@@ -565,19 +565,19 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'hy4-flash': {
 				family: 'hy',
 				tier: 'cheap',
-				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['none', 'low', 'medium'],
 				capabilities: [],
 				pricing: { costPerCallUsd: 0.005 },
 			},
-			'muse-spark-1.3-contributor': {
+			'muse-spark-1.3': {
 				family: 'muse',
 				tier: 'standard',
 				frontier: true,
-				supportedRuntimes: ['opencode', 'pi', 'amp', 'openrouter'],
-				allowedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-				capabilities: ['thinking'],
-				pricing: { costPerCallUsd: 0.05 },
+				supportedRuntimes: ['amp', 'openrouter'],
+				allowedEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+				capabilities: ['thinking', 'images'],
+				pricing: { inputPer1MUsd: 1.25, outputPer1MUsd: 4.25 },
 			},
 			'minimax-m4': {
 				family: 'minimax',
@@ -600,7 +600,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'kimi',
 				tier: 'capable',
 				frontier: true,
-				supportedRuntimes: ['pi', 'opencode', 'openrouter'],
+				supportedRuntimes: ['pi', 'opencode', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high'],
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.09 },
@@ -632,7 +632,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'longcat-2.5': {
 				family: 'longcat',
 				tier: 'standard',
-				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
+				supportedRuntimes: ['opencode', 'pi', 'openrouter', 'amp'],
 				allowedEfforts: ['none', 'low', 'medium', 'high'],
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.02 },
@@ -641,7 +641,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				family: 'deepseek',
 				tier: 'capable',
 				frontier: true,
-				supportedRuntimes: ['pi', 'opencode', 'openrouter'],
+				supportedRuntimes: ['pi', 'opencode', 'openrouter', 'amp'],
 				allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.06 },
@@ -653,6 +653,14 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				allowedEfforts: ['none', 'low', 'medium', 'high'],
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.01 },
+			},
+			'gemini-helium': {
+				family: 'google',
+				tier: 'standard',
+				supportedRuntimes: ['antigravity', 'opencode', 'pi', 'openrouter', 'amp'],
+				allowedEfforts: ['low', 'medium', 'high', 'xhigh'],
+				capabilities: ['thinking', 'images'],
+				pricing: { inputPer1MUsd: 1.5, outputPer1MUsd: 7.5 },
 			},
 		},
 	},
@@ -670,13 +678,14 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			'gemini-4-neon': 'high',
 			'gemini-4-carbon': 'high',
 			'gemini-4-hydrogen': 'medium',
+			'gemini-helium': 'medium',
 			'gpt-6.1-sol': 'xhigh',
 			'gpt-6-luna': 'low',
 			'glm-5.3-flash': 'low',
 			'glm-5.4': 'medium',
 			'deepseek-v4.1-flash': 'low',
 			'hy4-flash': 'low',
-			'muse-spark-1.3-contributor': 'high',
+			'muse-spark-1.3': 'high',
 			'minimax-m4': 'medium',
 			'grok-4.7': 'high',
 			'kimi-k3.1-pro': 'high',
@@ -708,13 +717,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capable: 'pro',
 			},
 			models: {
-				cheap: 'gemini-4-hydrogen',
-				standard: 'gemini-4-hydrogen',
+				cheap: 'gemini-helium',
+				standard: 'gemini-helium',
 				capable: 'gemini-4-neon',
 			},
 			fallbacks: {
-				cheap: [{ model: 'gemini-4-hydrogen', effort: 'low' }],
-				standard: ['gemini-4-hydrogen'],
+				cheap: [{ model: 'gemini-helium', effort: 'low' }, 'gemini-4-hydrogen'],
+				standard: ['gemini-helium', 'gemini-4-hydrogen'],
 				capable: ['gemini-4-neon'],
 			},
 		},
@@ -742,13 +751,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			spawn_parent: true,
 			models: {
 				cheap: 'muse-ember-1.1',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-ember-1.1',
 				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
 				cheap: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
-				standard: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
-				capable: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
+				standard: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
+				capable: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
 			},
 		},
 		pi: {
@@ -756,7 +765,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			spawn_parent: false,
 			models: {
 				cheap: 'deepseek-v4.1-flash',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-ember-1.1',
 				capable: 'kimi-k3.1-pro',
 			},
 			fallbacks: {
@@ -768,18 +777,20 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'hy4-flash',
 				],
 				standard: [
-					'muse-spark-1.3-contributor',
+					'muse-ember-1.1',
+					'deepseek-v4.1-flash',
 					'glm-5.4',
 					'minimax-m4',
-					'gemini-4-hydrogen',
+					'gemini-helium',
 					'claude-sonnet-5-5',
+					'gemini-4-hydrogen',
 				],
 				capable: [
 					'kimi-k3.1-pro',
 					'grok-4.7',
 					'gemini-4-neon',
 					'claude-opus-5-5',
-					'muse-spark-1.3-contributor',
+					'muse-ember-1.1',
 				],
 			},
 			effort_map: {
@@ -816,7 +827,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			},
 			models: {
 				cheap: 'deepseek-v4.1-flash',
-				standard: 'muse-spark-1.3-contributor',
+				standard: 'muse-spark-1.3',
 				capable: 'grok-4.7',
 			},
 			fallbacks: {
@@ -825,8 +836,8 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					{ model: 'claude-haiku-5-5', effort: 'low' },
 					'deepseek-v4.1-flash',
 				],
-				standard: ['muse-spark-1.3-contributor', 'claude-sonnet-5-5'],
-				capable: ['grok-4.7', 'claude-opus-5-5', 'muse-spark-1.3-contributor'],
+				standard: ['muse-spark-1.3', 'gemini-helium', 'claude-sonnet-5-5', 'gemini-4-hydrogen'],
+				capable: ['grok-4.7', 'claude-opus-5-5', 'muse-spark-1.3'],
 			},
 		},
 		codex: {
@@ -868,7 +879,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 					'gpt-6-luna',
 					'claude-haiku-5-5',
 				],
-				standard: ['glm-5.4', 'minimax-m4', 'gemini-4-hydrogen', 'claude-sonnet-5-5'],
+				standard: [
+					'glm-5.4',
+					'minimax-m4',
+					'gemini-helium',
+					'claude-sonnet-5-5',
+					'gemini-4-hydrogen',
+				],
 				capable: ['grok-4.7', 'gemini-4-neon', 'claude-opus-5-5', 'kimi-k3.1-pro'],
 			},
 		},
@@ -937,6 +954,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				{ runtime: 'opencode', model: 'muse-ember-1.1' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
+				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -961,6 +979,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				{ runtime: 'opencode', model: 'muse-ember-1.1' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
+				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -984,6 +1003,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			backends: ['claude-sub', 'opencode-go', 'antigravity'],
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
+				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -1008,6 +1028,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
+				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'low' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
 			],
 			routing: {
@@ -1031,8 +1052,9 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
 			models: [
+				{ runtime: 'antigravity', model: 'gemini-helium' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
@@ -1054,9 +1076,10 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['antigravity', 'claude-sub', 'opencode-go', 'copilot'],
 			models: [
-				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor' },
+				{ runtime: 'antigravity', model: 'gemini-helium' },
+				{ runtime: 'opencode', model: 'deepseek-v4.1-flash', effort: 'high' },
 				{ runtime: 'copilot', model: 'gpt-6.1-sol', effort: 'high' },
+				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
@@ -1077,7 +1100,10 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			capabilities: ['images'],
 			backends: ['antigravity', 'claude-sub', 'opencode-go'],
-			models: [{ runtime: 'antigravity', model: 'gemini-4-hydrogen' }],
+			models: [
+				{ runtime: 'antigravity', model: 'gemini-helium' },
+				{ runtime: 'antigravity', model: 'gemini-4-hydrogen' },
+			],
 			routing: {
 				routes: ['ephemeral'],
 				default_route: 'ephemeral',
@@ -1096,10 +1122,11 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['antigravity', 'claude-sub', 'opencode-go'],
 			models: [
-				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
+				{ runtime: 'antigravity', model: 'gemini-helium', effort: 'high' },
 				{ runtime: 'antigravity', model: 'gemini-4-neon', effort: 'high' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5', effort: 'medium' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor', effort: 'high' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
+				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
 			],
 			routing: {
 				routes: ['durable'],
@@ -1211,7 +1238,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			models: [
 				{ runtime: 'antigravity', model: 'gemini-4-neon' },
 				{ runtime: 'claude-code', model: 'claude-opus-5-5' },
-				{ runtime: 'opencode', model: 'muse-spark-1.3-contributor', effort: 'high' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1', effort: 'high' },
 			],
 			routing: {
 				routes: ['ephemeral', 'durable'],
