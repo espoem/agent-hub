@@ -1,0 +1,40 @@
+# Verify contract for ~/.agents/tools/preflight (schema: harness.schema.json there).
+version: 1
+verify:
+  - id: tsc
+    kind: type
+    tier: fast
+    cmd: ./node_modules/.bin/tsc --noEmit
+    scope: ['**/*.{ts,mts,cts,tsx}', '**/tsconfig*.json', 'package.json']
+    budget_ms: 15000
+  - id: oxlint
+    kind: lint
+    tier: fast
+    cmd: ./node_modules/.bin/oxlint {{files}}
+    scope: ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}']
+    budget_ms: 5000
+  - id: test
+    kind: test
+    tier: full
+    cmd: npm test
+    scope: ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}', 'config/**', 'package.json']
+    budget_ms: 120000
+format_on_edit:
+  - globs: ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,jsonc,json5,css,yml,yaml}']
+    cmd: ./node_modules/.bin/oxfmt {{file}}
+    budget_ms: 2000
+review:
+  max_files: 20
+  max_lines: 400
+  rules:
+    - id: deps
+      globs: ['package.json', 'bun.lock', 'mise.lock']
+    - id: ci
+      globs: ['.github/**', 'hk.pkl', 'mise.toml', 'renovate.json5', '.gitleaks.toml']
+    - id: security
+      globs:
+        ['**/*{auth,Auth,secret,Secret,crypto,permission,Permission,sandbox,Sandbox}*', '**/.env*']
+    - id: agent-policy
+      globs: ['AGENTS.md', '.agents/**']
+protected:
+  ['dist/**', 'dist-server/**', 'data/**', 'public/**', '.mise/**', 'bun.lock', 'mise.lock']

@@ -546,13 +546,13 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 				capabilities: ['thinking'],
 				pricing: { costPerCallUsd: 0.01 },
 			},
-			'muse-ember-1.1-free': {
+			'muse-ember-1.1': {
 				family: 'muse',
 				tier: 'cheap',
 				supportedRuntimes: ['opencode', 'pi', 'openrouter'],
 				allowedEfforts: ['none', 'low', 'medium', 'high'],
 				capabilities: ['thinking'],
-				pricing: { costPerCallUsd: 0 },
+				pricing: { inputPer1MUsd: 0.07, outputPer1MUsd: 0.35 },
 			},
 			'subq-savant-1.4-free': {
 				family: 'subq',
@@ -741,14 +741,14 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			provider: 'opencode-go',
 			spawn_parent: true,
 			models: {
-				cheap: 'muse-ember-1.1-free',
+				cheap: 'muse-ember-1.1',
 				standard: 'muse-spark-1.3-contributor',
 				capable: 'deepseek-v4.1-flash',
 			},
 			fallbacks: {
-				cheap: ['muse-ember-1.1-free', 'deepseek-v4.1-flash'],
-				standard: ['muse-ember-1.1-free', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
-				capable: ['muse-ember-1.1-free', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
+				cheap: ['muse-ember-1.1', 'deepseek-v4.1-flash'],
+				standard: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
+				capable: ['muse-ember-1.1', 'deepseek-v4.1-flash', 'muse-spark-1.3-contributor'],
 			},
 		},
 		pi: {
@@ -910,7 +910,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['opencode-go', 'claude-sub'],
 			models: [
-				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 			],
@@ -934,7 +934,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'race',
 			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
-				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
@@ -958,7 +958,7 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			strategy: 'fallback',
 			backends: ['opencode-go', 'claude-sub', 'antigravity'],
 			models: [
-				{ runtime: 'opencode', model: 'muse-ember-1.1-free' },
+				{ runtime: 'opencode', model: 'muse-ember-1.1' },
 				{ runtime: 'opencode', model: 'deepseek-v4.1-flash' },
 				{ runtime: 'claude-code', model: 'claude-haiku-5-5' },
 				{ runtime: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },

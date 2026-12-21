@@ -119,7 +119,7 @@ describe('harness origin clarity', () => {
 			'opencode-go': backend({
 				type: 'cli',
 				harness: 'opencode',
-				models: ['muse-ember-1.1-free'],
+				models: ['muse-ember-1.1'],
 			}),
 		} satisfies HubConfig['backends'];
 		const declared = testCfg(backends);

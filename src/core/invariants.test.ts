@@ -662,7 +662,7 @@ test('Invariant [State-Machine]: EscalationPayload never pairs input-required wi
 	});
 });
 
-test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorkerRun one-shot guard, and OpenCode free-first ordering', () => {
+test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorkerRun one-shot guard, and OpenCode ember-first ordering', () => {
 	const memStore = new HubStore(':memory:');
 	try {
 		const closed = memStore.checkBreaker('opencode-go');
@@ -772,7 +772,7 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 			preferredRuntime: 'opencode',
 			liveCatalogs: {
 				opencode: [
-					'opencode-go/muse-ember-1.1-free',
+					'opencode-go/muse-ember-1.1',
 					'opencode-go/deepseek-v4.1-flash',
 					'opencode-go/muse-spark-1.3-contributor',
 				],
@@ -782,7 +782,7 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 		});
 		assert.equal(opencodeCheap.ok, true);
 		if (opencodeCheap.ok) {
-			assert.equal(opencodeCheap.selected.modelId, 'muse-ember-1.1-free');
+			assert.equal(opencodeCheap.selected.modelId, 'muse-ember-1.1');
 		}
 		const opencodeFallback2 = resolveFallbackChain(DEFAULT_ORCHESTRATION_CONFIG, {
 			roleProfileId: 'scout',
