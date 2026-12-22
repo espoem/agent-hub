@@ -704,7 +704,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			{
 				heading: '1. One-click CLI config sync (agent-hub-http only)',
 				detail:
-					'In Harnesses & MCP App, review the generated config preview and click Sync Configs, or run the CLI command. All MCP clients receive agent-hub-http exclusively (legacy agent-hub-stdio entries are removed automatically).',
+					'In Harnesses & MCP App, review the generated config preview and click Write selected, or run the CLI command. All MCP clients receive agent-hub-http exclusively (legacy agent-hub-stdio entries are removed automatically). The sync refuses to write when the hub runs from your home directory or one of its parents, so start it from a project folder.',
 				command: 'npm run hub -- --sync-harnesses --write',
 			},
 			{

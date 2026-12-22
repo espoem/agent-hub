@@ -60,11 +60,13 @@ To start the daemon automatically on first MCP connect without managing an OS se
 ## 3. Connecting Your AI Harnesses
 
 ### Automatic Config Sync (Recommended)
-In **Harnesses & MCP App**, click **Sync Configs** or run:
+In **Harnesses & MCP App**, click **Write selected** or run:
 
 ```bash
 npm run hub -- --sync-harnesses --write
 ```
+
+The sync writes into the hub's working directory. It refuses to write when that directory is your home directory or one of its parents, so start the hub from a project folder. Manage global harness configs outside agent-hub.
 
 This generates or safely updates configurations using exclusively the unified HTTP entry **`agent-hub-http`** at `http://localhost:3000/mcp` (legacy `agent-hub-stdio` / `agent-hub-local` entries are removed automatically):
 - **Claude Code** (`.mcp.json` -> `agent-hub-http`)

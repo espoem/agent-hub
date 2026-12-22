@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -359,5 +360,67 @@ test('applyHarnessSync preserves .agents/mcp_config.json non-hub servers and fai
 		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('harness and instruction sync refuse the home directory and its parents, but not projects below home', () => {
+	const base = mkdtempSync(join(tmpdir(), 'agent-hub-home-guard-'));
+	const home = join(base, 'home');
+	const project = join(home, 'project');
+	const homeAlias = join(base, 'home-alias');
+	mkdirSync(project, { recursive: true });
+	// a global rule at home must not even be read
+	mkdirSync(join(home, '.agents', 'rules'), { recursive: true });
+	writeFileSync(join(home, '.agents', 'rules', 'global.md'), '# Global rule\n');
+	writeFileSync(join(home, 'AGENTS.md'), '# Global instructions\n');
+	symlinkSync(home, homeAlias);
+	const savedHome = process.env.HOME;
+	try {
+		for (const [envHome, root] of [
+			[home, home],
+			[home, base],
+			[home, homeAlias],
+			[homeAlias, home],
+		]) {
+			process.env.HOME = envHome;
+			const named = (msg: string) =>
+				msg.includes(`Refusing to sync into ${realpathSync(root)}:`)
+				&& /home directory or one of its parents/.test(msg)
+				&& /from a project folder/.test(msg);
+			const plan = buildHarnessSyncPlan('http://127.0.0.1:3000', '/app/hub.ts', root);
+			assert.ok(plan.length > 0);
+			for (const item of plan) {
+				assert.equal(item.status, 'error');
+				assert.ok(named(item.error ?? ''));
+			}
+			assert.throws(
+				() => applyHarnessSync('http://127.0.0.1:3000', '/app/hub.ts', root),
+				(err: Error) => named(err.message) && !err.message.includes(' | '),
+			);
+			const instructionPlan = buildProjectInstructionsPlan([], loadConfig(), root);
+			assert.ok(instructionPlan.targets.length > 0);
+			assert.ok(instructionPlan.targets.every((t) => t.status === 'error' && named(t.error ?? '')));
+			assert.deepEqual(instructionPlan.sources.agentsDirFiles, []);
+			assert.equal(instructionPlan.sources.ruleCount, 0);
+			assert.equal(instructionPlan.sources.agentsMdPresent, false);
+			assert.deepEqual(instructionPlan.sources.warnings, []);
+			assert.throws(
+				() => applyProjectInstructionsSync([], loadConfig(), root),
+				(err: Error) => named(err.message) && !err.message.includes(' | '),
+			);
+		}
+		process.env.HOME = home;
+		for (const dir of [home, base]) assert.equal(existsSync(join(dir, '.mcp.json')), false);
+		assert.equal(existsSync(join(base, 'AGENTS.md')), false);
+		assert.equal(readFileSync(join(home, 'AGENTS.md'), 'utf8'), '# Global instructions\n');
+
+		const res = applyHarnessSync('http://127.0.0.1:3000', '/app/hub.ts', project, ['claude-code']);
+		assert.deepEqual(res.written, ['.mcp.json']);
+		const instr = applyProjectInstructionsSync([], loadConfig(), project, ['agents-md']);
+		assert.deepEqual(instr.written, ['AGENTS.md']);
+	} finally {
+		if (savedHome === undefined) delete process.env.HOME;
+		else process.env.HOME = savedHome;
+		rmSync(base, { recursive: true, force: true });
 	}
 });
