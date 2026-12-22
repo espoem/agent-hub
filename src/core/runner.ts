@@ -1615,6 +1615,13 @@ export async function executeAgent(
 		}
 	}
 
+	// Quota band at the task boundary: recorded in the event log on change, never switches models.
+	try {
+		hubStore.assessQuotaBand(agentId, cfg, cfgDoc, { record: true });
+	} catch (err) {
+		debugLog('quota band assessment failed for %s: %s', agentId, (err as Error).message);
+	}
+
 	// Predictive Quota Exhaustion (>= 85%) -> emit pre-handoff event & prepare compacted capsule for next harness
 	let preHandoffTriggered = false;
 	if (!effectiveForce && cfg.quota) {

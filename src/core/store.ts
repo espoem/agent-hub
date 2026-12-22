@@ -8,10 +8,16 @@ import { debuglog } from 'node:util';
 import { resolveHubPaths } from './daemon';
 import {
 	compactHandoffContext,
+	DEFAULT_QUOTA_BANDS,
 	estimateTokens,
 	evaluateBudgetStatus,
 	type FinOpsBudgetRecord,
 	type FinOpsBudgetStatus,
+	type QuotaBand,
+	type QuotaBandAssessment,
+	type QuotaBandThresholds,
+	resolveQuotaBand,
+	resolveQuotaBandThresholds,
 } from './finops';
 import { computeLocalEmbedding, DEFAULT_ROUTING_POLICIES, type TelemetrySample } from './policies';
 import { parseUnifiedDiffHunks } from './patchReview';
@@ -118,6 +124,18 @@ export const GUARD_LEDGER_V4_DDL = `
   ) STRICT;
 `;
 
+const QUOTA_BAND_KEYS = new Set(['yellow', 'orange', 'red', 'hysteresis']);
+
+function isQuotaBand(value: unknown): value is QuotaBand {
+	return (
+		value === 'GREEN'
+		|| value === 'YELLOW'
+		|| value === 'ORANGE'
+		|| value === 'RED'
+		|| value === 'UNKNOWN'
+	);
+}
+
 export function getDefaultConfigPath(): string {
 	return resolveHubPaths().configPath;
 }
@@ -223,6 +241,22 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		roleProfiles,
 		backends,
 	};
+	// Fail closed on unordered quota band thresholds instead of reporting misleading bands.
+	const bandOverrides: unknown = parsed.defaults?.quotaBands ?? {};
+	if (
+		!bandOverrides
+		|| typeof bandOverrides !== 'object'
+		|| Array.isArray(bandOverrides)
+		|| Object.keys(bandOverrides).some((k) => !QUOTA_BAND_KEYS.has(k))
+	) {
+		throw new Error(
+			'quotaBands: expected an object with only the keys yellow, orange, red and hysteresis',
+		);
+	}
+	config.defaults.quotaBands = resolveQuotaBandThresholds(
+		bandOverrides as Partial<QuotaBandThresholds>,
+		config.defaults.preHandoffThreshold,
+	);
 	// Fail-closed drift check applies to the shipped repo config. Env-redirected
 	// or fixture configs (simulator-only test harnesses) legitimately omit most
 	// catalog backends; dispatch already skips candidates whose backend is absent.
@@ -479,6 +513,7 @@ export class HubStore {
       CREATE INDEX IF NOT EXISTS idx_events_time ON events(id DESC);
       CREATE INDEX IF NOT EXISTS idx_events_context ON events(context_id);
       CREATE INDEX IF NOT EXISTS idx_events_harness ON events(harness);
+      CREATE INDEX IF NOT EXISTS idx_events_type_agent ON events(event_type, agent_id, id);
 
       CREATE TABLE IF NOT EXISTS memories (
         id TEXT PRIMARY KEY,
@@ -2603,6 +2638,69 @@ export class HubStore {
 
 	// --- Quotas & Telemetry ---
 
+	/**
+	 * Quota band of one backend at this moment, with hysteresis against the band last recorded
+	 * in the event log. With `record`, a change is appended once as a `quota.band_changed` event:
+	 * the quota count, breaker state, previous band and append all happen in one write
+	 * transaction, so concurrent callers record a change once and from fresh data. Without
+	 * `record` (status reads) nothing is written. Bands are informational: nothing switches
+	 * models on them.
+	 */
+	assessQuotaBand(
+		agentId: string,
+		backend: { harness: HarnessId; quota?: QuotaConfig },
+		cfgDoc: HubConfig,
+		opts: { record?: boolean } = {},
+	): QuotaBandAssessment & { previous: QuotaBand | null; changed: boolean } {
+		const thresholds = cfgDoc.defaults.quotaBands ?? DEFAULT_QUOTA_BANDS;
+		const assess = () => {
+			const quota = backend.quota?.maxCalls ? this.checkQuota(agentId, backend.quota) : null;
+			const breakerOpen = this.checkBreaker(agentId).status === 'open';
+			const row = this.db
+				.prepare(
+					"SELECT metadata_json FROM events WHERE event_type = 'quota.band_changed' AND agent_id = ? ORDER BY id DESC LIMIT 1",
+				)
+				.get(agentId) as { metadata_json?: string } | undefined;
+			const recorded = row ? safeJsonParse<{ band?: unknown }>(row.metadata_json ?? '{}', {}) : {};
+			const previous = isQuotaBand(recorded.band) ? recorded.band : null;
+			const result = resolveQuotaBand({ quota, breakerOpen, previous, thresholds });
+			return { result, previous, quota, breakerOpen, changed: result.band !== previous };
+		};
+		if (!opts.record) {
+			const { result, previous, changed } = assess();
+			return { ...result, previous, changed };
+		}
+		return this.runInTransaction(() => {
+			const { result, previous, quota, breakerOpen, changed } = assess();
+			if (changed) {
+				const pct =
+					result.utilization === null ? 'n/a' : `${Math.round(result.utilization * 100)}%`;
+				this.appendEvent({
+					harness: backend.harness,
+					agentId,
+					eventType: 'quota.band_changed',
+					severity:
+						result.band === 'RED'
+							? 'error'
+							: result.band === 'YELLOW' || result.band === 'ORANGE'
+								? 'warn'
+								: 'info',
+					message: `Quota band for "${agentId}": ${previous ?? 'none'} -> ${result.band} (${pct}, ${result.reason}).`,
+					metadata: {
+						band: result.band,
+						previous,
+						reason: result.reason,
+						utilization: result.utilization,
+						used: quota?.used ?? null,
+						max: quota?.max ?? null,
+						breakerOpen,
+					},
+				});
+			}
+			return { ...result, previous, changed };
+		});
+	}
+
 	checkQuota(agentId: string, quotaCfg?: QuotaConfig): QuotaCheck {
 		if (!quotaCfg?.maxCalls) {
 			return { allowed: true, used: 0, max: 0, windowMinutes: 0 };
@@ -3465,6 +3563,13 @@ export class HubStore {
 			lines.push(
 				`- ${id} (${cfg.harness}): ${q.used}/${q.max} in ${q.windowMinutes}m${q.allowed ? '' : ' [EXHAUSTED]'}`,
 			);
+		}
+
+		lines.push('', 'Quota bands (GREEN < YELLOW < ORANGE < RED; UNKNOWN = no usable quota data):');
+		for (const [id, cfg] of Object.entries(cfgDoc.backends)) {
+			const a = this.assessQuotaBand(id, cfg, cfgDoc);
+			const pct = a.utilization === null ? '' : ` ${Math.round(a.utilization * 100)}%`;
+			lines.push(`- ${id}: ${a.band}${pct}${a.reason === 'utilization' ? '' : ` (${a.reason})`}`);
 		}
 
 		lines.push('', 'Circuit breakers:');
@@ -4752,6 +4857,17 @@ export class HubStore {
 				};
 			});
 
+		const quotaBands = Object.entries(cfgDoc.backends).map(([agentId, cfg]) => {
+			const a = this.assessQuotaBand(agentId, cfg, cfgDoc);
+			return {
+				agentId,
+				harness: cfg.harness,
+				band: a.band,
+				utilization: a.utilization,
+				reason: a.reason,
+			};
+		});
+
 		const breakers = this.listBreakers().map((b) => ({
 			key: b.key,
 			status:
@@ -4790,6 +4906,7 @@ export class HubStore {
 			maxDepth: cfgDoc.defaults.maxDepth,
 			roleProfiles,
 			quotas,
+			quotaBands,
 			breakers,
 			telemetry24h,
 			counts: {

@@ -94,6 +94,7 @@ flowchart TB
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |
 | `src/core/sync.ts` | Idempotent `agent-hub-http` MCP/ACP harness sync, canonical `AGENTS.md` and `.agents/` **Managed Block** sync, **Harness Projections**, and active health probes. |
 | `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 4`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, **Guard Events**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
+| `src/core/finops.ts` | Predictive pre-handoff (`preHandoffThreshold`), **Quota Bands** (`GREEN` / `YELLOW` / `ORANGE` / `RED`, `UNKNOWN` without usable quota data; ORANGE defaults to `preHandoffThreshold`) with hysteresis below RED, FinOps budget status, semantic handoff compaction, and OTLP export. |
 | `src/core/security.ts` | DLP secret redaction, SHA-256 hash-chain verification, AES-256-GCM encryption for `.ahub` memory bundles. |
 | `src/core/perimeter.ts` | Host/Origin allowlist guard (`AGENT_HUB_ALLOWED_HOSTS`, loopback, `APP_URL`, concrete bind IP) plus exact-match CORS preflight, mounted before body parsing and store access. |
 | `src/core/capabilityTokens.ts` | Domain-separated Ed25519 signing/verification for short-lived, claim-validated Nesting Lease capability tokens. |

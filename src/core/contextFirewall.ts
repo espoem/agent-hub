@@ -1124,6 +1124,15 @@ export const HubStatusPayloadSchema = z.object({
 			allowed: z.boolean(),
 		}),
 	),
+	quotaBands: z.array(
+		z.object({
+			agentId: z.string(),
+			harness: z.string(),
+			band: z.enum(['GREEN', 'YELLOW', 'ORANGE', 'RED', 'UNKNOWN']),
+			utilization: z.number().nullable(),
+			reason: z.enum(['breaker_open', 'no_quota_data', 'utilization', 'hysteresis_hold']),
+		}),
+	),
 	breakers: z.array(
 		z.object({
 			key: z.string(),

@@ -549,6 +549,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 		],
 		diagnostics: [
 			'Inspect /api/overview (agents[].breaker and agents[].quotaStatus) or run `npm run hub -- --stats`.',
+			'hub_status lists quotaBands[] (GREEN / YELLOW / ORANGE / RED, UNKNOWN without usable quota data) and writes nothing; dispatch records band changes in the Unified Event Log as quota.band_changed.',
 			'Check the Unified Event Log for the latest failure (429, Retry-After, timeout).',
 			'A closed breaker can still list its last error: success decays the row (failures/trips reset) instead of deleting it (ADR-0005).',
 		],
@@ -557,7 +558,7 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 			'Once provider quota recovers, run `POST /api/health-probe` or `npm run hub -- --reset-breaker <agentId>`.',
 		],
 		prevention:
-			'Keep preHandoffThreshold at 0.85 and configure a local-llm fallback (Ollama) for offline continuity.',
+			'Keep preHandoffThreshold at 0.85 (and defaults.quotaBands at yellow 0.70, orange taken from preHandoffThreshold unless set, red 1.0, hysteresis 0.05 between GREEN, YELLOW and ORANGE; configuration loading fails closed on unknown keys, non-finite or unordered values, or a hysteresis wider than a band) and configure a local-llm fallback (Ollama) for offline continuity.',
 	},
 	{
 		id: 'INC-02',

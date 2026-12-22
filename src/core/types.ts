@@ -1,3 +1,5 @@
+import type { QuotaBandThresholds } from './finops';
+
 export type StrategyType = 'fallback' | 'race' | 'council';
 
 export type RuntimeId =
@@ -487,6 +489,8 @@ export interface HubDefaults {
 	sandbox: SandboxMode;
 	autoHandoffOnFallback: boolean;
 	preHandoffThreshold: number;
+	/** Quota band thresholds; validated at load (0 < yellow < orange < red <= 1, hysteresis narrower than YELLOW and ORANGE; orange defaults to preHandoffThreshold). */
+	quotaBands?: QuotaBandThresholds;
 	dlpEnabled: boolean;
 	scoutCacheTtlSec: number;
 	tosCoordinationMode?: TosCoordinationMode;
