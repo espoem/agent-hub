@@ -36,6 +36,10 @@ _Avoid_: Free-form topic string, repo name, role name
 The fail-open best-effort stage of a **Routing Decision** that fills in a missing **Domain Label** under a bounded time budget, circuit breaker, and result cache, falling back to **Role Profile** defaults on any failure.
 _Avoid_: Blocking pre-dispatch gate, unbounded model call
 
+**Quota Band**:
+The coarse quota state of one backend: `GREEN` below `defaults.quotaBands.yellow` (0.70 by default), `YELLOW` from 0.70, `ORANGE` from `defaults.quotaBands.orange` (by default the clamped `preHandoffThreshold`, 0.85, so the band and the `quota.pre_handoff` event agree), `RED` while the quota is used up (from 1.0) or the circuit breaker is open, and `UNKNOWN` when the hub has no usable quota data for it (no quota configured, or a non-positive or non-finite count). A band steps up at once. ORANGE and YELLOW step down only below their lower bound minus `hysteresis` (0.05 by default); RED drops at once to the band utilization gives. Dispatch records each change once as a `quota.band_changed` event, the first assessment of a backend included; `hub_status` only reads. Bands are informational and never switch a model mid-task.
+_Avoid_: Quota level, traffic light
+
 **Routing Decision**:
 The recorded outcome of resolving role, tier, **Runtime**, model, family, and effort for one dispatch, including the orchestration pattern chosen and the reason each input was accepted or overridden.
 _Avoid_: Implicit dispatch, resolved plan guess

@@ -15,6 +15,13 @@ export interface PreHandoffAssessment {
 	shouldPreHandoff: boolean;
 	exhausted: boolean;
 	level: 'nominal' | 'pre-handoff' | 'exhausted';
+	/** Band from utilization alone (default thresholds, no breaker, no hysteresis); the reported band comes from resolveQuotaBand. */
+	utilizationBand: QuotaBand;
+}
+
+/** The pre-handoff threshold as evaluatePredictiveQuota applies it (clamped to 0.5–0.99). */
+export function effectivePreHandoffThreshold(threshold: number): number {
+	return Math.min(0.99, Math.max(0.5, threshold));
 }
 
 export function evaluatePredictiveQuota(
@@ -22,7 +29,7 @@ export function evaluatePredictiveQuota(
 	quota: QuotaCheck,
 	threshold = 0.85,
 ): PreHandoffAssessment {
-	const safeThreshold = Math.min(0.99, Math.max(0.5, threshold));
+	const safeThreshold = effectivePreHandoffThreshold(threshold);
 	if (!quota.max || quota.max <= 0) {
 		return {
 			agentId,
@@ -33,6 +40,7 @@ export function evaluatePredictiveQuota(
 			shouldPreHandoff: false,
 			exhausted: false,
 			level: 'nominal',
+			utilizationBand: 'UNKNOWN',
 		};
 	}
 	const utilization = Math.round((quota.used / quota.max) * 1000) / 1000;
@@ -47,7 +55,163 @@ export function evaluatePredictiveQuota(
 		shouldPreHandoff,
 		exhausted,
 		level: exhausted ? 'exhausted' : shouldPreHandoff ? 'pre-handoff' : 'nominal',
+		// the rounded ratio, so the band agrees with `level` at the 0.85 boundary
+		utilizationBand:
+			Number.isFinite(utilization) && Number.isFinite(quota.max) && quota.used >= 0
+				? bandForUtilization(utilization, DEFAULT_QUOTA_BANDS)
+				: 'UNKNOWN',
 	};
+}
+
+// --- Quota Bands (GREEN / YELLOW / ORANGE / RED) ---
+
+/**
+ * UNKNOWN means the hub has no usable quota data for the backend (no quota configured, a
+ * non-positive max, or a non-finite count). It is never reported as GREEN.
+ */
+export type QuotaBand = 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED' | 'UNKNOWN';
+
+export interface QuotaBandThresholds {
+	/** Utilization at or above which the band is YELLOW. */
+	yellow: number;
+	/** Utilization at or above which the band is ORANGE. */
+	orange: number;
+	/** Utilization at or above which the band is RED (1 = quota exhausted). */
+	red: number;
+	/** How far utilization must fall below a band's lower bound before the band steps down. */
+	hysteresis: number;
+}
+
+export const DEFAULT_QUOTA_BANDS: QuotaBandThresholds = {
+	yellow: 0.7,
+	orange: 0.85,
+	red: 1,
+	hysteresis: 0.05,
+};
+
+/** Absorbs rounding error in `lower bound - hysteresis`; far below one call in any real quota. */
+const HYSTERESIS_EPSILON = 1e-9;
+
+const BAND_RANK: Record<Exclude<QuotaBand, 'UNKNOWN'>, number> = {
+	GREEN: 0,
+	YELLOW: 1,
+	ORANGE: 2,
+	RED: 3,
+};
+
+/**
+ * Throws unless all values are finite, 0 < yellow < orange < red <= 1, and 0 <= hysteresis is
+ * narrower than the bands it holds (yellow and orange - yellow).
+ */
+export function validateQuotaBandThresholds(t: QuotaBandThresholds): QuotaBandThresholds {
+	const values = [t.yellow, t.orange, t.red, t.hysteresis];
+	if (!values.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+		throw new Error('quotaBands: yellow, orange, red and hysteresis must be finite numbers');
+	}
+	if (!(t.yellow > 0 && t.yellow < t.orange && t.orange < t.red && t.red <= 1)) {
+		throw new Error(
+			`quotaBands: expected 0 < yellow < orange < red <= 1, got yellow=${t.yellow} orange=${t.orange} red=${t.red}`,
+		);
+	}
+	// a margin wider than a band would hold a higher band inside the next band down, skipping it
+	// (RED is never held, so the RED gap does not limit it)
+	const narrowest = Math.min(t.yellow, t.orange - t.yellow);
+	if (!(t.hysteresis >= 0 && t.hysteresis < narrowest)) {
+		throw new Error(
+			`quotaBands: expected 0 <= hysteresis < the narrowest band (${narrowest}), got hysteresis=${t.hysteresis}`,
+		);
+	}
+	return t;
+}
+
+/** Band for a utilization ratio; each lower bound is inclusive (0.85 exactly is ORANGE). */
+function bandForUtilization(utilization: number, t: QuotaBandThresholds): QuotaBand {
+	if (!Number.isFinite(utilization) || utilization < 0) return 'UNKNOWN';
+	if (utilization >= t.red) return 'RED';
+	if (utilization >= t.orange) return 'ORANGE';
+	if (utilization >= t.yellow) return 'YELLOW';
+	return 'GREEN';
+}
+
+/**
+ * Thresholds from operator overrides. Without an explicit `orange`, ORANGE starts at the
+ * pre-handoff threshold (as evaluatePredictiveQuota clamps it), so the band and the
+ * `quota.pre_handoff` event agree. If that derived ORANGE leaves no room for the default
+ * YELLOW, YELLOW keeps its default proportion to ORANGE (0.70 / 0.85); explicit values are
+ * never adjusted. The result is validated.
+ */
+export function resolveQuotaBandThresholds(
+	overrides: Partial<QuotaBandThresholds>,
+	preHandoffThreshold: number,
+): QuotaBandThresholds {
+	const d = DEFAULT_QUOTA_BANDS;
+	const orange = overrides.orange ?? effectivePreHandoffThreshold(preHandoffThreshold);
+	const hysteresis = overrides.hysteresis ?? d.hysteresis;
+	let yellow = overrides.yellow ?? d.yellow;
+	if (
+		overrides.yellow === undefined
+		&& overrides.orange === undefined
+		&& orange - yellow <= hysteresis
+	) {
+		yellow = Math.round(orange * (d.yellow / d.orange) * 1000) / 1000;
+	}
+	return validateQuotaBandThresholds({ yellow, orange, red: overrides.red ?? d.red, hysteresis });
+}
+
+function lowerBound(band: 'YELLOW' | 'ORANGE', t: QuotaBandThresholds): number {
+	return band === 'ORANGE' ? t.orange : t.yellow;
+}
+
+export interface QuotaBandInput {
+	quota: QuotaCheck | null;
+	/** True while the backend's circuit breaker is OPEN; forces RED. */
+	breakerOpen: boolean;
+	/** The band last recorded for this backend, or null when none was recorded. */
+	previous: QuotaBand | null;
+	/** Must be validated with validateQuotaBandThresholds; defaults to DEFAULT_QUOTA_BANDS. */
+	thresholds?: QuotaBandThresholds;
+}
+
+export interface QuotaBandAssessment {
+	band: QuotaBand;
+	/** used / max, or null when there is no usable quota data. */
+	utilization: number | null;
+	reason: 'breaker_open' | 'no_quota_data' | 'utilization' | 'hysteresis_hold';
+}
+
+/**
+ * Resolves the band for one backend. A higher band applies at once. Leaving ORANGE or YELLOW
+ * for a lower band needs utilization below that band's lower bound minus the hysteresis margin,
+ * so the band does not flap around a threshold. RED lasts only while utilization is at or above
+ * `red` or the breaker is open, and then drops straight to the band utilization gives. Missing
+ * quota data is UNKNOWN.
+ */
+export function resolveQuotaBand(input: QuotaBandInput): QuotaBandAssessment {
+	const t = input.thresholds ?? DEFAULT_QUOTA_BANDS;
+	const q = input.quota;
+	const ratio =
+		q !== null && Number.isFinite(q.used) && q.used >= 0 && Number.isFinite(q.max) && q.max > 0
+			? q.used / q.max
+			: Number.NaN;
+	const utilization = Number.isFinite(ratio) ? ratio : null;
+	if (input.breakerOpen) return { band: 'RED', utilization, reason: 'breaker_open' };
+	if (utilization === null) return { band: 'UNKNOWN', utilization, reason: 'no_quota_data' };
+	const raw = bandForUtilization(utilization, t);
+	const prev = input.previous;
+	if (
+		raw !== 'UNKNOWN'
+		&& prev !== null
+		&& prev !== 'UNKNOWN'
+		&& prev !== 'GREEN'
+		// RED is never held: it lasts only while the quota is used up or the breaker is open
+		&& prev !== 'RED'
+		&& BAND_RANK[raw] < BAND_RANK[prev]
+		// tolerance for binary floating point: 0.8 - 0.1 is 0.7000000000000001
+		&& utilization + HYSTERESIS_EPSILON >= lowerBound(prev, t) - t.hysteresis
+	) {
+		return { band: prev, utilization, reason: 'hysteresis_hold' };
+	}
+	return { band: raw, utilization, reason: 'utilization' };
 }
 
 // --- Semantic Compaction for Cross-Harness Handoffs ---
