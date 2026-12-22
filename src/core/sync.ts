@@ -11,6 +11,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createDefu } from 'defu';
 import which from 'which';
@@ -81,11 +82,22 @@ function confineReadFile(absPath: string, realRoot: string): ConfineReadResult {
 	}
 }
 
+// A root at or above the home directory would turn project-scoped files such as
+// .mcp.json or AGENTS.md into the user's global harness configuration.
+function homeRootError(realRoot: string): string | null {
+	const realHome = normalizeRepoRoot(homedir());
+	if (!isRealPathInside(realHome, realRoot)) return null;
+	return `Refusing to sync into ${realRoot}: it is the home directory or one of its parents, so these files would become global harness configuration. Run the sync from a project folder (for the UI and HTTP API, start the hub from one), and manage global configs outside agent-hub (for example from ~/.agents/model/mcp.yaml).`;
+}
+
 function confineWriteTarget(
 	relTarget: string,
 	repoRoot: string,
 	realRoot: string,
 ): { ok: true; absPath: string } | { ok: false; error: string } {
+	const homeError = homeRootError(realRoot);
+	if (homeError) return { ok: false, error: homeError };
+
 	let absTarget: string;
 	try {
 		absTarget = confinePath(join(resolve(repoRoot), relTarget), resolve(repoRoot));
@@ -269,7 +281,11 @@ export function applyHarnessSync(
 	const errors = plan.filter((item) => item.status === 'error');
 	if (errors.length > 0) {
 		throw new Error(
-			errors.map((item) => item.error ?? `Failed harness sync for ${item.targetFile}`).join(' | '),
+			[
+				...new Set(
+					errors.map((item) => item.error ?? `Failed harness sync for ${item.targetFile}`),
+				),
+			].join(' | '),
 		);
 	}
 
@@ -727,6 +743,31 @@ interface CanonicalSourcesData {
 	summary: InstructionSourceSummary;
 }
 
+// A refused root is never read: at home its AGENTS.md and .agents/ are the user's global files.
+function noCanonicalSources(memoryCount: number): CanonicalSourcesData {
+	return {
+		agentsMdExists: false,
+		agentsMdContent: null,
+		agentsMdUnmanaged: '',
+		agentsMdFenceError: null,
+		agentsReadme: null,
+		rules: [],
+		skills: [],
+		orchestrationLine: null,
+		summary: {
+			agentsMdPresent: false,
+			agentsDirFiles: [],
+			skillCount: 0,
+			ruleCount: 0,
+			orchestrationOverride: null,
+			memoryCount,
+			skippedSymlinks: [],
+			dlpRedactions: 0,
+			warnings: [],
+		},
+	};
+}
+
 function readCanonicalSources(
 	repoRoot: string,
 	realRoot: string,
@@ -1063,7 +1104,9 @@ export function buildProjectInstructionsPlan(
 ): InstructionSyncPlan {
 	const realRoot = normalizeRepoRoot(repoRoot);
 	const hubManaged = buildHubManagedSection(memories, cfg);
-	const sources = readCanonicalSources(repoRoot, realRoot, hubManaged.canonicalMemoryCount);
+	const sources = homeRootError(realRoot)
+		? noCanonicalSources(hubManaged.canonicalMemoryCount)
+		: readCanonicalSources(repoRoot, realRoot, hubManaged.canonicalMemoryCount);
 	const secondaryProjection = buildSecondaryProjectionBody(sources, hubManaged.markdown);
 
 	sources.summary.dlpRedactions = Math.max(
@@ -1226,7 +1269,9 @@ export function applyProjectInstructionsSync(
 	const errors = targets.filter((t) => t.status === 'error');
 	if (errors.length > 0) {
 		throw new Error(
-			errors.map((t) => t.error ?? `Instruction sync failed for ${t.targetFile}`).join(' | '),
+			[
+				...new Set(errors.map((t) => t.error ?? `Instruction sync failed for ${t.targetFile}`)),
+			].join(' | '),
 		);
 	}
 

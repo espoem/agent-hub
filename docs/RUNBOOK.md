@@ -86,7 +86,7 @@ Example `~/.claude.json` entry for Claude Code (replace `<USER>` and `<REPO_PATH
 }
 ```
 
-Note: `npm run hub -- --sync-harnesses --write` writes project-local `.mcp.json` with `agent-hub-http` and prunes legacy stdio keys inside project config files, leaving global `~/.claude.json` untouched.
+Note: `npm run hub -- --sync-harnesses --write` writes project-local `.mcp.json` with `agent-hub-http` and prunes legacy stdio keys inside project config files, leaving global `~/.claude.json` untouched. Run it from a project folder: harness sync (`--sync-harnesses`, the **Write selected** button) and instruction sync (`--sync-instructions`, the **Sync selected** button, `sync_instructions`) refuse to write when the working directory is your home directory or one of its parents, because those files would then become global harness configuration.
 
 #### Option B: Persistent startup on macOS (`launchd`)
 
