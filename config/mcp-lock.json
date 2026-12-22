@@ -29,6 +29,9 @@
 		"federation_peers_list": {
 			"definitionSha256": "5d11361adb2af1eebe415d0d092d2f452f6bad08a038d3a91d9d60dfc9fd1152"
 		},
+		"guard_ledger_summary": {
+			"definitionSha256": "793c3586756aeb4b5cd0a68a8008111c9df6e1c5c566f2ce20e7e75866e9abbd"
+		},
 		"health_probe": {
 			"definitionSha256": "5166221236ef819a9e5479ad52ff87952c5a20cd184bf71c2101fbdda9c300b4"
 		},

@@ -80,6 +80,44 @@ import type {
 	WorkerRunStatus,
 } from './types';
 
+/** Guard ledger tables (user_version 4). Exported for the migration tests. */
+export const GUARD_LEDGER_V4_DDL = `
+  CREATE TABLE IF NOT EXISTS guard_events (
+    id TEXT PRIMARY KEY CHECK (length(id) = 26 AND id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'),
+    ts INTEGER NOT NULL CHECK (ts >= 0),
+    harness TEXT NOT NULL CHECK (length(harness) BETWEEN 1 AND 40),
+    ring TEXT NOT NULL CHECK (ring IN ('pre_tool', 'post_edit', 'turn_stop')),
+    check_id TEXT NOT NULL CHECK (
+      (check_id GLOB 'guard.[a-z]*' OR check_id GLOB 'verify.[a-z]*' OR check_id GLOB 'format.[a-z]*' OR check_id GLOB 'stop.[a-z]*')
+      AND check_id NOT GLOB '*[^a-z0-9.-]*'
+    ),
+    outcome TEXT NOT NULL CHECK (outcome IN ('blocked', 'escalated', 'observed', 'error', 'passed', 'failed')),
+    latency_ms REAL NOT NULL CHECK (latency_ms >= 0),
+    summary TEXT NOT NULL CHECK (length(summary) <= 300),
+    session_id TEXT,
+    repo TEXT CHECK (repo IS NULL OR repo GLOB '~*' OR repo GLOB '/*'),
+    error_sig TEXT CHECK (error_sig IS NULL OR (length(error_sig) = 16 AND error_sig NOT GLOB '*[^0-9a-f]*')),
+    schema_v INTEGER NOT NULL CHECK (schema_v IN (1, 2)),
+    source_file TEXT NOT NULL,
+    ingested_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS idx_guard_events_ts ON guard_events(ts);
+  CREATE INDEX IF NOT EXISTS idx_guard_events_harness_ts ON guard_events(harness, ts);
+  CREATE INDEX IF NOT EXISTS idx_guard_events_check_ts ON guard_events(check_id, ts);
+  CREATE INDEX IF NOT EXISTS idx_guard_events_error_sig ON guard_events(error_sig) WHERE error_sig IS NOT NULL;
+
+  CREATE TABLE IF NOT EXISTS guard_ledger_cursors (
+    file TEXT PRIMARY KEY,
+    identity TEXT NOT NULL,
+    offset INTEGER NOT NULL CHECK (offset >= 0),
+    size INTEGER NOT NULL CHECK (size >= offset),
+    invalid_lines INTEGER NOT NULL DEFAULT 0 CHECK (invalid_lines >= 0),
+    unsupported_lines INTEGER NOT NULL DEFAULT 0 CHECK (unsupported_lines >= 0),
+    resets INTEGER NOT NULL DEFAULT 0 CHECK (resets >= 0),
+    updated_at INTEGER NOT NULL
+  ) STRICT;
+`;
+
 export function getDefaultConfigPath(): string {
 	return resolveHubPaths().configPath;
 }
@@ -687,8 +725,13 @@ export class HubStore {
 			}
 		}
 
+		const versionAtOpen = Number(
+			(db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)
+				?.user_version ?? 0,
+		);
 		this.#migrateLegacyNames(db);
 		this.#migrateToCoordinatorContextV3(db);
+		this.#migrateToGuardLedgerV4(db, versionAtOpen);
 		// Connection-local TEMP triggers track same-connection raw SQL mutations without touching sqlite_master or user_version
 		db.exec(`
       CREATE TEMP TABLE IF NOT EXISTS _ahub_mut_epoch (
@@ -901,6 +944,41 @@ export class HubStore {
 			if (currentVersion < 3) {
 				db.exec('PRAGMA user_version = 3');
 			}
+			db.exec('COMMIT');
+		} catch (err) {
+			db.exec('ROLLBACK');
+			throw err;
+		}
+	}
+
+	/**
+	 * Migrates SQLite storage to user_version = 4 with the guard ledger tables. The new tables are
+	 * STRICT with CHECK constraints; existing tables stay as they are (see ADR 0008). Older code
+	 * ignores the two tables, so a v4 database still opens with a v3 build.
+	 */
+	#migrateToGuardLedgerV4(db: DatabaseSync, versionAtOpen: number): void {
+		const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
+		const currentVersion = Number(row?.user_version ?? 0);
+		if (currentVersion >= 4) return;
+
+		// back up only a database that existed before this open, once per open
+		if (
+			versionAtOpen > 0
+			&& !this.#lastMigrationBackupPath
+			&& this.#resolvedDbPath
+			&& this.#resolvedDbPath !== ':memory:'
+		) {
+			const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+			const backupPath = `${this.#resolvedDbPath}.pre-v4-${stamp}-${randomUUID().slice(0, 6)}.bak`;
+			db.prepare('VACUUM INTO ?').run(backupPath);
+			this.#lastMigrationBackupPath = backupPath;
+			debugLog('Created pre-v4 SQLite backup: %s', backupPath);
+		}
+
+		db.exec('BEGIN IMMEDIATE');
+		try {
+			db.exec(GUARD_LEDGER_V4_DDL);
+			db.exec('PRAGMA user_version = 4');
 			db.exec('COMMIT');
 		} catch (err) {
 			db.exec('ROLLBACK');

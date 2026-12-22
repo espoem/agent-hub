@@ -72,6 +72,14 @@ _Avoid_: Task, root turn, chat thread
 The internal audit record associating each **Worker Run** and artifact with its model, family, tier, effort, **Runtime**, and fallback trace inside the **Coordinator Context**.
 _Avoid_: Handled-by banner, fallback log string
 
+**Guard Ledger**:
+The append-only daily JSONL files the guard hooks of every harness write outside the hub (default `~/.agents/state/ledger/`, override `AGENT_HUB_GUARD_LEDGER_DIR`), one redacted event per non-allow verdict or failed check. The hub reads it and never writes to it.
+_Avoid_: Guard log, audit log, event log
+
+**Guard Event**:
+One validated **Guard Ledger** line copied into the hub's `guard_events` table, keyed by its ULID so repeated ingest never duplicates it.
+_Avoid_: Block, hook event
+
 **Review Round**:
 One evaluation pass over artifacts or anonymized candidates inside the **Coordinator Context**, holding the candidate mapping, reviewer scores, evidence, and disagreement state.
 _Avoid_: Council turn, review chat

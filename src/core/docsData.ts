@@ -257,11 +257,11 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 	{
 		id: 'data-model',
 		number: '06',
-		title: 'SQLite WAL Data Model (data/agent-hub.sqlite, user_version = 3)',
+		title: 'SQLite WAL Data Model (data/agent-hub.sqlite, user_version = 4)',
 		subtitle:
 			'Persistence for Coordinator Context, cryptographic event log, FTS5 memory, DAG, and federation',
 		description:
-			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode (user_version = 3) for concurrent reads from Web UI, MCP, A2A, and CLI.',
+			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode (user_version = 4) for concurrent reads from Web UI, MCP, A2A, and CLI.',
 		mermaid: `erDiagram
   TASKS {
     text id PK
@@ -385,6 +385,32 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     text config_json
     text updated_at
   }
+  GUARD_EVENTS {
+    text id PK
+    integer ts
+    text harness
+    text ring
+    text check_id
+    text outcome
+    real latency_ms
+    text summary
+    text session_id
+    text repo
+    text error_sig
+    integer schema_v
+    text source_file
+    integer ingested_at
+  }
+  GUARD_LEDGER_CURSORS {
+    text file PK
+    text identity
+    integer offset
+    integer size
+    integer invalid_lines
+    integer unsupported_lines
+    integer resets
+    integer updated_at
+  }
 
   TASKS ||--o{ EVENTS : "emits events (trace_id)"
   TASKS ||--o{ WORKER_RUNS : "records runs"
@@ -394,7 +420,8 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
   MEMORIES ||--o{ HANDOFFS : "compacts into capsule"
   EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
   DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"
-  FEDERATION_PEERS ||--o{ EVENTS : "logs probes and delegation"`,
+  FEDERATION_PEERS ||--o{ EVENTS : "logs probes and delegation"
+  GUARD_LEDGER_CURSORS ||..o{ GUARD_EVENTS : "positions ingest of (source_file)"`,
 		keyTakeaways: [
 			'The events table forms a chained SHA-256 audit log (prev_hash -> entry_hash) whose integrity is verified by /api/events/verify-chain.',
 			'The memories_fts virtual table (SQLite FTS5) combines BM25 full-text search with lightweight vector cosine similarity without an external database.',

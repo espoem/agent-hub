@@ -58,6 +58,10 @@ const child = spawn(
 		env: {
 			...process.env,
 			AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE: process.env.AGENT_HUB_DISABLE_LIVE_CATALOG_PROBE ?? '1',
+			// Tests must never open a real hub database: without this, any test that touches the singleton
+			// store opens <checkout>/data/agent-hub.sqlite, which in the daemon's own checkout is the live DB
+			// and would be migrated by the code under test.
+			AGENT_HUB_DB: join(outDir, 'singleton.sqlite'),
 		},
 	},
 );
