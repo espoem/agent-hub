@@ -4,10 +4,10 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
-	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -191,12 +191,14 @@ describe('guard ledger ingest', () => {
 		const { ledger, store, file } = setup();
 		writeFileSync(join(ledger, 'agy-raw.jsonl'), line(ev()));
 		writeFileSync(file, line(ev()));
-		const before = statSync(file).mtimeMs;
-		const content = readFileSync(file, 'utf8');
+		// every file name and its content: a cursor file or an append would change it
+		const snapshot = () =>
+			readdirSync(ledger)
+				.toSorted()
+				.map((name) => [name, readFileSync(join(ledger, name), 'utf8')]);
+		const before = snapshot();
 		assert.equal(ingestGuardLedger(store, ledger).files, 1);
-		assert.equal(statSync(file).mtimeMs, before);
-		assert.equal(readFileSync(file, 'utf8'), content);
-		assert.equal(existsSync(join(ledger, '.cursor')), false);
+		assert.deepEqual(snapshot(), before);
 	});
 
 	it('stores summaries redacted', () => {
