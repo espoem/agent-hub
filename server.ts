@@ -40,6 +40,7 @@ import {
 	probeFederationPeer,
 } from './src/core/federation';
 import { buildOtlpTraceExport, evaluatePredictiveQuota } from './src/core/finops';
+import { guardLedgerSummary } from './src/core/guardLedger';
 import { listHarnessConfigs } from './src/core/harnesses';
 import { loadMcpToolLock } from './src/core/mcpToolLock';
 import { defaultLeaseRegistry } from './src/core/nestingLease';
@@ -310,6 +311,10 @@ function parseLimit(raw: unknown, fallback: number, min = 1, max = 300): number 
 	const n = Number(raw);
 	if (!Number.isFinite(n)) return fallback;
 	return Math.min(Math.max(Math.trunc(n), min), max);
+}
+
+function parseQueryText(val: unknown): string | undefined {
+	return typeof val === 'string' && val.trim() ? val.trim() : undefined;
 }
 
 function parseQueryFlag(val: unknown): boolean {
@@ -1119,6 +1124,23 @@ async function startServer() {
 	// --- SHA-256 Hash-Chain Audit Verification ---
 	app.get('/api/events/verify-chain', (_req, res) => {
 		res.json(store.verifyEventChain());
+	});
+
+	// --- Guard Ledger summary (blocks, asks, failed checks, repeated errors) ---
+	app.get('/api/guard/summary', (req, res) => {
+		const days = Number(req.query.days ?? 7);
+		if (!Number.isInteger(days) || days < 1 || days > 90) {
+			res.status(400).json({ error: 'days must be an integer between 1 and 90' });
+			return;
+		}
+		res.json(
+			guardLedgerSummary(store, {
+				days,
+				harness: parseQueryText(req.query.harness)?.slice(0, 40),
+				repo: parseQueryText(req.query.repo)?.slice(0, 300),
+				check: parseQueryText(req.query.check)?.slice(0, 80),
+			}),
+		);
 	});
 
 	// --- OpenTelemetry (OTLP/JSON) Export ---

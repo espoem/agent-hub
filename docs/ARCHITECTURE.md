@@ -8,7 +8,7 @@ This document describes the complete system architecture of **Agent Hub Coordina
 
 1. **Zero-Implicit-State Discipline** — All operational state (tasks, breakers, quotas, policies, sandbox configuration, DAG runs, federated peers, shared memory) is persisted in `node:sqlite` (WAL mode) and validated via Zod v4 schemas.
 2. **ToS-Safe by Default** — `src/core/tosCompliance.ts` enforces each harness provider's Terms of Service. The default `cross-harness-official-cli` mode coordinates distinct unmodified official CLI binaries (including `agy -p` as a subagent per updated Clause 6, ACP, and MCP Apps) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth token extraction, and unattended `cron` / `git-hook` runs without an API key; `strict-api-only` mode is available for enterprise deployments.
-3. **Context Firewall, Defense-in-Depth & Transport Parity** — Worker transcripts, **Provenance Ledger** rows, and **Review Rounds** stay isolated inside SQLite v3 **Coordinator Context** behind a **Context Firewall**, while the **Root Session** receives only **Compact Result Envelopes** or **Escalation Payloads**. The two-layer **Context Verifier** validates **Model Catalog** metadata and live **Runtime** availability before dispatch across `15` **Role Profiles**. The `implementer` role and isolated writes combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), **Lane Ownership** verification (`lane-check`), an automated Test & Lint Gate, worktree conflict detection, **High-Risk Triggers**, and mandatory human-in-the-loop review (including selective hunk application) consistently across MCP, HTTP REST, A2A, ACP, and the MCP App.
+3. **Context Firewall, Defense-in-Depth & Transport Parity** — Worker transcripts, **Provenance Ledger** rows, and **Review Rounds** stay isolated inside SQLite v4 **Coordinator Context** behind a **Context Firewall**, while the **Root Session** receives only **Compact Result Envelopes** or **Escalation Payloads**. The two-layer **Context Verifier** validates **Model Catalog** metadata and live **Runtime** availability before dispatch across `15` **Role Profiles**. The `implementer` role and isolated writes combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), **Lane Ownership** verification (`lane-check`), an automated Test & Lint Gate, worktree conflict detection, **High-Risk Triggers**, and mandatory human-in-the-loop review (including selective hunk application) consistently across MCP, HTTP REST, A2A, ACP, and the MCP App.
 4. **Singleton Daemon and Thin Bridge Clients** — An Express 5 server on port `3000` (bound to `127.0.0.1` by default) atomically acquires `daemon.lock` (`O_CREAT | O_EXCL`, `0600` permissions) so at most one central instance runs per host, sharing a single FIFO queue, `WarmPool`, and `CronScheduler`. All MCP harnesses connect via `agent-hub-http`, and stdio clients (`--mcp`, `--acp`) run as thin bridge processes targeting the central HTTP daemon (auto-starting it when needed).
 
 ---
@@ -93,7 +93,7 @@ flowchart TB
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + private/reserved/metadata blocking), deadline-bounded DNS resolution, Agent Card probing, and remote delegation with local fallback. |
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |
 | `src/core/sync.ts` | Idempotent `agent-hub-http` MCP/ACP harness sync, canonical `AGENTS.md` and `.agents/` **Managed Block** sync, **Harness Projections**, and active health probes. |
-| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 3`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
+| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 4`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, **Guard Events**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
 | `src/core/security.ts` | DLP secret redaction, SHA-256 hash-chain verification, AES-256-GCM encryption for `.ahub` memory bundles. |
 | `src/core/perimeter.ts` | Host/Origin allowlist guard (`AGENT_HUB_ALLOWED_HOSTS`, loopback, `APP_URL`, concrete bind IP) plus exact-match CORS preflight, mounted before body parsing and store access. |
 | `src/core/capabilityTokens.ts` | Domain-separated Ed25519 signing/verification for short-lived, claim-validated Nesting Lease capability tokens. |
@@ -103,6 +103,7 @@ flowchart TB
 | `src/transports/stdioProxy.ts` | Thin MCP stdio-to-HTTP bridge forwarding JSON-RPC requests and `X-Agent-Hub-Run-Token` lease headers to the central HTTP daemon. |
 | `src/transports/a2aHttp.ts` | A2A HTTP + SSE server (`message/send`, `tasks/get`, `tasks/cancel`), `/.well-known/agent-card.json`, and `dispatchAndPersistTask` parity with **Compact Result Envelopes**. |
 | `src/transports/acpStdio.ts` | Agent Client Protocol (ACP) over JSON-RPC stdio for Zed/JetBrains (bridged to central HTTP daemon by default, standalone via `dispatchAndPersistTask` + `reviewPendingTaskPatch`). |
+| `src/core/guardLedger.ts` | **Guard Ledger** ingest by cursor (file identity + byte offset) into `guard_events`, and the read-only summary behind `guard_ledger_summary` and `GET /api/guard/summary` (ADR-0008). |
 | `src/cli/hub.ts` | CLI entry point (`--start`, `--stop`, `--status`, `--mcp`, `--http`, `--acp`, `--sync-harnesses`, `--sync-instructions`, `--verify-chain`, `--health-probe`, `--stats`). |
 
 ---
@@ -225,7 +226,7 @@ flowchart TB
 
 ---
 
-## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`, `user_version = 3`)
+## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`, `user_version = 4`)
 
 ```mermaid
 erDiagram
@@ -351,6 +352,32 @@ erDiagram
     text config_json
     text updated_at
   }
+  GUARD_EVENTS {
+    text id PK
+    integer ts
+    text harness
+    text ring
+    text check_id
+    text outcome
+    real latency_ms
+    text summary
+    text session_id
+    text repo
+    text error_sig
+    integer schema_v
+    text source_file
+    integer ingested_at
+  }
+  GUARD_LEDGER_CURSORS {
+    text file PK
+    text identity
+    integer offset
+    integer size
+    integer invalid_lines
+    integer unsupported_lines
+    integer resets
+    integer updated_at
+  }
 
   TASKS ||--o{ EVENTS : "emits events (trace_id)"
   TASKS ||--o{ WORKER_RUNS : "records runs"
@@ -361,6 +388,7 @@ erDiagram
   EVENTS ||--o{ CHECKPOINTS : "anchors cursor (event_seq)"
   DAG_RUNS ||--o{ EVENTS : "logs waves and rollback"
   FEDERATION_PEERS ||--o{ EVENTS : "logs probes and delegation"
+  GUARD_LEDGER_CURSORS ||..o{ GUARD_EVENTS : "positions ingest of (source_file)"
 ```
 
 ---

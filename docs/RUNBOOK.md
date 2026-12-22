@@ -302,9 +302,9 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 
 ---
 
-## 5. Upgrade and Rollback (Canonical v2 & SQLite v3 Coordinator Context Migration)
+## 5. Upgrade and Rollback (Canonical v2, SQLite v3 Coordinator Context & v4 Guard Ledger Migration)
 
-Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`) or upgrading SQLite to **Coordinator Context** schema `user_version = 3` (`worker_runs`, `provenance_ledger`, `review_rounds`), `HubStore` automatically creates an atomic `VACUUM INTO` snapshot at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak` (canonical record migration) or `data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak` (v3 schema migration).
+Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`) or upgrading SQLite to **Coordinator Context** schema `user_version = 3` (`worker_runs`, `provenance_ledger`, `review_rounds`), `HubStore` automatically creates an atomic `VACUUM INTO` snapshot at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak` (canonical record migration) or `data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak` (v3 schema migration). Upgrading an existing v3 database to `user_version = 4` (`guard_events`, `guard_ledger_cursors`) writes `data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak` first. The v4 tables are additive, so a v3 build still opens a v4 database; restoring the `.pre-v4` snapshot is needed only to remove them.
 
 ### Safe Rollback Procedure
 
@@ -316,10 +316,10 @@ Before migrating legacy database records (`coder`, `council`, `pi-agent`, `githu
    ```bash
    git revert <commit-sha>
    ```
-3. Restore the database from the pre-migration snapshot (`.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
+3. Restore the database from the pre-migration snapshot (`.pre-v4-...bak`, `.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
    ```bash
    rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
-   cp data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak data/agent-hub.sqlite
+   cp data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak data/agent-hub.sqlite  # or the .pre-v3 / .pre-canonical snapshot that matches the revision you revert to
    ```
 4. Restart the daemon and reconnect Web UI / MCP / ACP clients.
 

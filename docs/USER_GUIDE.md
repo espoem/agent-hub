@@ -39,7 +39,7 @@ To start the daemon automatically on first MCP connect without managing an OS se
    - **`architect`** — deeper analysis and change design across a verified **Fallback Chain**.
    - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval.
    - **`reviewer`** / **`juror`** (`independent_review` or `blind_eval`) — cross-family anonymized evaluation via the **PoLL Jury** without author provenance leakage.
-3. Enter a prompt and click **Run Task**. The **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload**, while full **Worker Run** transcripts and the **Provenance Ledger** stay isolated in SQLite v3 **Coordinator Context** (inspectable via `task_inspect` and the Web UI). (If no external CLI tools are installed and simulator fallback is enabled, the hub can run `local-simulator` or local `Ollama`.)
+3. Enter a prompt and click **Run Task**. The **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload**, while full **Worker Run** transcripts and the **Provenance Ledger** stay isolated in SQLite v4 **Coordinator Context** (inspectable via `task_inspect` and the Web UI). (If no external CLI tools are installed and simulator fallback is enabled, the hub can run `local-simulator` or local `Ollama`.)
 
 ---
 
@@ -131,6 +131,7 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 
 - **Checkpoint & Replay**: In **Memory & Handoff**, create an immutable checkpoint of an active thread (anchoring the event cursor, memories, and git HEAD) and replay it into another harness in one click.
 - **Encrypted `.ahub` Bundle**: To move shared memory between work and home machines without cloud sync, enter a passphrase (min. 6 characters), export an `.ahub` bundle (AES-256-GCM + SHA-256 integrity), and import it on the target machine.
+- **Guard Ledger Summary**: `guard_ledger_summary` (MCP) and `GET /api/guard/summary?days=7&harness=&repo=&check=` read the **Guard Ledger** that guard hooks write in every harness and return blocks, asks, failed checks, and repeated error signatures by harness, repo, check, and day. Each call first ingests new ledger lines into `guard_events`; the ledger directory (`~/.agents/state/ledger/`, override `AGENT_HUB_GUARD_LEDGER_DIR`) is only read, and a missing directory returns an empty summary.
 - **Dual-Run Cutover & Vocabulary**: Before retiring external orchestrating skills, follow the **Parity Exit Gate** in [Orchestrating cutover runbook](ORCHESTRATING_CUTOVER.md) and canonical terms in [Domain glossary](../GLOSSARY.md).
 
 ---

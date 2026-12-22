@@ -38,6 +38,7 @@ import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
 import { runTaskWithIsolation } from '../core/runner';
 import { allowedWorkingRoots, confinePath, probeSandboxBackends } from '../core/sandbox';
+import { guardLedgerSummary } from '../core/guardLedger';
 import { getRuntimeContext, loadConfig, store } from '../core/store';
 import {
 	applyProjectInstructionsSync,
@@ -1142,6 +1143,29 @@ export function createAgentHubMcpServer(
 			const report = store.verifyEventChain();
 			return {
 				content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
+			};
+		},
+	);
+
+	// 12b. Tool: guard_ledger_summary
+	server.registerTool(
+		'guard_ledger_summary',
+		{
+			title: 'Summarize Guard Ledger',
+			description:
+				'Read-only summary of guard hook events from every harness: blocks, asks, failed checks and repeated error signatures by harness, repo, check and day. Refreshes the hub cache from the ledger first.',
+			inputSchema: {
+				days: z.number().int().min(1).max(90).optional(),
+				harness: z.string().max(40).optional(),
+				repo: z.string().max(300).optional(),
+				check: z.string().max(80).optional(),
+			},
+			annotations: { readOnlyHint: true },
+		},
+		async (args) => {
+			const result = guardLedgerSummary(store, args);
+			return {
+				content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
 			};
 		},
 	);
