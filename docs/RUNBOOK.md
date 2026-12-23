@@ -10,6 +10,7 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | :--- | :--- | :--- |
 | **Node.js** | `>= 26.0.0` | Requires built-in `node:sqlite`, `process.loadEnvFile`, and `node:test`. |
 | **Git** | `>= 2.30` | Required for isolated `git worktree` sandboxes and hunk-level patch review. |
+| **Supervised runs (`safe-<cli>`)** | `cplt` and `srt` from `mise install` | Without a sandbox that passes its test the CLI does not start |
 | **Sandbox (optional)** | `srt`, `msb` (Microsandbox), `docker`/`podman`, `bwrap`, or macOS `sandbox-exec` | In `auto` mode, the hub automatically picks the first available backend in `autoPreference`. |
 | **Local LLM (optional)** | Ollama / LM Studio (`http://127.0.0.1:11434/v1`) | Offline last-resort fallback with zero API cost and 100% local privacy. |
 
