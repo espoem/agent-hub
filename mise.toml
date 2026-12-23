@@ -13,6 +13,7 @@ trivy = "0.77.0"
 # Virtual machines of unattended runs
 "github:devvmhq/devvm" = "0.2.1"
 lima = "2.3.1"
+"github:navikt/cplt" = "2026.12.16-150007-121221e"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin"]
