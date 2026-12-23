@@ -24,6 +24,7 @@ import {
 } from '../core/contextFirewall';
 import { runBestOfN } from '../core/bestOfN';
 import { DagNodeSpecSchema, executeDagPlan } from '../core/dag';
+import { resolveHubPaths } from '../core/daemon';
 import { HarnessIdSchema, toErrorMessage } from '../core/errors';
 import {
 	loadMcpToolLock,
@@ -38,6 +39,9 @@ import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
 import { runTaskWithIsolation } from '../core/runner';
 import { allowedWorkingRoots, confinePath, probeSandboxBackends } from '../core/sandbox';
+import { importJournal } from '../core/execution/journal';
+import { listRuns } from '../core/execution/overview';
+import { traceJson } from '../core/execution/trace';
 import { guardLedgerSummary } from '../core/guardLedger';
 import { getRuntimeContext, loadConfig, store } from '../core/store';
 import {
@@ -1177,6 +1181,32 @@ export function createAgentHubMcpServer(
 			return {
 				content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
 			};
+		},
+	);
+
+	// 12c. Tool: run_trace
+	server.registerTool(
+		'run_trace',
+		{
+			title: 'Trace a Run',
+			description:
+				'Read-only record of what the hub did with an unattended run and why: its state, whether it needs the user, saves, open questions and steps with their duration. Without a run id it lists the newest unattended runs and the supervised runs started with safe-<cli>, each with harness and session id.',
+			inputSchema: {
+				run: z.uuid().optional().describe('Id of an unattended run. Omit it to list runs.'),
+				limit: z.number().int().min(1).max(200).optional().describe('Steps or runs. Default 20.'),
+				before: z
+					.number()
+					.int()
+					.min(1)
+					.optional()
+					.describe('Return steps older than this step number.'),
+			},
+			annotations: { readOnlyHint: true },
+		},
+		async ({ run, limit = 20, before }) => {
+			importJournal(store.db, resolveHubPaths().supervisedRunsPath);
+			const result = run ? traceJson(store.db, run, limit, before) : listRuns(store.db, limit);
+			return { content: [{ type: 'text', text: JSON.stringify(result) }] };
 		},
 	);
 

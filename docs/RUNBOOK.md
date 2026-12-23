@@ -309,6 +309,8 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 
 Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`) or upgrading SQLite to **Coordinator Context** schema `user_version = 3` (`worker_runs`, `provenance_ledger`, `review_rounds`), `HubStore` automatically creates an atomic `VACUUM INTO` snapshot at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak` (canonical record migration) or `data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak` (v3 schema migration). Upgrading an existing v3 database to `user_version = 4` (`guard_events`, `guard_ledger_cursors`) writes `data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak` first. The v4 tables are additive, so a v3 build still opens a v4 database; restoring the `.pre-v4` snapshot is needed only to remove them.
 
+Upgrading a v4 database to `user_version = 5` (the tables of `src/core/execution/`, see [ADR-0011](adr/0011-execution-core.md)) writes `data/agent-hub.sqlite.pre-v5-<timestamp>-<id>.bak` first. These tables are additive too, so a v4 build still opens a v5 database.
+
 ### Safe Rollback Procedure
 
 1. Stop the running daemon and bridge processes:
@@ -319,7 +321,7 @@ Before migrating legacy database records (`coder`, `council`, `pi-agent`, `githu
    ```bash
    git revert <commit-sha>
    ```
-3. Restore the database from the pre-migration snapshot (`.pre-v4-...bak`, `.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
+3. Restore the database from the pre-migration snapshot (`.pre-v5-...bak`, `.pre-v4-...bak`, `.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
    ```bash
    rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
    cp data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak data/agent-hub.sqlite  # or the .pre-v3 / .pre-canonical snapshot that matches the revision you revert to

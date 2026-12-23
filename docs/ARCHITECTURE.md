@@ -91,11 +91,12 @@ flowchart TB
 | `src/core/laneCheck.ts` | Disjoint **Lane Ownership** planner (`plan`), post-lane immutable base-commit diff auditor (`audit`), and anti-parallelism stop-check enforcement (`bugfix`, `sequential_plan`). |
 | `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
 | `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
+| `src/core/execution/` | Core of unattended runs: one pure decision function, tables whose constraints refuse impossible states, reasons to wait, trace, and limits. No entry point starts a run in it yet. See [ADR-0011](adr/0011-execution-core.md). |
 | `src/core/dag.ts` | Kahn topological planner, parallel waves, pre-spawn `lane-check`, **High-Risk Triggers**, shared memory propagation, and worktree rollback on failure. |
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + private/reserved/metadata blocking), deadline-bounded DNS resolution, Agent Card probing, and remote delegation with local fallback. |
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |
 | `src/core/sync.ts` | Idempotent `agent-hub-http` MCP/ACP harness sync, canonical `AGENTS.md` and `.agents/` **Managed Block** sync, **Harness Projections**, and active health probes. |
-| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 4`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, **Guard Events**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
+| `src/core/store.ts` | SQLite WAL persistence (`node:sqlite`, `user_version = 5`), **Worker Runs**, **Provenance Ledger**, **Review Rounds**, **Guard Events**, FTS5 + vector search, SHA-256 hash chain, breakers, quotas, and checkpoints. |
 | `src/core/finops.ts` | Predictive pre-handoff (`preHandoffThreshold`), **Quota Bands** (`GREEN` / `YELLOW` / `ORANGE` / `RED`, `UNKNOWN` without usable quota data; ORANGE defaults to `preHandoffThreshold`) with hysteresis below RED, FinOps budget status, semantic handoff compaction, and OTLP export. |
 | `src/core/security.ts` | DLP secret redaction, SHA-256 hash-chain verification, AES-256-GCM encryption for `.ahub` memory bundles. |
 | `src/core/perimeter.ts` | Host/Origin allowlist guard (`AGENT_HUB_ALLOWED_HOSTS`, loopback, `APP_URL`, concrete bind IP) plus exact-match CORS preflight, mounted before body parsing and store access. |
@@ -229,7 +230,7 @@ flowchart TB
 
 ---
 
-## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`, `user_version = 4`)
+## 7. SQLite WAL Data Model (`data/agent-hub.sqlite`, `user_version = 5`)
 
 ```mermaid
 erDiagram
