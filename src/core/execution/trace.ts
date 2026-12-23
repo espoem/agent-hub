@@ -141,7 +141,7 @@ export function traceJson(db: DatabaseSync, runId: string, limit = 20, before?: 
 		task: taskId,
 		harness: cli,
 		session: sessionId,
-		...(trouble(steps.at(-1)) ?? explain(run, current(db, run))),
+		...(trouble(steps.at(-1)) ?? explain(run, currentStep(db, run))),
 		facts,
 		saves: db
 			.prepare(
@@ -167,7 +167,7 @@ const trouble = (last?: { action: { do: string }; error: string | null }): Expla
 };
 
 /** The step the hub is in. A finished step, or one from before the last change, says nothing about now. */
-function current(db: DatabaseSync, run: Run): Action | null {
+export function currentStep(db: DatabaseSync, run: Run): Action | null {
 	const last = rows(db, run.id, 1)[0];
 	const open = last && last.ended_at === null && last.state === run.state;
 	return open && last.attempt === run.attempt ? (JSON.parse(last.action) as Action) : null;

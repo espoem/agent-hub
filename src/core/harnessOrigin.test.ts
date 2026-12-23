@@ -95,7 +95,11 @@ describe('harness origin clarity', () => {
 				harness: 'hub-simulator',
 				models: ['hub-sim-v1'],
 			}),
-			'mcp-bridge': backend({ type: 'cli', harness: 'mcp' }),
+			'mcp-bridge': backend({
+				type: 'cli',
+				place: { read: 'host', write: 'host' },
+				harness: 'mcp',
+			}),
 		});
 
 		const sim = resolveDirectBackendCandidate(cfg, 'local-simulator', 'scout');
@@ -118,6 +122,7 @@ describe('harness origin clarity', () => {
 			}),
 			'opencode-go': backend({
 				type: 'cli',
+				place: { read: 'host', write: 'host' },
 				harness: 'opencode',
 				models: ['muse-ember-1.1'],
 			}),

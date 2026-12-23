@@ -42,6 +42,7 @@ import {
 } from './sandbox';
 import { assertSafeLocalLlmUrl } from './security';
 import { debugLog, getRuntimeContext, type HubStore, store as defaultStore } from './store';
+import { runInVm, worksInVm } from './vmAgent';
 import {
 	classifyProviderError,
 	detectHarnessBillingMode,
@@ -1024,6 +1025,43 @@ async function runCliAgent(
 	return result;
 }
 
+async function runCliInVm(
+	agentId: string,
+	cfg: ExecutorBackendConfig,
+	req: ExecutionRequest,
+	cfgDoc: HubConfig,
+	hubStore: HubStore,
+	hooks: ExecutionHooks,
+): Promise<ExecutionResult> {
+	const readOnly = Boolean(req.readOnly);
+	if (!readOnly && !req.isolate) {
+		return {
+			ok: false,
+			text: `isolation_required: "${agentId}" may write only in an isolated workspace. Start the task with a writing role or with isolate: true.`,
+		};
+	}
+	const candidate =
+		req.resolvedCandidate?.backendId === agentId
+			? req.resolvedCandidate
+			: resolveDirectBackendCandidate(
+					cfgDoc,
+					agentId,
+					req.role || cfgDoc.defaults.defaultRole,
+					req.effort,
+				);
+	if (!candidate) return { ok: false, text: `Unknown agent: ${agentId}` };
+	const taskId = req.taskId || req.dagRunId || req.contextId;
+	try {
+		return await runInVm(
+			hubStore,
+			{ agentId, cfg, req: { ...req, taskId }, candidate, cfgDoc, readOnly },
+			hooks,
+		);
+	} catch (err) {
+		return { ok: false, text: `${agentId} was not started: ${toErrorMessage(err)}` };
+	}
+}
+
 // --- OpenRouter Multi-Model SSE Chain ---
 
 async function readOpenRouterSseStream(
@@ -1679,16 +1717,24 @@ export async function executeAgent(
 					? 'race'
 					: 'interactive');
 
+	const roleCfg = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
+	const readOnly =
+		req.readOnly ?? (roleCfg?.readOnly === true || !(req.isolate || isWritingRole(roleCfg)));
+
 	// Runtime ToS Ban-Prevention Guard (evaluated before any external invocation)
 	const isSimulatedLimit = Boolean(req.simulateLimitAgents?.includes(agentId));
-	const useHarnessQueue = cfg.type !== 'simulator' && cfg.type !== 'local-llm' && !isSimulatedLimit;
+	// A run in a VM needs no queue or breaker here: it waits for the user's consent and for its turn.
+	const inVm = !isSimulatedLimit && worksInVm(cfg, { readOnly, origin: effectiveOrigin });
+	const useHarnessQueue =
+		!inVm && cfg.type !== 'simulator' && cfg.type !== 'local-llm' && !isSimulatedLimit;
 	const tosMode = hubStore.getTosCoordinationMode(cfgDoc.defaults.tosCoordinationMode);
 
-	if (!isSimulatedLimit) {
+	// Consent stands in for the guard, except in the mode that refuses every automation of a subscription.
+	if (!isSimulatedLimit && (!inVm || tosMode === 'strict-api-only')) {
 		const tosGuard = evaluateAgentTosGuard(agentId, cfg, {
 			origin: effectiveOrigin,
 			mode: tosMode,
-			managedByHarnessQueue: useHarnessQueue,
+			managedByHarnessQueue: useHarnessQueue || inVm,
 		});
 		if (!tosGuard.allowed) {
 			const msg = tosGuard.reason || `ToS guard blocked "${agentId}".`;
@@ -1939,9 +1985,6 @@ export async function executeAgent(
 	}
 
 	const effectiveTaskId = req.taskId || req.dagRunId || req.contextId || 'standalone';
-	const roleCfg = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
-	const readOnly =
-		req.readOnly ?? (roleCfg?.readOnly === true || !(req.isolate || isWritingRole(roleCfg)));
 	const roleType = roleCfg?.roleType ?? req.role ?? null;
 	const effectiveRoute = req.route ?? 'ephemeral';
 	const currentDepth = req.depth ?? getRuntimeContext().depth;
@@ -1986,7 +2029,7 @@ export async function executeAgent(
 		const childDepth = currentDepth + 1;
 		const activeDescendants = hubStore.countNestedRunsForRootTask(effectiveTaskId);
 		const issuedLease =
-			childDepth < maxDepth
+			!inVm && childDepth < maxDepth
 				? defaultLeaseRegistry.issueLease({
 						rootTaskId: effectiveTaskId,
 						taskId: effectiveTaskId,
@@ -2011,7 +2054,7 @@ export async function executeAgent(
 			);
 		}
 
-		baselineTree = readOnly ? snapshotGitWorkingTree(invarianceCwd) : null;
+		baselineTree = readOnly && !inVm ? snapshotGitWorkingTree(invarianceCwd) : null;
 
 		const runReq: ExecutionRequest = {
 			...req,
@@ -2031,6 +2074,8 @@ export async function executeAgent(
 			res = await runOpenRouterChain(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
 		} else if (cfg.type === 'local-llm') {
 			res = await runLocalLlmAgent(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
+		} else if (inVm) {
+			res = await runCliInVm(agentId, cfg, runReq, cfgDoc, hubStore, runHooks);
 		} else {
 			res = await runCliAgent(agentId, cfg, runReq, cfgDoc, hubStore, runHooks);
 		}
@@ -2217,9 +2262,12 @@ async function runFallbackChain(
 	let handoffUsed = false;
 	let activePrompt = req.prompt;
 	let previousHarness: HarnessId = req.sourceHarness ?? 'ui';
+	const asked = effectiveCandidates.length;
 
 	for (let i = 0; i < effectiveCandidates.length; i++) {
 		const agentId = effectiveCandidates[i];
+		// Nobody else is left, so the run waits for the user or for a quota instead of being refused.
+		const lastResort = asked === 1 || i >= asked;
 		if (hooks.signal?.aborted) {
 			return { ok: false, canceled: true, text: 'Task canceled.', hops };
 		}
@@ -2254,10 +2302,14 @@ async function runFallbackChain(
 				resolvedCandidate: resolvedCand,
 				attemptHop: hops,
 				attemptFallbackChain: [...trace],
+				skipIfBlocked: !lastResort,
 			},
 			hooks,
 			hubStore,
 		);
+		// The first one that has to wait gets the work if nobody else does it.
+		if (res.skipped && res.blocked && effectiveCandidates.length === asked)
+			effectiveCandidates.push(agentId);
 
 		if (res.canceled) return { ok: false, canceled: true, text: res.text, hops };
 		if (res.ok) {
@@ -2332,7 +2384,13 @@ async function runRaceStrategy(
 	const eligible =
 		orderedIds.length > 0 ? orderedIds : (roleCfg.backends ?? []).filter((id) => !excluded.has(id));
 
-	if (eligible.length <= 1) {
+	// The first token decides a race, and a VM shows none before the agent is done.
+	const slow = eligible.some((id) => {
+		const cfg = cfgDoc.backends[id];
+		const origin = req.executionOrigin ?? 'race';
+		return cfg && worksInVm(cfg, { readOnly: Boolean(req.readOnly), origin });
+	});
+	if (eligible.length <= 1 || slow) {
 		return runFallbackChain(cfgDoc, eligible, req, hooks, hubStore, resolvedPlan);
 	}
 

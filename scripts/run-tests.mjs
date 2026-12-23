@@ -63,6 +63,8 @@ const child = spawn(
 			// store opens <checkout>/data/agent-hub.sqlite, which in the daemon's own checkout is the live DB
 			// and would be migrated by the code under test.
 			AGENT_HUB_DB: join(outDir, 'singleton.sqlite'),
+			// The same for the VMs and saved sessions of the user.
+			AGENT_HUB_VM_HOME: join(outDir, 'vm'),
 		},
 	},
 );

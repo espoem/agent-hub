@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { z } from 'zod';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import {
@@ -17,15 +19,12 @@ import {
 import { toErrorMessage } from '../core/errors';
 import { importJournal } from '../core/execution/journal';
 import { listRuns } from '../core/execution/overview';
-import { buildImage, openDevvmHome } from '../core/execution/image';
+import { allowUnattended, forbidUnattended } from '../core/execution/consent';
+import { askForKey } from '../core/execution/image';
+import { AGENT_CLIS } from '../core/execution/run';
+import { answerRun, cancelRun, follow } from '../core/execution/submit';
 import { traceText } from '../core/execution/trace';
-import {
-	continueRun,
-	createRun,
-	prepareNext,
-	removeLeftVms,
-	RequestSchema,
-} from '../core/execution/unattended';
+import { createRun, RequestSchema } from '../core/execution/unattended';
 import { buildOtlpTraceExport } from '../core/finops';
 import { listHarnessConfigs } from '../core/harnesses';
 import { loadMcpToolLock } from '../core/mcpToolLock';
@@ -49,6 +48,8 @@ import {
 	buildProjectInstructionsPlan,
 	runActiveHealthProbes,
 } from '../core/sync';
+import { recoverTasks } from '../core/taskRecovery';
+import { ensureDriver, stopDriver } from '../core/vmAgent';
 import { mountA2aRoutes, verifyBearerToken } from '../transports/a2aHttp';
 import { startAcpStdio } from '../transports/acpStdio';
 import { handleMcpHttpRequest, startMcpStdio } from '../transports/mcpServer';
@@ -77,6 +78,12 @@ type CliMode =
 	| 'runs'
 	| 'trace'
 	| 'run-unattended'
+	| 'allow-unattended'
+	| 'forbid-unattended'
+	| 'save-key'
+	| 'allow-hosts'
+	| 'deny-hosts'
+	| 'cancel-run'
 	| 'export-harness'
 	| 'sync-harnesses'
 	| 'sync-instructions'
@@ -100,6 +107,8 @@ interface CliOpts {
 	traceRunId: string | null;
 	/** File with a request, or the id of a run to go on with. */
 	unattended: string | null;
+	/** The CLI or the run that the command of this mode is about. */
+	subject: string;
 	checkpointContextId: string | null;
 	write: boolean;
 	ids?: string[];
@@ -115,6 +124,12 @@ const CLI_MODE_PRIORITY: ReadonlyArray<Exclude<CliMode, 'mcp'>> = [
 	'runs',
 	'trace',
 	'run-unattended',
+	'allow-unattended',
+	'forbid-unattended',
+	'save-key',
+	'allow-hosts',
+	'deny-hosts',
+	'cancel-run',
 	'sync-harnesses',
 	'sync-instructions',
 	'verify-chain',
@@ -146,6 +161,12 @@ function parseCliOpts(args: string[]): CliOpts {
 			runs: { type: 'boolean' },
 			trace: { type: 'string' },
 			'run-unattended': { type: 'string' },
+			'allow-unattended': { type: 'string' },
+			'forbid-unattended': { type: 'string' },
+			'save-key': { type: 'string' },
+			'allow-hosts': { type: 'string' },
+			'deny-hosts': { type: 'string' },
+			'cancel-run': { type: 'string' },
 			'sync-harnesses': { type: 'boolean' },
 			'sync-instructions': { type: 'boolean' },
 			'verify-chain': { type: 'boolean' },
@@ -194,6 +215,7 @@ function parseCliOpts(args: string[]): CliOpts {
 		runJobId: typeof values['run-job'] === 'string' ? values['run-job'] : null,
 		traceRunId: typeof values.trace === 'string' ? values.trace : null,
 		unattended: typeof values['run-unattended'] === 'string' ? values['run-unattended'] : null,
+		subject: typeof normalizedValues[mode] === 'string' ? normalizedValues[mode] : '',
 		checkpointContextId:
 			typeof values['create-checkpoint'] === 'string' ? values['create-checkpoint'] : null,
 		write: Boolean(values.write),
@@ -211,6 +233,7 @@ let releaseLock: (() => void) | null = null;
 
 function shutdown(exitCode?: number): never {
 	warmPool.shutdownAll();
+	stopDriver(store);
 	store.close();
 	releaseLock?.();
 	releaseLock = null;
@@ -271,22 +294,59 @@ async function main(): Promise<void> {
 			return shutdown(0);
 		}
 		case 'run-unattended': {
-			const home = openDevvmHome(hubPaths.vmHome);
 			const asked = opts.unattended ?? '';
 			const known = store.db.prepare('SELECT 1 FROM runs WHERE id = ?').get(asked);
-			await buildImage(home, hubPaths.vmHome);
-			const left = await removeLeftVms(store.db, home);
-			for (const vm of left.kept) process.stderr.write(`Kept ${vm}, it may hold unsaved work.\n`);
 			const id = known
 				? asked
-				: createRun(store.db, home, RequestSchema.parse(JSON.parse(readFileSync(asked, 'utf8'))));
+				: createRun(
+						store.db,
+						{ saves: join(hubPaths.vmHome, 'saves') },
+						RequestSchema.parse(JSON.parse(readFileSync(asked, 'utf8'))),
+					);
 			process.stderr.write(`Run ${id}\n`);
-			const run = await continueRun(store.db, home, id, (action, ms, _run, error) => {
-				process.stderr.write(`${action} ${(ms / 1000).toFixed(1)} s${error ? ` ${error}` : ''}\n`);
+			ensureDriver(store, loadConfig);
+			const run = await follow(store.db, id, {
+				pollMs: 1000,
+				onStatus: ({ text }) => process.stderr.write(`${text}\n`),
 			});
 			process.stdout.write(`${traceText(store.db, id)}\n`);
-			await prepareNext(store.db, home);
 			return shutdown(run.state === 'completed' ? 0 : 1);
+		}
+		case 'allow-unattended':
+		case 'forbid-unattended': {
+			const cli = z.enum(AGENT_CLIS).parse(opts.subject);
+			if (opts.mode === 'allow-unattended') allowUnattended(store.db, cli);
+			else forbidUnattended(store.db, cli);
+			process.stdout.write(
+				opts.mode === 'allow-unattended'
+					? `${cli} may work unattended, also in cron jobs and git hooks. On a subscription its provider may forbid that and close the account. Take it back with --forbid-unattended ${cli}.\n`
+					: `${cli} may not work unattended.\n`,
+			);
+			return shutdown(0);
+		}
+		case 'save-key': {
+			const { backends } = loadConfig();
+			const vm = (
+				backends[opts.subject]
+				?? Object.values(backends).find((b) => b.vm && b.cmd === opts.subject)
+			)?.vm;
+			if (!vm?.key)
+				throw new Error(
+					`No backend in the configuration uses "${opts.subject}" in a VM with a key.`,
+				);
+			return shutdown(askForKey(hubPaths.vmHome, vm.key) ? 0 : 1);
+		}
+		case 'allow-hosts':
+		case 'deny-hosts': {
+			const decision = opts.mode === 'allow-hosts' ? 'allow_run' : 'deny';
+			const done = answerRun(store.db, opts.subject, decision);
+			process.stdout.write(done ? 'Answered.\n' : 'This run asks for nothing.\n');
+			return shutdown(done ? 0 : 1);
+		}
+		case 'cancel-run': {
+			const done = cancelRun(store.db, opts.subject);
+			process.stdout.write(done ? 'The run is being stopped.\n' : 'This run already ended.\n');
+			return shutdown(done ? 0 : 1);
 		}
 		case 'trace': {
 			process.stdout.write(`${traceText(store.db, opts.traceRunId ?? '')}\n`);
@@ -456,6 +516,10 @@ async function main(): Promise<void> {
 			}
 			releaseLock = lock.release;
 			store.recoverStaleRunningWorkerRuns();
+			ensureDriver(store, loadConfig);
+			void recoverTasks(store, loadConfig()).catch((err: unknown) => {
+				process.stderr.write(`[agent-hub] Tasks of the last hub: ${String(err)}\n`);
+			});
 			process.on('exit', () => lock.release());
 
 			const app = express();

@@ -3,7 +3,7 @@
 	"domain": "hub-mcp-tool-lock:v2:",
 	"tools": {
 		"best_of_n": {
-			"definitionSha256": "ded5004e8531f04f4904884eec10c024b6ba5f0501be3d7850b0ff3b72fd2c93"
+			"definitionSha256": "6d103be28dd05d524cc88a95f026ac5ad61bdf82a5656170a081aa2fc68e5a10"
 		},
 		"checkpoint_create": {
 			"definitionSha256": "6430ec234d7f852ac7035021d95b3894daee9d30fcd311d8c1b35788c714628d"
@@ -12,16 +12,16 @@
 			"definitionSha256": "e09771142316d44e18cc0e22a129b23250617f5a1b7ccd27a19c6f191992dd32"
 		},
 		"coordinate": {
-			"definitionSha256": "0cc2e387196abb63d29b33856b76ac0939799dc3ce96c2d6d55ab7b983b5d1e5"
+			"definitionSha256": "6fcd5e9d5d5c879352c8157c21294a6073b4d028d1453891b4db874ccbe030f3"
 		},
 		"dag_execute": {
-			"definitionSha256": "5cbca0cde8fa41923712ccf3ce4a3b838c95442b2abe70930d5cdccd75da1d9c"
+			"definitionSha256": "76526e7572324301417ce62ee06692fc3181159d1cbf326ae93cb2dfb72a7413"
 		},
 		"delegate_agent": {
-			"definitionSha256": "6712c6f3d082e73fd2c329a03ba6886c608c0eedb1f6de271dca995c8da4e8ac"
+			"definitionSha256": "b253655971f62d8d201962aabf010f2bb6cab9fdd09b71c724b6165160944049"
 		},
 		"delegate_role": {
-			"definitionSha256": "2d86551062d1804f825293041867bd317321822bcc2c7b9789f5baf77cbcd2d8"
+			"definitionSha256": "ae9be5bf7b21009405821bdabc82cae0a607d7a51f06f7e69d74866c8b497149"
 		},
 		"event_log_query": {
 			"definitionSha256": "813a8dfd0f56b7cb111dc24955f5d26077015720d11eee3a628a7ca16e25639a"
@@ -57,7 +57,7 @@
 			"definitionSha256": "13377820689d9b08f50c286e8433d08effbd1362580394948c15dc28131856c9"
 		},
 		"review_patch": {
-			"definitionSha256": "106fc202efba608e431f726729ba72cb4e057a5e01d89379771cad47fc9d4e34"
+			"definitionSha256": "b87cf7dd2569cb9254da6dda4546fa23305be751cd43b679c1ccce61ef03cd31"
 		},
 		"routing_policy_evaluate": {
 			"definitionSha256": "d797d24372879e03176bf155c9b3d647d1d65a05de0abe80f9019d7991638c66"

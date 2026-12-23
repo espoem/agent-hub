@@ -4,7 +4,7 @@
  * Without a scenario it runs all of them, three at a time, and writes results.json for execution-metrics.ts.
  */
 import { execFileSync, fork, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { buildImage, openDevvmHome } from '../src/core/execution/image';
@@ -18,6 +18,7 @@ import {
 	prepareNext,
 	removeLeftVms,
 } from '../src/core/execution/unattended';
+import { MODELS, setupScript } from './golden/setup';
 
 /** State, or the reason of a failure, in which each scenario has to end. */
 const EXPECTED = {
@@ -118,21 +119,13 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		allow: 'test -s page.html',
 		deny: 'test -s page.html',
 	};
-	const models: Record<Run['cli'], string> = {
-		claude: 'mock-1',
-		opencode: 'mock/mock',
-		pi: 'mock/mock',
-		copilot: 'mock-1',
-		// agy refuses a model that it does not know, even in front of the stand-in.
-		agy: 'gemini-4-hydrogen',
-	};
 	const id = createRun(db, home, {
 		taskId: 'golden',
 		repo,
 		cli,
 		prompt:
 			`${scenario === 'dash' ? '- ' : ''}Remember KOLIBRI-4242. ${commands[scenario] ?? slow}`.trim(),
-		model: models[cli],
+		model: MODELS[cli],
 		effort: cli === 'agy' ? 'low' : null,
 		baseCommit: git('rev-parse', 'HEAD'),
 		maxAttempts: 2,
@@ -275,58 +268,6 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		})),
 	};
 	console.log(JSON.stringify(result));
-}
-
-const file = (name: string) =>
-	readFileSync(join(import.meta.dirname, 'golden', name)).toString('base64');
-
-const service = (env: string, command: string) =>
-	`[Service]\\nEnvironment=${env}\\nExecStart=/bin/bash -lc "exec ${command}"\\nRestart=always\\n[Install]\\nWantedBy=default.target\\n`;
-
-/** The stand-ins for the models and the settings that point every CLI at them. */
-function setupScript(delayMs: number): string {
-	const url = 'http://127.0.0.1:4555';
-	const opencode = JSON.stringify({
-		provider: {
-			mock: {
-				npm: '@ai-sdk/openai-compatible',
-				name: 'mock',
-				options: { baseURL: `${url}/v1`, apiKey: 'mock' },
-				models: { mock: { name: 'mock' } },
-			},
-		},
-		permission: 'allow',
-	});
-	const pi = JSON.stringify({
-		providers: {
-			mock: {
-				baseUrl: `${url}/v1`,
-				api: 'openai-completions',
-				apiKey: 'mock',
-				models: [{ id: 'mock' }],
-			},
-		},
-	});
-	const claude = JSON.stringify({
-		env: {
-			ANTHROPIC_BASE_URL: url,
-			ANTHROPIC_API_KEY: 'mock',
-			CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-		},
-	});
-	const units = '~/.config/systemd/user';
-	return [
-		`mkdir -p ~/.config/opencode ~/.pi/agent ~/.claude ~/.gemini/antigravity-cli ${units}`,
-		`echo ${file('model.mjs')} | base64 -d > ~/model.mjs; echo ${file('gemini.mjs')} | base64 -d > ~/gemini.mjs`,
-		`echo '${opencode}' > ~/.config/opencode/opencode.json; echo '${pi}' > ~/.pi/agent/models.json`,
-		`echo '${claude}' > ~/.claude/settings.json`,
-		`echo '{"modelProvider":"gemini"}' > ~/.gemini/antigravity-cli/settings.json`,
-		`printf '${service(`MOCK_DELAY=${delayMs}`, 'node %%h/model.mjs 4555')}' > ${units}/mock.service`,
-		`printf '${service('CWD=%%h/work', 'node %%h/gemini.mjs 4600')}' > ${units}/gemini.service`,
-		`echo 'const c=require("crypto"),a=[];for(let i=0;i<44;i++){const b=Buffer.alloc(52428800);for(let o=0;o<b.length;o+=4096)c.randomFillSync(b,o,1400);a.push(b)}' > ~/hungry.js`,
-		`printf 'export GEMINI_API_KEY=mock GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4600 COPILOT_OFFLINE=true COPILOT_PROVIDER_BASE_URL=${url}/v1 COPILOT_PROVIDER_API_KEY=mock\\n' >> ~/.profile`,
-		'systemctl --user daemon-reload; systemctl --user enable -q --now mock gemini; sleep 1',
-	].join('\n');
 }
 
 function problems(r: Result): string[] {

@@ -249,6 +249,7 @@ describe('Code review hardening invariants', () => {
 					...TEST_CFG.backends,
 					'failing-cli': {
 						type: 'cli',
+						place: { read: 'host', write: 'host' },
 						harness: 'opencode',
 						layer: 'execution-fast',
 						description: 'Emits stdout chunk then exits 1',

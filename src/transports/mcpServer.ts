@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
+	type CallToolResult,
 	CallToolRequestSchema,
 	ListToolsRequestSchema,
 	SubscribeRequestSchema,
@@ -15,6 +16,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
 	buildDagRootEnvelope,
+	buildWorkingEnvelope,
 	HandoffCapsulePayloadSchema,
 	HubStatusPayloadSchema,
 	ReviewPatchMcpOutputSchema,
@@ -55,7 +57,13 @@ import {
 	dispatchAndPersistTask,
 	reviewPendingTaskPatch,
 } from '../core/taskService';
-import type { HarnessId, RootTaskEnvelope } from '../core/types';
+import type {
+	CompactResultEnvelope,
+	ExecutionHooks,
+	HarnessId,
+	HubConfig,
+	RootTaskEnvelope,
+} from '../core/types';
 
 export const MCP_APP_RESOURCE_URI = 'ui://agent-hub/control-panel.html';
 export const ANTIGRAVITY_UI_EXT_KEY = 'com.google.antigravity/ui';
@@ -242,6 +250,49 @@ function compactEnvelopeToolResult(envelope: RootTaskEnvelope, isError = false) 
 			},
 		],
 	};
+}
+
+/** Null when nothing in the configuration works in a VM: such work never waits in the queue. */
+const replyAfter = ({ defaults }: HubConfig): number | null =>
+	defaults.unattended?.replyAfterSeconds ?? null;
+
+/**
+ * Clients stop waiting for a tool after some minutes, and a run may wait for the user much longer. The call then
+ * ends with what the run waits for, and the work goes on.
+ */
+export async function replyInTime(
+	contextId: string,
+	afterSeconds: number | null,
+	work: (hooks: ExecutionHooks) => Promise<CallToolResult>,
+	early: (envelope: CompactResultEnvelope) => CallToolResult = (envelope) =>
+		structuredToolResult({ ...envelope }),
+): Promise<CallToolResult> {
+	if (afterSeconds === null) return work({});
+	const { promise, resolve: reply } = Promise.withResolvers<CallToolResult>();
+	let answered = false;
+	let latest: Parameters<NonNullable<ExecutionHooks['onRun']>>[0] | null = null;
+	let due = false;
+	const look = () => {
+		if (latest === null || !(due || latest.needsUser)) return;
+		answered = true;
+		reply(early(buildWorkingEnvelope(latest, contextId)));
+	};
+	const timer = setTimeout(() => {
+		due = true;
+		look();
+	}, afterSeconds * 1000);
+	const done = work({
+		onRun(status) {
+			latest = status;
+			look();
+		},
+	});
+	done
+		.catch((err: unknown) => {
+			if (answered) process.stderr.write(`[agent-hub] A task failed: ${toErrorMessage(err)}\n`);
+		})
+		.finally(() => clearTimeout(timer));
+	return Promise.race([done, promise]);
 }
 
 export interface CreateMcpServerOptions {
@@ -583,28 +634,40 @@ export function createAgentHubMcpServer(
 					};
 				}
 			}
-			const res = await coordinateTask(
-				{
-					prompt: args.prompt,
-					mode: args.mode ?? 'auto',
-					role: args.role,
-					contextId: args.context_id,
-					cwd: args.cwd,
-					sourceHarness: 'mcp',
-					isolate: args.isolate,
-					requireApproval: args.require_approval,
-					autoVerify: args.auto_verify ?? true,
-					owns: args.owns,
-					tier: args.tier,
-					domain: args.domain,
-					evalCmd: args.eval_cmd,
-					n: args.n,
-					abortOnFailure: true,
+			const contextId = args.context_id ?? `coord-${randomUUID().slice(0, 8)}`;
+			return replyInTime(
+				contextId,
+				replyAfter(cfg),
+				async (hooks) => {
+					const res = await coordinateTask(
+						{
+							prompt: args.prompt,
+							mode: args.mode ?? 'auto',
+							role: args.role,
+							contextId,
+							cwd: args.cwd,
+							sourceHarness: 'mcp',
+							isolate: args.isolate,
+							requireApproval: args.require_approval,
+							autoVerify: args.auto_verify ?? true,
+							owns: args.owns,
+							tier: args.tier,
+							domain: args.domain,
+							evalCmd: args.eval_cmd,
+							n: args.n,
+							abortOnFailure: true,
+						},
+						cfg,
+						store,
+						hooks,
+					);
+					return compactEnvelopeToolResult(
+						res.envelope,
+						!res.ok && res.envelope.status === 'failed',
+					);
 				},
-				cfg,
-				store,
+				compactEnvelopeToolResult,
 			);
-			return compactEnvelopeToolResult(res.envelope, !res.ok && res.envelope.status === 'failed');
 		},
 	);
 
@@ -761,35 +824,43 @@ export function createAgentHubMcpServer(
 				: null;
 			const sourceHarness: HarnessId = parsedHarness?.success ? parsedHarness.data : 'mcp';
 
-			const { ok, task, envelope } = await dispatchAndPersistTask(store, cfgDoc, {
-				role: args.role,
-				prompt: args.prompt,
-				cwd: safeCwd,
-				contextId: args.session_id || randomUUID(),
-				sourceHarness,
-				route: args.route,
-				contextMode: args.context_mode,
-				effort: args.effort,
-				tier: args.tier,
-				domain: args.domain,
-				reviewTargetTaskId: args.review_target_task_id,
-				depth: activeLease ? activeLease.depth : runtimeDepth,
-				parentRunId: activeLease ? activeLease.workerRunId : undefined,
-				activeLease,
-				constraints: args.constraints,
-				targetFiles: args.target_files,
-				deliverable: args.deliverable,
-				decisionIds: args.decision_ids,
-				highRiskTriggers: args.high_risk_triggers,
-				isolate: args.isolate,
-				requireApproval: args.require_approval,
-				excludeAgents: args.exclude_agents,
-			});
+			const contextId = args.session_id || randomUUID();
+			return replyInTime(contextId, replyAfter(cfgDoc), async (hooks) => {
+				const { ok, task, envelope } = await dispatchAndPersistTask(
+					store,
+					cfgDoc,
+					{
+						role: args.role,
+						prompt: args.prompt,
+						cwd: safeCwd,
+						contextId,
+						sourceHarness,
+						route: args.route,
+						contextMode: args.context_mode,
+						effort: args.effort,
+						tier: args.tier,
+						domain: args.domain,
+						reviewTargetTaskId: args.review_target_task_id,
+						depth: activeLease ? activeLease.depth : runtimeDepth,
+						parentRunId: activeLease ? activeLease.workerRunId : undefined,
+						activeLease,
+						constraints: args.constraints,
+						targetFiles: args.target_files,
+						deliverable: args.deliverable,
+						decisionIds: args.decision_ids,
+						highRiskTriggers: args.high_risk_triggers,
+						isolate: args.isolate,
+						requireApproval: args.require_approval,
+						excludeAgents: args.exclude_agents,
+					},
+					hooks,
+				);
 
-			return structuredToolResult(
-				envelope as unknown as Record<string, unknown>,
-				!ok && task.state !== 'input-required',
-			);
+				return structuredToolResult(
+					envelope as unknown as Record<string, unknown>,
+					!ok && task.state !== 'input-required',
+				);
+			});
 		},
 	);
 
@@ -839,26 +910,34 @@ export function createAgentHubMcpServer(
 					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
 				}
 			}
-			const { ok, task, envelope } = await dispatchAndPersistTask(store, cfgDoc, {
-				agent: args.agent,
-				prompt: args.prompt,
-				cwd: safeCwd,
-				contextId: args.session_id || randomUUID(),
-				sourceHarness: 'mcp',
-				route: args.route,
-				contextMode: args.context_mode,
-				tier: args.tier,
-				domain: args.domain,
-				constraints: args.constraints,
-				targetFiles: args.target_files,
-				deliverable: args.deliverable,
-				isolate: args.isolate,
-				force: Boolean(args.force),
+			const contextId = args.session_id || randomUUID();
+			return replyInTime(contextId, replyAfter(cfgDoc), async (hooks) => {
+				const { ok, task, envelope } = await dispatchAndPersistTask(
+					store,
+					cfgDoc,
+					{
+						agent: args.agent,
+						prompt: args.prompt,
+						cwd: safeCwd,
+						contextId,
+						sourceHarness: 'mcp',
+						route: args.route,
+						contextMode: args.context_mode,
+						tier: args.tier,
+						domain: args.domain,
+						constraints: args.constraints,
+						targetFiles: args.target_files,
+						deliverable: args.deliverable,
+						isolate: args.isolate,
+						force: Boolean(args.force),
+					},
+					hooks,
+				);
+				return structuredToolResult(
+					envelope as unknown as Record<string, unknown>,
+					!ok && task.state !== 'input-required',
+				);
 			});
-			return structuredToolResult(
-				envelope as unknown as Record<string, unknown>,
-				!ok && task.state !== 'input-required',
-			);
 		},
 	);
 
@@ -881,23 +960,45 @@ export function createAgentHubMcpServer(
 		async (args) => {
 			const cfgDoc = loadConfig();
 			try {
-				const outcome = await reviewPendingTaskPatch(store, cfgDoc, args.task_id, {
-					action: args.action,
-					actorHarness: 'mcp',
-					feedback: args.feedback,
-					selectedHunks: args.selected_hunks,
-				});
-				const payload = {
-					ok: outcome.ok,
-					...(outcome.canceled !== undefined ? { canceled: outcome.canceled } : {}),
-					action: args.action,
-					taskId: outcome.task.id,
-					state: outcome.task.state,
-					statusText: outcome.message,
-					changedFiles: outcome.task.pending?.changedFiles ?? outcome.envelope.changedFiles,
-					envelope: outcome.envelope,
-				};
-				return structuredToolResult(payload, !outcome.ok);
+				return await replyInTime(
+					args.task_id,
+					replyAfter(cfgDoc),
+					async (hooks) => {
+						const outcome = await reviewPendingTaskPatch(
+							store,
+							cfgDoc,
+							args.task_id,
+							{
+								action: args.action,
+								actorHarness: 'mcp',
+								feedback: args.feedback,
+								selectedHunks: args.selected_hunks,
+							},
+							hooks,
+						);
+						const payload = {
+							ok: outcome.ok,
+							...(outcome.canceled !== undefined ? { canceled: outcome.canceled } : {}),
+							action: args.action,
+							taskId: outcome.task.id,
+							state: outcome.task.state,
+							statusText: outcome.message,
+							changedFiles: outcome.task.pending?.changedFiles ?? outcome.envelope.changedFiles,
+							envelope: outcome.envelope,
+						};
+						return structuredToolResult(payload, !outcome.ok);
+					},
+					(envelope) =>
+						structuredToolResult({
+							ok: true,
+							action: args.action,
+							taskId: args.task_id,
+							state: envelope.status,
+							statusText: envelope.summary,
+							changedFiles: [],
+							envelope: { ...envelope },
+						}),
+				);
 			} catch (err) {
 				return {
 					isError: true,
@@ -1554,28 +1655,35 @@ export function createAgentHubMcpServer(
 				}
 			}
 			try {
-				const run = await executeDagPlan(
-					store,
-					cfgDoc,
-					{
-						objective,
-						contextId: context_id,
-						taskType: task_type,
-						abortOnFailure: abort_on_failure ?? true,
-						nodes,
-					},
-					(nodeReq) =>
-						runTaskWithIsolation(cfgDoc, {
-							...nodeReq,
-							depth: activeLease ? activeLease.depth : currentDepth,
-							parentRunId: activeLease ? activeLease.workerRunId : nodeReq.parentRunId,
-						}),
-				);
-				const envelope = buildDagRootEnvelope(run);
-				return structuredToolResult(
-					envelope as unknown as Record<string, unknown>,
-					run.status !== 'completed' || Boolean(run.escalationReason),
-				);
+				const contextId = context_id ?? `dag-${randomUUID().slice(0, 8)}`;
+				return await replyInTime(contextId, replyAfter(cfgDoc), async (hooks) => {
+					const run = await executeDagPlan(
+						store,
+						cfgDoc,
+						{
+							objective,
+							contextId,
+							taskType: task_type,
+							abortOnFailure: abort_on_failure ?? true,
+							nodes,
+						},
+						(nodeReq) =>
+							runTaskWithIsolation(
+								cfgDoc,
+								{
+									...nodeReq,
+									depth: activeLease ? activeLease.depth : currentDepth,
+									parentRunId: activeLease ? activeLease.workerRunId : nodeReq.parentRunId,
+								},
+								hooks,
+							),
+					);
+					const envelope = buildDagRootEnvelope(run);
+					return structuredToolResult(
+						envelope as unknown as Record<string, unknown>,
+						run.status !== 'completed' || Boolean(run.escalationReason),
+					);
+				});
 			} catch (err) {
 				return {
 					isError: true,
@@ -1620,24 +1728,32 @@ export function createAgentHubMcpServer(
 					return { isError: true, content: [{ type: 'text', text: toErrorMessage(err) }] };
 				}
 			}
-			const outcome = await runBestOfN(store, cfgDoc, {
-				prompt: args.prompt,
-				evalCmd: args.eval_cmd,
-				n: args.n,
-				allowLarge: args.allow_large,
-				cwd: safeCwd,
-				role: args.role,
-				contextId: args.session_id,
-				sourceHarness: 'mcp',
-				metricRegex: args.metric_regex,
-				higherIsBetter: args.higher_is_better,
-				evalTimeoutMs: args.eval_timeout_ms,
-				requireApproval: args.require_approval,
+			const contextId = args.session_id || randomUUID();
+			return replyInTime(contextId, replyAfter(cfgDoc), async (hooks) => {
+				const outcome = await runBestOfN(
+					store,
+					cfgDoc,
+					{
+						prompt: args.prompt,
+						evalCmd: args.eval_cmd,
+						n: args.n,
+						allowLarge: args.allow_large,
+						cwd: safeCwd,
+						role: args.role,
+						contextId,
+						sourceHarness: 'mcp',
+						metricRegex: args.metric_regex,
+						higherIsBetter: args.higher_is_better,
+						evalTimeoutMs: args.eval_timeout_ms,
+						requireApproval: args.require_approval,
+					},
+					{ hooks },
+				);
+				return structuredToolResult(
+					outcome.envelope as unknown as Record<string, unknown>,
+					!outcome.ok,
+				);
 			});
-			return structuredToolResult(
-				outcome.envelope as unknown as Record<string, unknown>,
-				!outcome.ok,
-			);
 		},
 	);
 

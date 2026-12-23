@@ -73,6 +73,7 @@ function hub(body: string, opts: { sandbox?: boolean; cli?: Partial<ExecutorBack
 	cfg.backends = {
 		cli: {
 			type: 'cli',
+			place: { read: 'host', write: 'host' },
 			harness: 'opencode',
 			layer: 'test',
 			description: 'Test CLI',

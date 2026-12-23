@@ -87,11 +87,12 @@ async function finish(failures: Parameters<typeof fakePlace>[0]) {
 	const db = new DatabaseSync(':memory:');
 	db.exec(EXECUTION_DDL);
 	insertRun(db, run);
-	const end = await supervise(db, fakePlace(failures), run.id, undefined, undefined, {
-		pollMs: 1,
-		longPauseMs: 1,
-		giveUpMs: 1,
-	});
+	const place = fakePlace(failures);
+	const limits = { pollMs: 1, longPauseMs: 1, giveUpMs: 1 };
+	let end = await supervise(db, place, run.id, undefined, undefined, limits);
+	// A run that waits comes back later, as in the queue.
+	while (end.state === 'queued')
+		end = await supervise(db, place, run.id, undefined, undefined, limits);
 	return { end, trace: traceJson(db, run.id, 100) };
 }
 
