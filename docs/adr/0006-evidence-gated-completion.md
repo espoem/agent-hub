@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-11
-- **Scope:** `src/core/taskService.ts`, `src/core/dag.ts`, `src/core/sandbox.ts`, `src/core/laneCheck.ts`, `src/core/types.ts`, `src/core/contextFirewall.ts`
+- **Scope:** `src/core/taskService.ts`, `src/core/dag.ts`, `src/core/workspace.ts`, `src/core/laneCheck.ts`, `src/core/types.ts`, `src/core/contextFirewall.ts`
 
 ## Context
 

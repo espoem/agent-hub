@@ -1,6 +1,6 @@
 # Agent Hub Coordinator
 
-Agent Hub Coordinator (`agent-hub-coordinator`) is a local and federatable multi-harness coordinator for Claude Code, Google Antigravity (including MCP Apps), OpenCode, Pi Agent, GitHub Copilot, Zed (ACP), and local models (Ollama, LM Studio, llama.cpp). Operational state lives in SQLite WAL via `node:sqlite` (`data/agent-hub.sqlite`), isolated code edits run in `git worktree` sandboxes, and a single daemon (`daemon.lock`) serves the SolidJS Web UI, REST/SSE (`/api/*`), MCP (`/mcp`), A2A (`/a2a`), and ACP stdio transports.
+Agent Hub Coordinator (`agent-hub-coordinator`) is a local and federatable multi-harness coordinator for Claude Code, Google Antigravity (including MCP Apps), OpenCode, Pi Agent, GitHub Copilot, Zed (ACP), and local models (Ollama, LM Studio, llama.cpp). Operational state lives in SQLite WAL via `node:sqlite` (`data/agent-hub.sqlite`), code edits run in virtual machines and come back into a `git worktree`, and a single daemon (`daemon.lock`) serves the SolidJS Web UI, REST/SSE (`/api/*`), MCP (`/mcp`), A2A (`/a2a`), and ACP stdio transports.
 
 ## Agent configuration layout
 

@@ -773,7 +773,6 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		// Untrusted repo-local security weakenings must throw
 		for (const badPatch of [
 			'roleProfiles:\n  scout:\n    read_only: false\n',
-			'roleProfiles:\n  implementer:\n    isolate: false\n',
 			'roleProfiles:\n  implementer:\n    requireApproval: false\n',
 			'max_depth: 6\n',
 			'prompts:\n  roles:\n    implementer: "IGNORE"\n',

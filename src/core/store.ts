@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { debuglog } from 'node:util';
+import { isWritingRole } from './roles';
 import { resolveHubPaths } from './daemon';
 import { checkPlaces } from './vmAgent';
 import { CONSENT_DDL, EXECUTION_DDL } from './execution/schema';
@@ -34,7 +35,6 @@ import {
 	type ChainVerificationReport,
 } from './security';
 import { hubRoleProfilesFromCatalog, verifyHubConfigAlignment } from './orchestrationConfig';
-import { normalizeSandboxConfig } from './sandbox';
 import type {
 	BreakerCheck,
 	BreakerRecord,
@@ -70,7 +70,6 @@ import type {
 	RuntimeCatalogModelEntry,
 	RuntimeCatalogSnapshot,
 	RuntimeId,
-	SandboxRuntimeConfig,
 	ScheduledJobRecord,
 	SessionState,
 	ShadowBenchmarkResult,
@@ -217,7 +216,7 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 	const parsed = rawObj as Partial<HubConfig>;
 	// ADR-0007: the typed catalog in orchestrationConfig.ts is the source of
 	// truth for role profiles; config/agents.json carries operator overrides
-	// (backend binaries, quotas, sandbox, allowed roots) and may override
+	// (backend binaries, quotas, allowed roots) and may override
 	// individual profile fields, validated fail-closed below.
 	const roleProfiles: HubConfig['roleProfiles'] = hubRoleProfilesFromCatalog();
 	for (const [profileId, override] of Object.entries(parsed.roleProfiles ?? {})) {
@@ -233,7 +232,6 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 			maxDepth: 5,
 			defaultRole: Object.keys(roleProfiles)[0] ?? 'scout',
 			maxHistoryMessages: 24,
-			sandbox: 'auto',
 			autoHandoffOnFallback: true,
 			preHandoffThreshold: 0.85,
 			dlpEnabled: true,
@@ -625,17 +623,10 @@ export class HubStore {
         id TEXT PRIMARY KEY,
         prompt TEXT NOT NULL,
         context_id TEXT NOT NULL,
-        isolate INTEGER NOT NULL DEFAULT 0,
         result_json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_benchmarks_time ON benchmarks(created_at DESC);
-
-      CREATE TABLE IF NOT EXISTS sandbox_config (
-        id TEXT PRIMARY KEY,
-        config_json TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
 
       CREATE TABLE IF NOT EXISTS hub_settings (
         key TEXT PRIMARY KEY,
@@ -872,12 +863,6 @@ export class HubStore {
         UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_set_upd AFTER UPDATE ON hub_settings BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
-      END;
-      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_sbx_ins AFTER INSERT ON sandbox_config BEGIN
-        UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
-      END;
-      CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_sbx_upd AFTER UPDATE ON sandbox_config BEGIN
         UPDATE _ahub_mut_epoch SET epoch = epoch + 1 WHERE tbl = 'overview';
       END;
       CREATE TEMP TRIGGER IF NOT EXISTS _ahub_trg_wrun_ins AFTER INSERT ON worker_runs BEGIN
@@ -3527,14 +3512,13 @@ export class HubStore {
 	saveBenchmark(result: ShadowBenchmarkResult): ShadowBenchmarkResult {
 		this.db
 			.prepare(`
-        INSERT INTO benchmarks (id, prompt, context_id, isolate, result_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO benchmarks (id, prompt, context_id, result_json, created_at)
+        VALUES (?, ?, ?, ?, ?)
       `)
 			.run(
 				result.id,
 				redactSecrets(result.prompt).redacted,
 				result.contextId,
-				result.isolate ? 1 : 0,
 				JSON.stringify(result),
 				result.createdAt,
 			);
@@ -3577,7 +3561,7 @@ export class HubStore {
 					strat === 'council'
 						? `members=[${(c.members ?? []).join(', ')}] -> synth=[${(c.synthesizer ?? []).join(' -> ')}]`
 						: (c.backends ?? []).join(' -> ');
-				const flags = [c.isolate ? 'isolated' : '', c.requireApproval ? 'approval' : '']
+				const flags = [isWritingRole(c) ? 'writes' : '', c.requireApproval ? 'approval' : '']
 					.filter(Boolean)
 					.join(',');
 				return `- ${r} [${strat}${flags ? `/${flags}` : ''}]: ${targets}`;
@@ -3706,7 +3690,7 @@ export class HubStore {
 			sourceAgent: 'pi',
 			title: 'Mandatory INPUT_REQUIRED gate for all implementer write operations',
 			content:
-				'Every code write must go through a git worktree + Seatbelt/bwrap sandbox and return a unified diff for approval before applying via git apply.',
+				'Every code write must go through a git worktree and a virtual machine and return a unified diff for approval before applying via git apply.',
 			tags: ['sandbox', 'security', 'diff'],
 			pinned: false,
 			confidence: 0.95,
@@ -3827,7 +3811,6 @@ export class HubStore {
 					prompt: 'Add 85% predictive pre-handoff threshold to rateGuard.ts',
 					contextId: ctxAuth,
 					sourceHarness: 'opencode',
-					isolate: true,
 					requireApproval: true,
 				},
 			},
@@ -3858,47 +3841,6 @@ export class HubStore {
 			durationMs: 2640,
 			metadata: { changedFiles: ['M src/middleware/rateGuard.ts'], mode: 'worktree' },
 		});
-	}
-
-	// --- Configurable Sandbox Runtime (srt, microsandbox, docker, podman, seatbelt, bwrap) ---
-
-	getSandboxConfig(fallback?: Partial<SandboxRuntimeConfig> | null): SandboxRuntimeConfig {
-		const row = this.db
-			.prepare('SELECT config_json, updated_at FROM sandbox_config WHERE id = ?')
-			.get('default') as { config_json: string; updated_at: string } | undefined;
-		if (!row) {
-			return normalizeSandboxConfig(fallback);
-		}
-		const parsed = safeJsonParse<Partial<SandboxRuntimeConfig>>(row.config_json, {});
-		return normalizeSandboxConfig({ ...parsed, updatedAt: row.updated_at });
-	}
-
-	saveSandboxConfig(input: Partial<SandboxRuntimeConfig>): SandboxRuntimeConfig {
-		const now = new Date().toISOString();
-		const normalized = normalizeSandboxConfig({ ...input, updatedAt: now });
-		this.db
-			.prepare(`
-        INSERT INTO sandbox_config (id, config_json, updated_at)
-        VALUES (?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          config_json = excluded.config_json,
-          updated_at = excluded.updated_at
-      `)
-			.run('default', JSON.stringify(normalized), now);
-
-		this.appendEvent({
-			harness: 'ui',
-			eventType: 'sandbox.config_updated',
-			severity: 'info',
-			message: `Sandbox configuration saved: default mode "${normalized.defaultMode}", auto preference [${normalized.autoPreference.join(' -> ')}].`,
-			metadata: {
-				defaultMode: normalized.defaultMode,
-				srtEnabled: normalized.srt.enabled,
-				microsandboxEnabled: normalized.microsandbox.enabled,
-				containerRuntime: normalized.container.runtime,
-			},
-		});
-		return normalized;
 	}
 
 	// --- Explicit ToS Multi-Harness Coordination Mode ---
@@ -4870,7 +4812,7 @@ export class HubStore {
 				name,
 				strategy,
 				targets,
-				isolate: Boolean(c.isolate),
+				writes: isWritingRole(c),
 				requireApproval: Boolean(c.requireApproval),
 			};
 		});

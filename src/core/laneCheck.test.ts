@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -22,7 +22,7 @@ import {
 	cleanupWorkspace,
 	collectWorkspaceDiff,
 	prepareWorkspace,
-} from './sandbox';
+} from './workspace';
 import { HubStore, loadConfig } from './store';
 import { dispatchAndPersistTask } from './taskService';
 import type { DagNodeSpec, ExecutionResult, LaneTaskType } from './types';
@@ -124,10 +124,10 @@ test('Property matrix: globsOverlap, planWaveLanes, nested manifests, and bugfix
 	assert.equal(depSameWave.ok, false);
 });
 
-test('planDagLanes enforces write-node classification (review_only exempt), shared_cwd_parallel_writes, and whole-DAG root manifest cap', () => {
+test('planDagLanes enforces write-node classification (review_only exempt) and whole-DAG root manifest cap', () => {
 	const cfg = loadConfig();
 
-	// Non-isolated `architect` + isolated `implementer` in same wave: ONLY 1 write node -> allowed
+	// `architect` + `implementer` in same wave: ONLY 1 write node -> allowed
 	const nodesMixed: DagNodeSpec[] = [
 		{
 			id: 'arch-review',
@@ -142,43 +142,13 @@ test('planDagLanes enforces write-node classification (review_only exempt), shar
 			role: 'implementer',
 			prompt: 'implement',
 			dependsOn: [],
-			isolate: true,
 			owns: ['src/a/**'],
 		},
 	];
-	assert.equal(isWriteDagNode(nodesMixed[0]!, cfg.roleProfiles.architect), false);
-	assert.equal(isWriteDagNode(nodesMixed[1]!, cfg.roleProfiles.implementer), true);
+	assert.equal(isWriteDagNode(cfg.roleProfiles.architect), false);
+	assert.equal(isWriteDagNode(cfg.roleProfiles.implementer), true);
 	const mixedPlan = validateAndPlanDag(nodesMixed, { taskType: 'feature', cfg });
 	assert.equal(mixedPlan.waves.length, 1);
-
-	// Shared-cwd parallel writes (`isolate: false` on two write nodes in same wave) -> fail closed
-	const sharedCwdRes = planDagLanes({
-		taskType: 'feature',
-		cfg,
-		waves: [['w1', 'w2']],
-		nodes: [
-			{
-				id: 'w1',
-				title: 'Writer 1',
-				role: 'implementer',
-				prompt: 'w1',
-				dependsOn: [],
-				isolate: false,
-				owns: ['src/a/**'],
-			},
-			{
-				id: 'w2',
-				title: 'Writer 2',
-				role: 'implementer',
-				prompt: 'w2',
-				dependsOn: [],
-				isolate: true,
-				owns: ['src/b/**'],
-			},
-		],
-	});
-	assert.equal(sharedCwdRes.ok, false);
-	assert.ok(sharedCwdRes.errors.some((e) => e.includes('shared_cwd_parallel_writes')));
 
 	// Whole-DAG root lockfile ownership cap across sequential waves -> fail closed
 	const multiWaveLockfile = planDagLanes({
@@ -192,7 +162,6 @@ test('planDagLanes enforces write-node classification (review_only exempt), shar
 				role: 'implementer',
 				prompt: 'edit 1',
 				dependsOn: [],
-				isolate: true,
 				owns: ['package.json'],
 			},
 			{
@@ -201,7 +170,6 @@ test('planDagLanes enforces write-node classification (review_only exempt), shar
 				role: 'implementer',
 				prompt: 'edit 2',
 				dependsOn: ['w1'],
-				isolate: true,
 				owns: ['package.json'],
 			},
 		],
@@ -215,7 +183,7 @@ test('auditLaneWorktree & sandbox catch sneaky git commits, escaping symlinks, p
 	const outsideFile = join(repoDir, 'host-secret.txt');
 	try {
 		initGitRepo(repoDir);
-		const ws = prepareWorkspace(repoDir, 'worktree');
+		const ws = prepareWorkspace(repoDir);
 		try {
 			assert.ok(ws.baseCommit && ws.baseCommit.length === 40);
 
@@ -303,57 +271,6 @@ test('auditLaneWorktree & sandbox catch sneaky git commits, escaping symlinks, p
 	}
 });
 
-test('hub-created node_modules symlink in isolated worktree never poisons diff or lane audit', () => {
-	const repoDir = makeTempDir('ahub-lane-heavy-symlink-');
-	try {
-		execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
-		execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
-		execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
-		writeFileSync(join(repoDir, '.gitignore'), 'node_modules/\n', 'utf8');
-		writeFileSync(join(repoDir, 'tracked.txt'), 'tracked\n', 'utf8');
-		execFileSync('git', ['add', '.'], { cwd: repoDir });
-		execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
-		mkdirSync(join(repoDir, 'node_modules'));
-		writeFileSync(join(repoDir, 'node_modules', 'dummy.txt'), 'dummy\n', 'utf8');
-
-		const ws = prepareWorkspace(repoDir, 'worktree');
-		try {
-			assert.equal(lstatSync(join(ws.workDir, 'node_modules')).isSymbolicLink(), true);
-			writeFileSync(join(ws.workDir, 'probe.txt'), 'dag probe\n', 'utf8');
-
-			// Live order: diff collection runs before the DAG lane audit.
-			const collected = collectWorkspaceDiff(ws);
-			assert.deepEqual(collected.changedFiles, ['probe.txt']);
-			assert.equal(collected.diff.includes('node_modules'), false);
-			assert.equal(collected.diff.includes('120000'), false);
-
-			const okAudit = auditLaneWorktree({
-				laneId: 'dag-probe',
-				owns: ['probe.txt'],
-				workDir: ws.workDir,
-				baseCommit: ws.baseCommit,
-			});
-			assert.equal(okAudit.ok, true);
-			assert.equal(okAudit.checked, 1);
-
-			// Negative control: a real out-of-lane write is still caught.
-			writeFileSync(join(ws.workDir, 'outside.txt'), 'outside\n', 'utf8');
-			const badAudit = auditLaneWorktree({
-				laneId: 'dag-probe',
-				owns: ['probe.txt'],
-				workDir: ws.workDir,
-				baseCommit: ws.baseCommit,
-			});
-			assert.equal(badAudit.ok, false);
-			assert.ok(badAudit.violations.includes('outside.txt'));
-		} finally {
-			cleanupWorkspace(ws);
-		}
-	} finally {
-		rmSync(repoDir, { recursive: true, force: true });
-	}
-});
-
 test('executeDagPlan blocks completion when medium+ writes have no fresh verifier, and completes with one', async () => {
 	const s = new HubStore(':memory:');
 	try {
@@ -366,7 +283,6 @@ test('executeDagPlan blocks completion when medium+ writes have no fresh verifie
 				role: 'implementer',
 				prompt: 'write',
 				dependsOn: [],
-				isolate: true,
 				owns: ['src/**'],
 			},
 		];
@@ -408,7 +324,6 @@ test('executeDagPlan blocks completion when medium+ writes have no fresh verifie
 						role: 'verifier',
 						prompt: 'verify',
 						dependsOn: ['w1'],
-						isolate: false,
 						owns: [],
 					},
 				],
@@ -545,7 +460,6 @@ test('evaluateHighRiskTriggers & Pattern 5 auto-escalation fail closed cleanly w
 		cfg.roleProfiles.implementer = {
 			...cfg.roleProfiles.implementer,
 			backends: ['local-simulator'],
-			isolate: true,
 			requireApproval: false,
 		};
 		// Exclude all production reviewers so Pattern 5 fails closed (`no_valid_model_available` -> `high_risk_gate`)
@@ -562,7 +476,6 @@ test('evaluateHighRiskTriggers & Pattern 5 auto-escalation fail closed cleanly w
 			prompt: 'Update auth flow',
 			contextId: 'ctx-p5-failclosed',
 			sourceHarness: 'mcp',
-			isolate: true,
 			highRiskTriggers: ['security_sensitive'],
 		});
 
@@ -586,7 +499,6 @@ test('dispatchAndPersistTask blocks direct completion on a medium diff without v
 		cfg.roleProfiles.implementer = {
 			...cfg.roleProfiles.implementer,
 			backends: ['local-simulator'],
-			isolate: true,
 			requireApproval: false,
 		};
 		// No verifier profile: nothing can chain a fresh verifier pass, so the
@@ -600,7 +512,6 @@ test('dispatchAndPersistTask blocks direct completion on a medium diff without v
 			cwd: dir,
 			contextId: 'ctx-medium-blocked',
 			sourceHarness: 'mcp',
-			isolate: true,
 			requireApproval: false,
 			autoVerify: true,
 			allowSimulator: true,
@@ -624,7 +535,6 @@ test('dispatchAndPersistTask blocks direct completion on a medium diff without v
 			cwd: dir,
 			contextId: 'ctx-medium-allowed',
 			sourceHarness: 'mcp',
-			isolate: true,
 			requireApproval: false,
 			autoVerify: false,
 			allowSimulator: true,
@@ -658,7 +568,6 @@ test('executeDagPlan rejects overlapping waves pre-spawn and rolls back post-lan
 								role: 'implementer',
 								prompt: 'a',
 								dependsOn: [],
-								isolate: true,
 								owns: ['src/core/**'],
 							},
 							{
@@ -667,7 +576,6 @@ test('executeDagPlan rejects overlapping waves pre-spawn and rolls back post-lan
 								role: 'implementer',
 								prompt: 'b',
 								dependsOn: [],
-								isolate: true,
 								owns: ['src/core/store.ts'],
 							},
 						],
@@ -696,7 +604,6 @@ test('executeDagPlan rejects overlapping waves pre-spawn and rolls back post-lan
 						role: 'implementer',
 						prompt: 'a',
 						dependsOn: [],
-						isolate: true,
 						owns: ['src/a/**'],
 					},
 					{
@@ -705,7 +612,6 @@ test('executeDagPlan rejects overlapping waves pre-spawn and rolls back post-lan
 						role: 'implementer',
 						prompt: 'b',
 						dependsOn: [],
-						isolate: true,
 						owns: ['src/b/**'],
 					},
 				],

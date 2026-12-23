@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { HarnessIdSchema, toErrorMessage } from './errors';
-import { confinePath } from './sandbox';
+import { confinePath } from './workspace';
 import type {
 	ExecutionHooks,
 	ExecutionRequest,
@@ -57,7 +57,6 @@ export const PluginManifestSchema = z.object({
 	roleDefaults: z
 		.object({
 			strategy: z.enum(['fallback', 'race', 'council']).optional(),
-			isolate: z.boolean().optional(),
 			requireApproval: z.boolean().optional(),
 		})
 		.optional(),

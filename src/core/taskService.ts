@@ -11,6 +11,7 @@ import { buildDefaultDagTemplate, DagNodeSpecSchema, executeDagPlan } from './da
 import { DispatchInvariantError, validateDispatchInvariants } from './dispatchPlanner';
 import { HttpError, toErrorMessage } from './errors';
 import { auditLaneWorktree, evaluateStopCheck } from './laneCheck';
+import { isWritingRole } from './roles';
 import { assertCanNest, type VerifiedLease } from './nestingLease';
 import { buildSelectivePatch, detectWorktreeConflicts } from './patchReview';
 import { evaluateHighRiskTriggers, evaluateRoutingPolicy } from './policies';
@@ -20,8 +21,8 @@ import {
 	ModelClassifierBranch,
 	resolveRoutingDecision,
 } from './routingDecision';
-import { runRole, runTaskWithIsolation } from './runner';
-import { applyWorkspacePatch, cleanupWorkspace } from './sandbox';
+import { runRole, runTask } from './runner';
+import { applyWorkspacePatch, cleanupWorkspace } from './workspace';
 import type { HubStore } from './store';
 import type {
 	ContextMode,
@@ -125,7 +126,6 @@ export const CoordinateInputSchema = z.object({
 	sourceHarness: z
 		.enum(['claude-code', 'antigravity', 'opencode', 'pi', 'copilot', 'acp', 'a2a', 'mcp', 'ui'])
 		.default('mcp'),
-	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	autoVerify: z.boolean().default(true),
 	owns: z.array(z.string().min(1).max(200)).max(32).optional(),
@@ -174,7 +174,6 @@ export interface DispatchTaskInput {
 	constraints?: string[];
 	deliverable?: string;
 	decisionIds?: string[];
-	isolate?: boolean;
 	requireApproval?: boolean;
 	runGate?: boolean;
 	targetFiles?: string[];
@@ -227,7 +226,8 @@ export async function dispatchAndPersistTask(
 	input: DispatchTaskInput,
 	hooks: ExecutionHooks = {},
 ): Promise<DispatchTaskOutput> {
-	const roleName = input.agent ? undefined : input.role || cfg.defaults.defaultRole;
+	// The role decides whether the agent may write, also when the caller names the agent.
+	const roleName = input.role || (input.agent ? undefined : cfg.defaults.defaultRole);
 	const roleCfg = roleName ? cfg.roleProfiles[roleName] : undefined;
 	const taskId = input.taskId || randomUUID();
 	const contextId = input.contextId || `ctx-${taskId.slice(0, 8)}`;
@@ -287,6 +287,7 @@ export async function dispatchAndPersistTask(
 		};
 	};
 
+	if (input.role && !roleCfg) return buildRejectedDispatch(`Unknown role "${input.role}".`);
 	try {
 		validateDispatchInvariants({
 			roleName,
@@ -294,7 +295,6 @@ export async function dispatchAndPersistTask(
 			req: {
 				effort: input.effort,
 				route,
-				isolate: input.isolate,
 				requireApproval: input.requireApproval,
 				readOnly: roleCfg?.readOnly,
 			},
@@ -399,7 +399,7 @@ export async function dispatchAndPersistTask(
 		modelDomain,
 		targetFiles: input.targetFiles,
 		highRiskTriggers: input.highRiskTriggers,
-		isolate: input.isolate,
+		writes: isWritingRole(roleCfg),
 	});
 	hubStore.appendEvent({
 		traceId: taskId,
@@ -435,7 +435,6 @@ export async function dispatchAndPersistTask(
 		cwd: input.cwd,
 		contextId,
 		sourceHarness: input.sourceHarness,
-		isolate: input.isolate,
 		requireApproval: input.requireApproval,
 		runGate: input.runGate,
 		targetFiles: input.targetFiles,
@@ -464,7 +463,7 @@ export async function dispatchAndPersistTask(
 			});
 		hooks.onRun?.(status);
 	};
-	let result = await runTaskWithIsolation(cfg, reqObj, { ...hooks, onRun }, hubStore);
+	let result = await runTask(cfg, reqObj, { ...hooks, onRun }, hubStore);
 	let cleanOutputText = stripProvenanceBanners(result.text);
 	const nowIso = new Date().toISOString();
 	const effectiveRequireApproval = roleCfg?.readOnly
@@ -661,7 +660,6 @@ export async function dispatchAndPersistTask(
 					gateReport: result.gateReport,
 					highRiskEvaluation: highRiskEval,
 					conflicts,
-					networkPolicy: result.policyDecision?.networkPolicy,
 				};
 				const gatedResult: ExecutionResult = {
 					...result,
@@ -743,7 +741,6 @@ export async function dispatchAndPersistTask(
 			gateReport: result.gateReport,
 			highRiskEvaluation: result.highRiskEvaluation,
 			conflicts,
-			networkPolicy: result.policyDecision?.networkPolicy,
 		};
 		const task: TaskRecord = {
 			id: taskId,
@@ -967,7 +964,7 @@ export async function reviewPendingTaskPatch(
 	}
 
 	// Revise inside preserved isolated workspace
-	const revised = await runTaskWithIsolation(
+	const revised = await runTask(
 		cfg,
 		{
 			...task.pending.req,
@@ -1104,7 +1101,7 @@ export async function coordinateTask(
 		nodes: input.nodes,
 		owns: input.owns,
 		targetFiles: input.targetFiles,
-		isolate: input.isolate,
+		writes: isWritingRole(input.role ? cfg.roleProfiles[input.role] : null),
 	});
 
 	const resolvedMode: 'single' | 'dag' | 'best_of_n' =
@@ -1166,7 +1163,7 @@ export async function coordinateTask(
 				nodes,
 				abortOnFailure: input.abortOnFailure,
 			},
-			(nodeReq) => runTaskWithIsolation(cfg, nodeReq, hooks, hubStore),
+			(nodeReq) => runTask(cfg, nodeReq, hooks, hubStore),
 		);
 		return {
 			ok: run.status === 'completed',
@@ -1180,7 +1177,6 @@ export async function coordinateTask(
 		prompt: input.prompt,
 		requestedRole: input.role,
 		targetFiles: input.targetFiles ?? input.owns ?? [],
-		explicitIsolate: input.isolate,
 		explicitRequireApproval: input.requireApproval,
 	});
 	const resolvedRole =
@@ -1188,7 +1184,7 @@ export async function coordinateTask(
 			? 'reviewer'
 			: (input.role
 				?? policyEval.effectiveRole
-				?? (input.isolate || (input.owns && input.owns.length > 0) ? 'implementer' : 'scout'));
+				?? (input.owns && input.owns.length > 0 ? 'implementer' : 'scout'));
 
 	const dispatched = await dispatchAndPersistTask(
 		hubStore,
@@ -1200,7 +1196,6 @@ export async function coordinateTask(
 			contextId,
 			sourceHarness: input.sourceHarness,
 			contextMode: 'minimal_handoff',
-			isolate: input.isolate,
 			requireApproval: input.requireApproval,
 			autoVerify: input.autoVerify,
 			tier: input.tier,

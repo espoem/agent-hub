@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { toErrorMessage } from './errors';
 import { bring } from './execution/snapshot';
 import { follow } from './execution/submit';
-import { cleanupWorkspace, collectWorkspaceDiff, prepareWorkspace } from './sandbox';
+import { cleanupWorkspace, collectWorkspaceDiff, prepareWorkspace } from './workspace';
 import type { HubStore } from './store';
 import type { ActiveTaskStateRecord, HubConfig, TaskRecord } from './types';
 import { resultOf, savedCommit } from './vmAgent';
@@ -41,7 +41,7 @@ async function finish(
 		return { ...done, state: 'completed', pending: null };
 
 	const workspace = {
-		workDir: prepareWorkspace(run.repo, 'worktree').workDir,
+		workDir: prepareWorkspace(run.repo).workDir,
 		repoDir: run.repo,
 		mode: 'worktree' as const,
 		isGit: true,
@@ -53,7 +53,6 @@ async function finish(
 		const req = {
 			prompt: run.prompt,
 			contextId: task.contextId,
-			isolate: true,
 			...(role ? { role: task.role ?? undefined } : { agent: task.role ?? undefined }),
 		};
 		return {

@@ -6,10 +6,8 @@ import {
 	parseEvalCommand,
 	rankBestOfNCandidates,
 	runBestOfN,
-	scrubEvalEnv,
 	validateBestOfNConfig,
 } from './bestOfN';
-import { normalizeSandboxConfig } from './sandbox';
 import { HubStore, loadConfig } from './store';
 import type { BestOfNCandidateScore } from './types';
 
@@ -89,21 +87,7 @@ test('validateBestOfNConfig enforces --eval syntax, N bounds (2..5 / allowLarge 
 	}
 });
 
-test('scrubEvalEnv removes tokens/API keys and rankBestOfNCandidates ranks passing -> metric -> diffLines -> duration', () => {
-	const clean = scrubEvalEnv({
-		PATH: '/usr/bin',
-		AGENT_HUB_TOKEN: 'secret-root',
-		AGENT_HUB_RUN_TOKEN: 'secret-lease',
-		OPENROUTER_API_KEY: 'sk-or-secret',
-		MY_APP_SECRET: 'hidden',
-		HOME: '/tmp',
-	});
-	assert.equal(clean.PATH, '/usr/bin');
-	assert.equal(clean.AGENT_HUB_TOKEN, undefined);
-	assert.equal(clean.AGENT_HUB_RUN_TOKEN, undefined);
-	assert.equal(clean.OPENROUTER_API_KEY, undefined);
-	assert.equal(clean.MY_APP_SECRET, undefined);
-
+test('rankBestOfNCandidates ranks passing -> metric -> diffLines -> duration', () => {
 	const raw: BestOfNCandidateScore[] = [
 		{
 			rank: 0,
@@ -183,65 +167,34 @@ test('runBestOfN executes deterministic candidates, ranks winner, cleans losers,
 							? 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-old\n+new2\n'
 							: 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1 +1,2 @@\n+line1\n+line2\n',
 					changedFiles: ['x.ts'],
+					// The smallest diff, but nobody knows whether it works.
+					...(candidateId === 'try-3'
+						? {}
+						: {
+								checks: [
+									{
+										name: 'eval',
+										outcome: 'passed',
+										durationMs: 80,
+										output: candidateId === 'try-2' ? 'score=100' : 'score=50',
+									},
+								],
+							}),
 				}),
-				evalRunner: async ({ workDir }) => {
-					const isTry2 = workDir.endsWith('try-2');
-					return {
-						passed: true,
-						exitCode: 0,
-						output: isTry2 ? 'score=100' : 'score=50',
-						durationMs: isTry2 ? 120 : 80,
-					};
-				},
 			},
 		);
 
 		assert.equal(outcome.ok, true);
 		assert.equal(outcome.result.winner?.id, 'try-2');
 		assert.equal(outcome.result.winner?.metric, 100);
+		const third = outcome.result.candidates.find((c) => c.id === 'try-3');
+		assert.deepEqual([third?.passed, third?.exitCode, third?.metric], [false, null, null]);
 		assert.equal(outcome.task?.state, 'input-required');
 		assert.equal(outcome.envelope.kind, 'escalation');
 		if (outcome.envelope.kind === 'escalation') {
 			assert.equal(outcome.envelope.reason, 'patch_approval');
 		}
 	} finally {
-		s.close();
-	}
-});
-
-test('runBestOfN fails closed with eval_sandbox_unavailable when OS sandbox resolves to none', async () => {
-	const s = new HubStore(':memory:');
-	const prev = process.env.AGENT_HUB_ALLOW_UNSANDBOXED_EVAL;
-	try {
-		delete process.env.AGENT_HUB_ALLOW_UNSANDBOXED_EVAL;
-		const cfg = structuredClone(loadConfig());
-		cfg.defaults.sandbox = 'none';
-		cfg.defaults.sandboxConfig = {
-			...normalizeSandboxConfig(cfg.defaults.sandboxConfig),
-			defaultMode: 'none',
-			autoPreference: [],
-		};
-		cfg.roleProfiles.implementer = {
-			...cfg.roleProfiles.implementer,
-			backends: ['local-simulator'],
-		};
-
-		const outcome = await runBestOfN(s, cfg, {
-			prompt: 'Try unsandboxed eval',
-			evalCmd: 'echo ok',
-			n: 2,
-			allowSimulator: true,
-		});
-
-		assert.equal(outcome.ok, false);
-		assert.equal(outcome.result.escalationReason, 'eval_sandbox_unavailable');
-		assert.equal(outcome.envelope.kind, 'escalation');
-		if (outcome.envelope.kind === 'escalation') {
-			assert.equal(outcome.envelope.reason, 'eval_sandbox_unavailable');
-		}
-	} finally {
-		if (prev === undefined) delete process.env.AGENT_HUB_ALLOW_UNSANDBOXED_EVAL;
-		else process.env.AGENT_HUB_ALLOW_UNSANDBOXED_EVAL = prev;
 		s.close();
 	}
 });

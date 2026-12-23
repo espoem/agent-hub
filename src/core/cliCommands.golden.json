@@ -1,6 +1,6 @@
 {
 	"claude-sub": {
-		"read": [
+		"new": [
 			"--print",
 			"--output-format",
 			"stream-json",
@@ -22,30 +22,6 @@
 			"--",
 			"-- $& do it"
 		],
-		"write": [
-			"--print",
-			"--output-format",
-			"stream-json",
-			"--verbose",
-			"--include-partial-messages",
-			"--setting-sources",
-			"user,project",
-			"--model",
-			"claude-haiku-5-5",
-			"--effort",
-			"low",
-			"--permission-mode",
-			"dontAsk",
-			"--allowedTools",
-			"Bash,Edit,Write",
-			"--strict-mcp-config",
-			"--mcp-config",
-			"{\"mcpServers\":{}}",
-			"--session-id",
-			"S",
-			"--",
-			"-- $& do it"
-		],
 		"resume": [
 			"--print",
 			"--output-format",
@@ -59,9 +35,7 @@
 			"--effort",
 			"low",
 			"--permission-mode",
-			"dontAsk",
-			"--allowedTools",
-			"Bash,Edit,Write",
+			"plan",
 			"--strict-mcp-config",
 			"--mcp-config",
 			"{\"mcpServers\":{}}",
@@ -83,9 +57,7 @@
 			"--effort",
 			"low",
 			"--permission-mode",
-			"dontAsk",
-			"--allowedTools",
-			"Bash,Edit,Write",
+			"plan",
 			"--strict-mcp-config",
 			"--mcp-config",
 			"{\"mcpServers\":{}}",
@@ -96,7 +68,7 @@
 		]
 	},
 	"antigravity": {
-		"read": [
+		"new": [
 			"--no-server",
 			"--print-timeout",
 			"0s",
@@ -112,22 +84,6 @@
 			"--conversation",
 			"S"
 		],
-		"write": [
-			"--no-server",
-			"--print-timeout",
-			"0s",
-			"--output-format",
-			"text",
-			"--print=-- $& do it",
-			"--model",
-			"gemini-4-hydrogen",
-			"--effort",
-			"low",
-			"--mode",
-			"accept-edits",
-			"--conversation",
-			"S"
-		],
 		"resume": [
 			"--no-server",
 			"--print-timeout",
@@ -139,8 +95,8 @@
 			"gemini-4-hydrogen",
 			"--effort",
 			"low",
-			"--mode",
-			"accept-edits",
+			"--settings",
+			"{\"agentMode\":\"\",\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"unsandboxed(*)\"]}}",
 			"--conversation",
 			"S"
 		],
@@ -155,14 +111,14 @@
 			"gemini-4-hydrogen",
 			"--effort",
 			"low",
-			"--mode",
-			"accept-edits",
+			"--settings",
+			"{\"agentMode\":\"\",\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"unsandboxed(*)\"]}}",
 			"--conversation",
 			"S"
 		]
 	},
 	"opencode-go": {
-		"read": [
+		"new": [
 			"run",
 			"--standalone",
 			"--format",
@@ -176,21 +132,6 @@
 			"--",
 			"-- $& do it"
 		],
-		"write": [
-			"run",
-			"--standalone",
-			"--format",
-			"default",
-			"--model",
-			"opencode-go/muse-ember-1.1#low",
-			"--agent",
-			"build",
-			"--auto",
-			"--session",
-			"S",
-			"--",
-			"-- $& do it"
-		],
 		"resume": [
 			"run",
 			"--standalone",
@@ -199,8 +140,7 @@
 			"--model",
 			"opencode-go/muse-ember-1.1#low",
 			"--agent",
-			"build",
-			"--auto",
+			"plan",
 			"--session",
 			"S",
 			"--",
@@ -214,8 +154,7 @@
 			"--model",
 			"opencode-go/muse-ember-1.1#low",
 			"--agent",
-			"build",
-			"--auto",
+			"plan",
 			"--session",
 			"S",
 			"--",
@@ -223,7 +162,7 @@
 		]
 	},
 	"pi": {
-		"read": [
+		"new": [
 			"--print",
 			"--no-extensions",
 			"--no-mcp",
@@ -243,26 +182,6 @@
 			"--",
 			"-- $& do it"
 		],
-		"write": [
-			"--print",
-			"--no-extensions",
-			"--no-mcp",
-			"--approve",
-			"--mode",
-			"text",
-			"--provider",
-			"opencode-go",
-			"--model",
-			"muse-ember-1.1",
-			"--thinking",
-			"low",
-			"--tools",
-			"read,bash,edit,write",
-			"--session-id",
-			"S",
-			"--",
-			"-- $& do it"
-		],
 		"resume": [
 			"--print",
 			"--no-extensions",
@@ -277,7 +196,7 @@
 			"--thinking",
 			"low",
 			"--tools",
-			"read,bash,edit,write",
+			"read,grep,find,ls",
 			"--session-id",
 			"S",
 			"--",
@@ -297,7 +216,7 @@
 			"--thinking",
 			"low",
 			"--tools",
-			"read,bash,edit,write",
+			"read,grep,find,ls",
 			"--fork",
 			"P",
 			"--session-id",
@@ -307,7 +226,7 @@
 		]
 	},
 	"copilot": {
-		"read": [
+		"new": [
 			"--no-ask-user",
 			"--no-auto-update",
 			"--output-format",
@@ -322,21 +241,6 @@
 			"--session-id",
 			"S"
 		],
-		"write": [
-			"--no-ask-user",
-			"--no-auto-update",
-			"--output-format",
-			"text",
-			"--prompt=-- $& do it",
-			"--model",
-			"gpt-6-luna",
-			"--reasoning-effort",
-			"low",
-			"--allow-all",
-			"--disable-builtin-mcps",
-			"--session-id",
-			"S"
-		],
 		"resume": [
 			"--no-ask-user",
 			"--no-auto-update",
@@ -347,7 +251,7 @@
 			"gpt-6-luna",
 			"--reasoning-effort",
 			"low",
-			"--allow-all",
+			"--available-tools=view,grep,glob",
 			"--disable-builtin-mcps",
 			"--session-id",
 			"S"
@@ -362,7 +266,7 @@
 			"gpt-6-luna",
 			"--reasoning-effort",
 			"low",
-			"--allow-all",
+			"--available-tools=view,grep,glob",
 			"--disable-builtin-mcps",
 			"--session-id",
 			"S"

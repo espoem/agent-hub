@@ -1,6 +1,6 @@
 # ADR-0002: srt MITM trust for Go and Security-framework CLIs
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0015](0015-one-isolation-decided-by-the-hub.md), which removes the sandbox backends and network policies
 - **Date:** 2026-12-09
 - **Scope:** `src/core/sandbox.ts`, `src/core/runner.ts`, `config/agents.json`
 

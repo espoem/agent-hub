@@ -127,11 +127,12 @@ export interface RoutingResolutionInput {
 	pattern?: OrchestrationPattern;
 	taskType?: string;
 	evalCmd?: string;
-	nodes?: Array<{ owns?: string[]; isolate?: boolean; role?: string }>;
+	nodes?: Array<{ owns?: string[]; role?: string }>;
 	owns?: string[];
 	targetFiles?: string[];
 	highRiskTriggers?: string[];
-	isolate?: boolean;
+	/** The task changes files. */
+	writes: boolean;
 }
 
 const REVIEW_ROLES = new Set(['reviewer', 'challenger', 'verifier', 'juror']);
@@ -197,15 +198,15 @@ export function resolveRoutingDecision(input: RoutingResolutionInput): RoutingDe
 	} else if (input.nodes && input.nodes.length === 1) {
 		pattern = 'builder-verifier';
 		reasons.push('single DAG node supplied');
-	} else if ((input.owns?.length ?? 0) >= 2 && input.isolate) {
+	} else if ((input.owns?.length ?? 0) >= 2 && input.writes) {
 		pattern = 'lanes';
-		reasons.push('multiple owned lanes with isolation');
+		reasons.push('a write with several owned lanes');
 	} else if (highRiskTriggers.length > 0 && input.role && REVIEW_ROLES.has(input.role)) {
 		pattern = 'team-review';
 		reasons.push('high-risk triggers on a review role');
-	} else if (input.isolate) {
+	} else if (input.writes) {
 		pattern = 'builder-verifier';
-		reasons.push('isolated write dispatch');
+		reasons.push('write dispatch');
 	} else {
 		pattern = 'single';
 		reasons.push('no fan-out signals, single dispatch');
@@ -341,7 +342,6 @@ export function createCliDomainClassifier(
 			prompt: `${CLASSIFY_PROMPT_PREFIX}${prompt.slice(0, 2000)}`,
 			candidate: { ...candidate, model: model ?? candidate.model },
 			session: { id: await newSessionId(backend, runCli), start: 'new' },
-			readOnly: true,
 			canNest: false,
 		});
 		const stdout = await runCli(args);

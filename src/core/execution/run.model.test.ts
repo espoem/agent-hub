@@ -11,6 +11,7 @@ import {
 	decide,
 	isTerminal,
 	nextAttempt,
+	nextSize,
 	type Observation,
 	type Run,
 	RUN_STATES,
@@ -212,11 +213,18 @@ function perform(s: State, action: Action): State[] {
 			return [copied];
 		}
 		case 'verify':
-			return [true, false].map((passed) => {
-				const v = structuredClone(n);
-				Object.assign(v.run, { verifiedAttempt: run.attempt, verifyPassed: passed });
-				return v;
-			});
+			assert.ok(w.vmGiB >= run.memoryGiB, 'checked in a VM that is too small');
+			return [true, false, n.faults > 0 ? nextSize(run.memoryGiB) : undefined].flatMap(
+				(verdict) => {
+					if (verdict === undefined) return [];
+					const v = structuredClone(n);
+					if (typeof verdict === 'number') {
+						v.faults -= 1;
+						v.run.memoryGiB = verdict;
+					} else Object.assign(v.run, { verifiedAttempt: run.attempt, verifyPassed: verdict });
+					return v;
+				},
+			);
 		case 'next_attempt':
 			n.run = nextAttempt(run);
 			return only;

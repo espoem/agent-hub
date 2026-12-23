@@ -12,7 +12,7 @@ import {
 	evaluateBudgetStatus,
 	evaluatePredictiveQuota,
 } from './finops';
-import { executeAgent, runRole, runTaskWithIsolation, WarmPool } from './runner';
+import { executeAgent, runRole, runTask } from './runner';
 import {
 	assertSafeLocalLlmUrl,
 	decryptMemoryBundle,
@@ -315,7 +315,7 @@ test('Scout Semantic Cache returns fast HIT on repeated query and honors bypassC
 	const cacheCwd = mkdtempSync(join(tmpdir(), 'ahub-scout-cache-'));
 	try {
 		const prompt = 'Map fallback layer structure for role scout';
-		const first = await runTaskWithIsolation(
+		const first = await runTask(
 			cfg,
 			{
 				role: 'scout',
@@ -330,7 +330,7 @@ test('Scout Semantic Cache returns fast HIT on repeated query and honors bypassC
 		assert.equal(first.ok, true);
 		assert.notEqual(first.cacheHit, true);
 
-		const second = await runTaskWithIsolation(
+		const second = await runTask(
 			cfg,
 			{
 				role: 'scout',
@@ -346,7 +346,7 @@ test('Scout Semantic Cache returns fast HIT on repeated query and honors bypassC
 		assert.equal(second.cacheHit, true);
 		assert.ok((second.durationMs ?? 0) <= 50);
 
-		const bypassed = await runTaskWithIsolation(
+		const bypassed = await runTask(
 			cfg,
 			{
 				role: 'scout',
@@ -537,7 +537,7 @@ test('Security & sync hardening: DLP covers tasks & turns, defu sync preserves M
 		assert.equal(preCap?.compacted, true);
 
 		// 4. Automatic fallback chain uses semantic compaction
-		const fbRes = await runTaskWithIsolation(
+		const fbRes = await runTask(
 			cfg,
 			{
 				role: 'architect',
@@ -627,8 +627,7 @@ test('Implicit state audit: env vars are read dynamically (no import-time freeze
 	}
 });
 
-test('Justified process-local states: HubStore EventEmitter isolates throwing listeners & WarmPool cleans up safely', async () => {
-	// 1. HubStore EventEmitter pub/sub isolation & unsubscribe
+test('HubStore EventEmitter isolates throwing listeners', async () => {
 	const s = new HubStore(':memory:');
 	try {
 		const received: string[] = [];
@@ -654,17 +653,4 @@ test('Justified process-local states: HubStore EventEmitter isolates throwing li
 	} finally {
 		s.close();
 	}
-
-	// 2. WarmPool fails gracefully for missing binaries without leaking pool entries
-	const pool = new WarmPool();
-	assert.deepEqual(pool.getStatus(), []);
-	const ready = await pool.ensureWarm('ghost-agent', {
-		cmd: '__definitely_missing_binary_agent_hub__',
-		args: [],
-		healthUrl: 'http://127.0.0.1:59999/health',
-		idleShutdownMs: 1_000,
-	});
-	assert.equal(ready, false);
-	assert.deepEqual(pool.getStatus(), []);
-	pool.shutdownAll();
 });

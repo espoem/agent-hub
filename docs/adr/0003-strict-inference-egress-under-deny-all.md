@@ -1,6 +1,6 @@
 # ADR-0003: Strict inference egress under `deny-all`
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0015](0015-one-isolation-decided-by-the-hub.md), which removes the sandbox backends and network policies
 - **Date:** 2026-12-09
 - **Scope:** `src/core/types.ts`, `src/core/policies.ts`, `src/core/sandbox.ts`
 

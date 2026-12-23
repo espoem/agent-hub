@@ -432,10 +432,8 @@ export function DocsView() {
 										User Guide — Agent Hub Coordinator
 									</h2>
 									<p class="text-xs text-slate-600 leading-relaxed">
-										Practical guide for daily work with the multi-harness hub, secure sandboxing
-										(Anthropic <span class="font-mono">srt</span> and{' '}
-										<span class="font-mono">Microsandbox</span>), hunk-level diff approval, DAG
-										waves, and A2A federation. Full text is stored in{' '}
+										Practical guide for daily work with the multi-harness hub, isolated agents,
+										hunk-level diff approval, DAG waves, and A2A federation. Full text is stored in{' '}
 										<span class="font-mono text-slate-800">docs/USER_GUIDE.md</span>.
 									</p>
 								</section>

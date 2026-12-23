@@ -6,10 +6,10 @@ This document describes the complete system architecture of **Agent Hub Coordina
 
 ## 1. Architectural Principles
 
-1. **Zero-Implicit-State Discipline** — All operational state (tasks, breakers, quotas, policies, sandbox configuration, DAG runs, federated peers, shared memory) is persisted in `node:sqlite` (WAL mode) and validated via Zod v4 schemas.
+1. **Zero-Implicit-State Discipline** — All operational state (tasks, breakers, quotas, policies, DAG runs, federated peers, shared memory) is persisted in `node:sqlite` (WAL mode) and validated via Zod v4 schemas.
 2. **ToS-Safe by Default** — `src/core/tosCompliance.ts` enforces each harness provider's Terms of Service. The default `cross-harness-official-cli` mode coordinates distinct unmodified official CLI binaries (including `agy -p` as a subagent per updated Clause 6, ACP, and MCP Apps) through a per-vendor FIFO queue (max 1 concurrent call per vendor), blocking raw model proxies, OAuth token extraction, and unattended `cron` / `git-hook` runs without an API key; `strict-api-only` mode is available for enterprise deployments.
 3. **Context Firewall, Defense-in-Depth & Transport Parity** — Worker transcripts, **Provenance Ledger** rows, and **Review Rounds** stay isolated inside SQLite v4 **Coordinator Context** behind a **Context Firewall**, while the **Root Session** receives only **Compact Result Envelopes** or **Escalation Payloads**. The two-layer **Context Verifier** validates **Model Catalog** metadata and live **Runtime** availability before dispatch across `15` **Role Profiles**. The `implementer` role and isolated writes combine a temporary `git worktree`, a configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), **Lane Ownership** verification (`lane-check`), an automated Test & Lint Gate, worktree conflict detection, **High-Risk Triggers**, and mandatory human-in-the-loop review (including selective hunk application) consistently across MCP, HTTP REST, A2A, ACP, and the MCP App.
-4. **Singleton Daemon and Thin Bridge Clients** — An Express 5 server on port `3000` (bound to `127.0.0.1` by default) atomically acquires `daemon.lock` (`O_CREAT | O_EXCL`, `0600` permissions) so at most one central instance runs per host, sharing a single FIFO queue, `WarmPool`, and `CronScheduler`. All MCP harnesses connect via `agent-hub-http`, and stdio clients (`--mcp`, `--acp`) run as thin bridge processes targeting the central HTTP daemon (auto-starting it when needed).
+4. **Singleton Daemon and Thin Bridge Clients** — An Express 5 server on port `3000` (bound to `127.0.0.1` by default) atomically acquires `daemon.lock` (`O_CREAT | O_EXCL`, `0600` permissions) so at most one central instance runs per host, sharing a single FIFO queue and `CronScheduler`. All MCP harnesses connect via `agent-hub-http`, and stdio clients (`--mcp`, `--acp`) run as thin bridge processes targeting the central HTTP daemon (auto-starting it when needed).
 
 ---
 
@@ -38,7 +38,7 @@ flowchart TB
     TS["taskService + Routing Policy DSL + Context Firewall"]
     MOD["Model Catalog + 15 Role Profiles + Context Verifier"]
     TOS["ToS Compliance Guard + Nesting Lease"]
-    RUN["Runner + EWMA + Circuit Breaker + Warm Pool"]
+    RUN["Runner + EWMA + Circuit Breaker"]
     DAG["DAG Orchestrator + Lane Ownership + Best-of-N"]
     FED["A2A Federation (HTTPS + authEnvVar)"]
     MEM["Memory (FTS5 + Vector + TTL + Handoff + .ahub)"]
@@ -47,9 +47,9 @@ flowchart TB
     SCH["Cron / Git Hook Scheduler + Sync + Plugin SDK"]
   end
 
-  subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
+  subgraph Isolation["Isolation (execution/, workspace.ts, safeLaunch.ts)"]
     WT["Git Worktree (Isolated Branches)"]
-    SB["Sandbox: srt · microsandbox · docker · podman · bwrap · seatbelt"]
+    SB["Virtual machine (devvm) · cplt or srt for reading on the host"]
   end
 
   subgraph Storage["Persistence (Node.js 26 node:sqlite)"]
@@ -85,16 +85,17 @@ flowchart TB
 | `src/core/contextFirewall.ts` | **Context Firewall** allowlist envelopes (`minimal_handoff`, `decision_log`, `blind_eval`), provenance scrubbing, **Compact Result Envelopes**, and **Escalation Payloads**. |
 | `src/core/nestingLease.ts` | Revocable bounded **Nesting Leases** (`max_depth: 5`, durable `orchestrator` gate, Ed25519 capability-token issuance/validation, SHA-256 token hashing) and cascading abort controllers. |
 | `src/core/taskService.ts` | Shared dispatch/review pipeline (`dispatchAndPersistTask`, `reviewPendingTaskPatch`), Routing Policy DSL, Test & Lint Gate, and selective hunk application across transports. |
-| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), **PoLL Jury** evaluation, **Working-Tree Invariance**, adaptive EWMA ordering, per-vendor FIFO queue, Warm Pool, and the explicit start of every CLI run ([ADR-0009](adr/0009-explicit-and-contained-cli-runs.md)). |
+| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), **PoLL Jury** evaluation, **Working-Tree Invariance**, adaptive EWMA ordering, per-vendor FIFO queue, and the explicit start of every CLI run ([ADR-0009](adr/0009-explicit-and-contained-cli-runs.md)). |
 | `src/core/agentProcesses.ts` | Ends everything a run left behind, also in other process groups, when the run or the hub ends. |
 | `src/core/agentGit.ts` | Runs git on folders an agent could write to without starting hooks, monitors, or filters defined there. |
 | `src/core/laneCheck.ts` | Disjoint **Lane Ownership** planner (`plan`), post-lane immutable base-commit diff auditor (`audit`), and anti-parallelism stop-check enforcement (`bugfix`, `sequential_plan`). |
-| `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
-| `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
-| `src/core/execution/` | Core of unattended runs: one pure decision function, tables whose constraints refuse impossible states, reasons to wait, trace, and limits. `devvm.ts` runs the agents in virtual machines, `config/devvm/` describes their image. `driver.ts` holds the one queue of a database, `consent.ts` which CLIs may work in it. See [ADR-0011](adr/0011-execution-core.md), [ADR-0012](adr/0012-unattended-runs-in-devvm.md), [ADR-0013](adr/0013-every-entry-uses-the-execution-core.md), and [ADR-0014](adr/0014-real-models-on-real-work.md) for a trial with real models. |
+| `src/core/bestOfN.ts` | **Best-of-N Run**: each candidate works in its own virtual machine, where the `--eval` command also judges it, and the winner waits for `review_patch`. |
+| `src/core/workspace.ts` | The worktree of a writing task: preparing it, collecting its diff, applying an approved patch, and `confinePath`. |
+| `src/core/roles.ts` | Whether a role may change files. |
+| `src/core/execution/` | Core of unattended runs: one pure decision function, tables whose constraints refuse impossible states, reasons to wait, trace, and limits. `devvm.ts` runs the agents in virtual machines, `config/devvm/` describes their image. `driver.ts` holds the one queue of a database, `consent.ts` which CLIs may work in it, `check.ts` how lint and test judge the work in its virtual machine. See [ADR-0011](adr/0011-execution-core.md), [ADR-0012](adr/0012-unattended-runs-in-devvm.md), [ADR-0013](adr/0013-every-entry-uses-the-execution-core.md), [ADR-0014](adr/0014-real-models-on-real-work.md) for a trial with real models, and [ADR-0015](adr/0015-one-isolation-decided-by-the-hub.md). |
 | `src/core/vmAgent.ts` | Connects the runner to `src/core/execution/`: decides from `place` where a backend works, submits a run from a snapshot of the folder, follows it, and brings its changes back into the worktree of the task. |
 | `src/core/taskRecovery.ts` | Finishes the tasks of a hub that died: follows their runs and leaves their changes for approval. |
-| `src/core/safeLaunch.ts` | Supervised runs without the hub (`safe-<cli>`): tests cplt, then srt, starts the CLI with an explicit session id and limits, writes `supervised-runs.jsonl`, and reports changed hooks, skills, and settings. See [ADR-0010](adr/0010-supervised-runs-in-a-tested-sandbox.md). |
+| `src/core/safeLaunch.ts` | Supervised runs without the hub (`safe-<cli>`), and the sandbox of a CLI that reads on this computer: tests cplt, then srt, starts the CLI with an explicit session id and limits, writes `supervised-runs.jsonl`, and reports changed hooks, skills, and settings. See [ADR-0010](adr/0010-supervised-runs-in-a-tested-sandbox.md). |
 | `src/core/dag.ts` | Kahn topological planner, parallel waves, pre-spawn `lane-check`, **High-Risk Triggers**, shared memory propagation, and worktree rollback on failure. |
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + private/reserved/metadata blocking), deadline-bounded DNS resolution, Agent Card probing, and remote delegation with local fallback. |
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |
@@ -124,7 +125,7 @@ sequenceDiagram
   participant API as REST / MCP / A2A
   participant POL as Routing Policy & ToS Guard
   participant RUN as Runner (EWMA + Breaker)
-  participant SB as Git Worktree + Sandbox
+  participant SB as Virtual Machine + Worktree
   participant GATE as Test & Lint Gate
   participant DB as SQLite WAL + Hash-Chain
 
@@ -134,13 +135,13 @@ sequenceDiagram
     POL-->>API: Block + reason (tos_blocked)
     API-->>U: 400 / safe rejection without CLI spawn
   else Allowed
-    POL->>RUN: Effective role, isolation, network policy
+    POL->>RUN: Effective role, approval, gate
     RUN->>DB: Check Scout Cache, FinOps budget & quotas (>= 85% pre-handoff)
     RUN->>DB: Load shared memory (FTS5 + hybrid) and handoff capsule
-    RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
+    RUN->>SB: Create worktree + submit the run to its virtual machine
     SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
-    opt Isolated write (role implementer / isolate=true)
-      RUN->>GATE: Run test & lint on worktree + detect worktree conflicts + High-Risk Triggers
+    opt Role that writes
+      RUN->>GATE: Run lint & test in the virtual machine + detect worktree conflicts + High-Risk Triggers
       GATE-->>RUN: VerificationGateReport + EscalationPayload (patch_approval / high_risk_gate)
       RUN->>DB: Persist input-required task + worker_runs + provenance_ledger in Coordinator Context
       API-->>U: Compact Result Envelope + Escalation Payload (Web UI or MCP App widget)
@@ -161,7 +162,7 @@ stateDiagram-v2
     [*] --> queued
     queued --> running : Runner starts
     running --> completed : Read-only / no approval required
-    running --> input_required : Isolated diff ready (post-Gate)
+    running --> input_required : Diff ready (post-Gate)
     running --> failed : All agents in chain failed
     input_required --> completed : Approved (all / selected hunks)
     input_required --> running : Revision requested with feedback
@@ -182,29 +183,21 @@ stateDiagram-v2
 
 ---
 
-## 5. Configurable Sandbox (`srt` & `microsandbox`)
+## 5. Where a Task Runs
+
+The hub decides this from the role and from `place` in the backend's configuration. A request cannot change it. See [ADR-0015](adr/0015-one-isolation-decided-by-the-hub.md).
 
 ```mermaid
 flowchart LR
-  REQ["Agent command + workDir + NetworkPolicy"] --> CFG["Load SandboxRuntimeConfig from SQLite"]
-  CFG --> MODE{"defaultMode / override"}
-  MODE -->|"auto"| PROBE["probeSandboxBackends() by autoPreference"]
-  MODE -->|"srt"| SRT
-  MODE -->|"microsandbox"| MSB
-  MODE -->|"docker / podman"| CTR
-  MODE -->|"bwrap"| BWRAP
-  MODE -->|"seatbelt"| SBX
-  MODE -->|"none"| NONE["Direct spawn without sandbox (shell: false)"]
-
-  PROBE -->|"1. available"| SRT["Anthropic srt"]
-  PROBE -->|"2. available"| MSB["Microsandbox (msb)"]
-  PROBE -->|"3. available"| BWRAP["Linux bwrap"]
-  PROBE -->|"4. available"| SBX["macOS sandbox-exec"]
-  PROBE -->|"5./6. available"| CTR["Docker / Podman"]
-
-  SRT --> SRT_OUT["Temp srt-settings.json (allow/deny domains, denyRead ~/.ssh/.env) + cleanup() on exit"]
-  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML preview"]
-  CTR --> CTR_OUT["--rm --cap-drop=ALL --read-only --security-opt no-new-privileges --network=none|bridge"]
+  REQ["Task with a role"] --> WHERE{"Role may write, or place.read = vm?"}
+  WHERE -->|"yes"| SNAP["Snapshot of the folder, .gitignore respected"]
+  SNAP --> VM["Virtual machine of this run (devvm)"]
+  VM --> CHECK["Writing role: lint + test in the same machine"]
+  CHECK --> TREE["Changes in a worktree of the task, wait for approval"]
+  WHERE -->|"no, place.read = host"| TEST{"Live test of the sandbox"}
+  TEST -->|"cplt holds"| CPLT["CLI in cplt"]
+  TEST -->|"only srt holds"| SRT["CLI in srt"]
+  TEST -->|"neither"| NEXT["CLI does not start, next agent of the role"]
 ```
 
 ---
@@ -354,11 +347,6 @@ erDiagram
     text auth_env_var
     text last_status
   }
-  SANDBOX_CONFIG {
-    text id PK
-    text config_json
-    text updated_at
-  }
   GUARD_EVENTS {
     text id PK
     integer ts
@@ -402,7 +390,7 @@ erDiagram
 
 ## 8. Security Architecture Summary
 
-- **No shell interpolation**: All child processes (`git`, CLI agents, `srt`, `msb`, `docker`, `podman`, `bwrap`, `sandbox-exec`) run via `spawn(..., { shell: false })` with strict path and argument validation.
+- **No shell interpolation**: All child processes (`git`, CLI agents, `devvm`, `cplt`, `srt`) run via `spawn(..., { shell: false })` with strict path and argument validation.
 - **Path confinement (`confinePath`)**: User-supplied working directories are confined within the repository root to prevent path traversal attacks.
 - **Sync root guard (`src/core/sync.ts`)**: Harness sync (`--sync-harnesses`, `/api/sync/harnesses`) and instruction sync (`--sync-instructions`, `sync_instructions`, `/api/sync/instructions`) refuse a working directory whose real path is the home directory or one of its parents, so project-scoped files never become global harness configuration. Symlinks are resolved before the comparison, and a refused root's `AGENTS.md` and `.agents/` are not read.
 - **Zero raw secrets in DB or UI**: The DLP filter redacts keys before persistence; A2A federation stores only the server environment variable name (`authEnvVar`).

@@ -42,11 +42,6 @@ import type {
 	RoleProfileConfig,
 	RoutingPolicyDecision,
 	RoutingPolicyRule,
-	SandboxBackendProbe,
-	SandboxMode,
-	SandboxNetworkPolicy,
-	SandboxPreviewResult,
-	SandboxRuntimeConfig,
 	ScheduledJobRecord,
 	ShadowBenchmarkResult,
 	TaskRecord,
@@ -104,7 +99,6 @@ export interface OverviewResponse {
 	defaults: HubDefaults;
 	roleProfiles: Record<string, RoleProfileConfig>;
 	backends: BackendOverviewItem[];
-	warmPool: Array<{ agentId: string; active: boolean; pid?: number }>;
 	telemetry: TelemetrySummaryRow[];
 	tasks: TaskRecord[];
 	pendingApprovals: TaskRecord[];
@@ -126,7 +120,6 @@ export interface OverviewResponse {
 	checkpoints: CheckpointRecord[];
 	routingPolicies: RoutingPolicyRule[];
 	adaptiveScores: Record<string, AdaptiveAgentScore[]>;
-	roleNetworkPolicies: Record<string, SandboxNetworkPolicy>;
 	scheduledJobs: ScheduledJobRecord[];
 	schedulerActive: boolean;
 	benchmarks: ShadowBenchmarkResult[];
@@ -139,8 +132,6 @@ export interface OverviewResponse {
 	};
 	tosCompliance: HubTosAuditReport;
 	harnessQueue: HarnessQueueLaneSnapshot[];
-	sandboxConfig: SandboxRuntimeConfig;
-	sandboxProbes: SandboxBackendProbe[];
 	dagRuns: DagRunRecord[];
 	federationPeers: FederationPeerRecord[];
 }
@@ -262,7 +253,6 @@ export function coordinateTaskApi(payload: {
 	mode?: 'auto' | 'single' | 'dag' | 'best_of_n' | 'review';
 	role?: string;
 	contextId?: string;
-	isolate?: boolean;
 	requireApproval?: boolean;
 	autoVerify?: boolean;
 	owns?: string[];
@@ -288,7 +278,6 @@ export function dispatchTask(payload: {
 	prompt: string;
 	contextId?: string;
 	sourceHarness?: HarnessId;
-	isolate?: boolean;
 	requireApproval?: boolean;
 	runGate?: boolean;
 	targetFiles?: string[];
@@ -317,7 +306,6 @@ export function fetchTaskHunks(taskId: string, signal?: AbortSignal) {
 		files: ParsedPatchFile[];
 		conflicts: WorktreeConflict[];
 		gateReport: VerificationGateReport | null;
-		networkPolicy: SandboxNetworkPolicy | null;
 	}>(`/api/tasks/${encodeURIComponent(taskId)}/hunks`, { signal });
 }
 
@@ -435,11 +423,7 @@ export function saveRoutingPolicyApi(rule: {
 	fileGlobs: string[];
 	promptPattern?: string;
 	targetRole?: string;
-	isolate?: boolean;
 	requireApproval?: boolean;
-	runGate?: boolean;
-	sandbox?: 'auto' | 'seatbelt' | 'bwrap' | 'none';
-	networkPolicy?: SandboxNetworkPolicy;
 	reason: string;
 }) {
 	return requestJson<{ policy: RoutingPolicyRule; policies: RoutingPolicyRule[] }>(
@@ -473,7 +457,7 @@ export function runShadowBenchmarkApi(payload: {
 	prompt: string;
 	agentA: string;
 	agentB: string;
-	isolate?: boolean;
+	role: string;
 }) {
 	return requestJson<{ benchmark: ShadowBenchmarkResult }>('/api/benchmarks/run', {
 		method: 'POST',
@@ -490,7 +474,6 @@ export function saveScheduledJobApi(payload: {
 	gitHook?: 'pre-commit' | 'pre-push' | 'post-merge' | null;
 	role: string;
 	prompt: string;
-	isolate: boolean;
 }) {
 	return requestJson<{ job: ScheduledJobRecord; jobs: ScheduledJobRecord[] }>(
 		'/api/scheduler/jobs',
@@ -692,37 +675,7 @@ export function fetchCouncil5(signal?: AbortSignal) {
 	return requestJson<Council5Response>('/api/council5', { signal });
 }
 
-// --- Configurable Sandbox (srt / microsandbox), DAG Orchestrator, and A2A Federation APIs ---
-
-export function saveSandboxConfigApi(config: SandboxRuntimeConfig) {
-	return requestJson<{
-		ok: boolean;
-		sandboxConfig: SandboxRuntimeConfig;
-		probes: SandboxBackendProbe[];
-	}>('/api/sandbox/config', {
-		method: 'PUT',
-		body: JSON.stringify(config),
-	});
-}
-
-export function probeSandboxBackendsApi() {
-	return requestJson<{ ok: boolean; probes: SandboxBackendProbe[]; checkedAt: string }>(
-		'/api/sandbox/probe',
-		{ method: 'POST' },
-	);
-}
-
-export function previewSandboxApi(payload: {
-	mode: SandboxMode;
-	networkPolicy?: SandboxNetworkPolicy;
-	sandboxConfig?: SandboxRuntimeConfig;
-	sampleCmd?: string;
-}) {
-	return requestJson<SandboxPreviewResult>('/api/sandbox/preview', {
-		method: 'POST',
-		body: JSON.stringify(payload),
-	});
-}
+// --- DAG Orchestrator and A2A Federation APIs ---
 
 export function validateDagApi(payload: { objective?: string; nodes?: DagNodeSpec[] }) {
 	return requestJson<{ ok: boolean; plan: DagPlan }>('/api/dag/validate', {

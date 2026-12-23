@@ -41,6 +41,7 @@ test('local classifier labels english and czech samples', () => {
 
 test('caller domain wins and security raises implementer to capable with trigger', () => {
 	const decision = resolveRoutingDecision({
+		writes: false,
 		prompt: 'Redesign login page layout',
 		role: 'implementer',
 		roleTier: 'standard',
@@ -54,6 +55,7 @@ test('caller domain wins and security raises implementer to capable with trigger
 
 test('caller tier wins over domain floor', () => {
 	const decision = resolveRoutingDecision({
+		writes: false,
 		prompt: 'Add CSRF protection',
 		role: 'implementer',
 		roleTier: 'standard',
@@ -65,6 +67,7 @@ test('caller tier wins over domain floor', () => {
 
 test('ui domain raises designer tier floor to standard', () => {
 	const decision = resolveRoutingDecision({
+		writes: false,
 		prompt: 'Redesign the settings page layout and button styles',
 		role: 'designer',
 		roleTier: 'cheap',
@@ -74,6 +77,7 @@ test('ui domain raises designer tier floor to standard', () => {
 
 test('local classifier fills missing domain with source recorded', () => {
 	const decision = resolveRoutingDecision({
+		writes: false,
 		prompt: 'Add CSRF protection and fix session token validation',
 		role: 'reviewer',
 		roleTier: 'capable',
@@ -85,11 +89,12 @@ test('local classifier fills missing domain with source recorded', () => {
 
 test('pattern rules port archived anti-parallelism and fan-out semantics', () => {
 	assert.equal(
-		resolveRoutingDecision({ prompt: 'hidden tests', evalCmd: 'npm test' }).pattern,
+		resolveRoutingDecision({ writes: false, prompt: 'hidden tests', evalCmd: 'npm test' }).pattern,
 		'best-of-n',
 	);
 	assert.equal(
 		resolveRoutingDecision({
+			writes: false,
 			prompt: 'step by step plan',
 			taskType: 'sequential_plan',
 			nodes: [{ owns: ['a.ts'] }, { owns: ['b.ts'] }],
@@ -99,17 +104,19 @@ test('pattern rules port archived anti-parallelism and fan-out semantics', () =>
 	);
 	assert.equal(
 		resolveRoutingDecision({
+			writes: false,
 			prompt: 'two lanes',
 			nodes: [{ owns: ['a.ts'] }, { owns: ['b.ts'] }],
 		}).pattern,
 		'lanes',
 	);
 	assert.equal(
-		resolveRoutingDecision({ prompt: 'isolated fix', role: 'implementer', isolate: true }).pattern,
+		resolveRoutingDecision({ prompt: 'a fix', role: 'implementer', writes: true }).pattern,
 		'builder-verifier',
 	);
 	assert.equal(
 		resolveRoutingDecision({
+			writes: false,
 			prompt: 'review migration',
 			role: 'reviewer',
 			roleTier: 'capable',
@@ -117,7 +124,7 @@ test('pattern rules port archived anti-parallelism and fan-out semantics', () =>
 		}).pattern,
 		'team-review',
 	);
-	assert.equal(resolveRoutingDecision({ prompt: 'quick lookup' }).pattern, 'single');
+	assert.equal(resolveRoutingDecision({ writes: false, prompt: 'quick lookup' }).pattern, 'single');
 });
 
 test('model classifier branch caches, times out fail-open, and trips breaker', async () => {
@@ -194,7 +201,7 @@ test('health probe degrades on open breaker and missing live catalog models', as
 		backends: {
 			'fake-cli': {
 				type: 'cli',
-				place: { read: 'host', write: 'host' },
+				place: { read: 'host', write: 'vm' },
 				harness: 'opencode',
 				// `node` exists in every environment this suite runs in; a real
 				// agent CLI binary may be absent in CI, which would (correctly)

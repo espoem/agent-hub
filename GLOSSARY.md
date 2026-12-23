@@ -129,7 +129,7 @@ A deterministic pre-dispatch or post-diff risk condition (`security_sensitive`, 
 _Avoid_: Prompt-only warning, soft heuristic
 
 **Best-of-N Run**:
-A bounded multi-worktree execution (`2 <= N <= 5`, up to `20` with explicit `allowLarge`) gated by a sandboxed, deterministic `--eval` command that scores candidates and stages only the winning patch for human approval.
+A bounded multi-worktree execution (`2 <= N <= 5`, up to `20` with explicit `allowLarge`) gated by a deterministic `--eval` command that judges each candidate in its own virtual machine and stages only the winning patch for human approval.
 _Avoid_: Unbounded parallel fan-out, unverified auto-apply
 
 **Canonical Instruction Source**:

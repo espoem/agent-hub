@@ -572,7 +572,7 @@ export function isOfficialAntigravityBinary(cmd?: string): boolean {
  * non-official binary, raw model proxy repurposing, or OAuth token extraction/shims.
  */
 export function detectAntigravityClause6Violation(
-	cfg: Pick<ExecutorBackendConfig, 'type' | 'cmd' | 'args' | 'readOnlyArgs' | 'writeArgs' | 'env'>,
+	cfg: Pick<ExecutorBackendConfig, 'type' | 'cmd' | 'args' | 'readOnlyArgs' | 'env'>,
 ): { message: string; remediation: string } | null {
 	if (cfg.type !== 'cli') {
 		return {
@@ -600,7 +600,7 @@ export function detectAntigravityClause6Violation(
 		};
 	}
 
-	const badArgs = [cfg.args, cfg.readOnlyArgs, cfg.writeArgs]
+	const badArgs = [cfg.args, cfg.readOnlyArgs]
 		.flatMap((args) => args ?? [])
 		.filter((arg) => ANTIGRAVITY_FORBIDDEN_ARG_RE.test(arg));
 	if (badArgs.length > 0) {
@@ -1058,22 +1058,6 @@ export function auditHubConfigTosCompliance(
 							'Antigravity configuration passes --agent, which consumes roughly 4x more quota (both 5h and weekly) than the default agent since agy v1.5.17+.',
 						remediation:
 							'For efficient quota usage, move project instructions into AGENTS.md / SKILL.md and invoke the default agent (agy -p) without --agent.',
-					});
-				}
-			}
-
-			// 2. OpenCode warm daemon must bind explicitly to 127.0.0.1
-			if (harnessId === 'opencode' && aCfg.warm) {
-				const args = aCfg.warm.args ?? [];
-				const hasLoopbackBind = args.includes('127.0.0.1') || args.includes('localhost');
-				if (!hasLoopbackBind) {
-					harnessFindings.push({
-						severity: 'fail',
-						scope: `agent:${agentId}`,
-						harness: harnessId,
-						message:
-							'Warm daemon `opencode serve` lacks an explicit bind to 127.0.0.1 — risking unintended network exposure of a personal Go subscription.',
-						remediation: 'Add "--hostname", "127.0.0.1" to warm.args in config/agents.json.',
 					});
 				}
 			}

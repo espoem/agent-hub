@@ -367,7 +367,7 @@ test('ACP stdio bridge delegates session/new, session/prompt, and permission rev
 						roleProfiles: {
 							scout: { strategy: 'race', description: 'Exploration' },
 							architect: { strategy: 'fallback', description: 'Architecture' },
-							implementer: { strategy: 'fallback', description: 'Implementation', isolate: true },
+							implementer: { strategy: 'fallback', description: 'Implementation' },
 						},
 						backends: [{ id: 'claude-sub', breaker: { status: 'closed' } }],
 					}),

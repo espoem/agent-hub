@@ -11,7 +11,6 @@
 		"allowSimulator": false,
 		"defaultRole": "scout",
 		"maxHistoryMessages": 24,
-		"sandbox": "auto",
 		"allowedRoots": ["~/dev", "~/git", "~/.agents", "~/scripts"],
 		"autoHandoffOnFallback": true,
 		"preHandoffThreshold": 0.85,
@@ -22,36 +21,6 @@
 			"maxQueueDepth": 16,
 			"maxQueueWaitMs": 300000
 		},
-		"sandboxConfig": {
-			"defaultMode": "auto",
-			"autoPreference": ["srt", "microsandbox", "bwrap", "seatbelt", "docker", "podman"],
-			"srt": {
-				"enabled": true,
-				"binaryPath": "srt",
-				"allowedDomains": ["registry.npmjs.org", "github.com"],
-				"deniedDomains": [],
-				"denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.npmrc", ".env"],
-				"denyWrite": [".env", ".git/hooks"],
-				"extraAllowWrite": ["~/.local/share/opencode/log", "~/.cache"]
-			},
-			"microsandbox": {
-				"enabled": true,
-				"binaryPath": "msb",
-				"image": "node:26-trixie-slim",
-				"cpus": 2,
-				"memoryMb": 1024,
-				"guestWorkdir": "/workspace"
-			},
-			"container": {
-				"enabled": true,
-				"runtime": "docker",
-				"image": "node:26-trixie-slim",
-				"cpus": 2,
-				"memoryMb": 1024,
-				"readOnlyRootFs": true,
-				"dropAllCapabilities": true
-			}
-		},
 		"unattended": {
 			"memoryBudgetGiB": 2,
 			"memoryGiB": 1,
@@ -59,7 +28,9 @@
 			"maxAttempts": 3,
 			"timeoutSeconds": 1800,
 			"checkpointSeconds": 60,
-			"replyAfterSeconds": 240
+			"replyAfterSeconds": 240,
+			"checkSeconds": 900,
+			"hosts": ["registry.npmjs.org"]
 		}
 	},
 	"backends": {
@@ -84,7 +55,6 @@
 			"modelArgs": ["--model", "{model}"],
 			"effortArgs": ["--effort", "{effort}"],
 			"readOnlyArgs": ["--permission-mode", "plan"],
-			"writeArgs": ["--permission-mode", "dontAsk", "--allowedTools", "Bash,Edit,Write"],
 			"disableMcpArgs": ["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"],
 			"sessionArgs": ["--session-id", "{sessionId}"],
 			"resumeArgs": ["--resume", "{sessionId}"],
@@ -92,8 +62,6 @@
 			"env": {
 				"CLAUDE_CODE_TMPDIR": "/tmp/claude"
 			},
-			"allowWriteDirs": ["~/.claude", "~/.claude.json"],
-			"allowedDomains": ["api.anthropic.com"],
 			"models": ["claude-haiku-5-5", "claude-opus-5-5"],
 			"estimatedCostPerCallUsd": 0.14,
 			"quota": {
@@ -138,7 +106,6 @@
 				"--settings",
 				"{\"agentMode\":\"\",\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"unsandboxed(*)\"]}}"
 			],
-			"writeArgs": ["--mode", "accept-edits"],
 			"sessionReserveArgs": [
 				"--no-server",
 				"--input-format",
@@ -148,11 +115,6 @@
 				"--print="
 			],
 			"sessionArgs": ["--conversation", "{sessionId}"],
-			"allowWriteDirs": ["~/.gemini"],
-			"allowLocalBinding": true,
-			"sandboxPreference": "seatbelt",
-			"enableWeakerNetworkIsolation": true,
-			"allowedDomains": ["*.googleapis.com", "*.google.com", "oauth2.googleapis.com"],
 			"models": ["gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"],
 			"estimatedCostPerCallUsd": 0.08,
 			"quota": {
@@ -186,7 +148,7 @@
 			"type": "cli",
 			"harness": "opencode",
 			"layer": "execution-fast",
-			"description": "OpenCode Go with localhost-bound warm daemon (127.0.0.1) and conservative 5h limit.",
+			"description": "OpenCode Go with a conservative 5h limit.",
 			"cmd": "opencode",
 			"args": ["run", "--standalone", "--format", "default", "--", "{prompt}"],
 			"modelArgs": ["--model", "{model}#{effort}"],
@@ -194,7 +156,6 @@
 			"readOnlyEnv": {
 				"OPENCODE_CONFIG_CONTENT": "{\"permission\":{\"*\":\"deny\",\"read\":\"allow\",\"grep\":\"allow\",\"glob\":\"allow\",\"list\":\"allow\"}}"
 			},
-			"writeArgs": ["--agent", "build", "--auto"],
 			"sessionIdFormat": "opencode",
 			"sessionArgs": ["--session", "{sessionId}"],
 			"moveSessionCommand": [
@@ -207,13 +168,6 @@
 				"{\"directory\":{workDirJson}}"
 			],
 			"modelPrefix": "opencode-go/",
-			"allowWriteDirs": [
-				"~/.config/opencode",
-				"~/.local/share/opencode",
-				"~/.local/state/opencode"
-			],
-			"allowLocalBinding": true,
-			"allowedDomains": ["localhost", "127.0.0.1", "opencode.ai", "*.opencode.ai"],
 			"models": ["muse-ember-1.1", "deepseek-v4.1-flash"],
 			"estimatedCostPerCallUsd": 0.04,
 			"quota": {
@@ -237,7 +191,7 @@
 						"prefix": "sk-"
 					}
 				},
-				"hosts": ["models.dev"],
+				"hosts": ["models.opencode.ai"],
 				"setup": "mkdir -p ~/.config/opencode; echo '{\"permission\":\"allow\"}' > ~/.config/opencode/opencode.json",
 				"maxOpen": 1
 			}
@@ -261,12 +215,9 @@
 			"modelArgs": ["--provider", "opencode-go", "--model", "{model}"],
 			"effortArgs": ["--thinking", "{effort}"],
 			"readOnlyArgs": ["--tools", "read,grep,find,ls"],
-			"writeArgs": ["--tools", "read,bash,edit,write"],
 			"sessionArgs": ["--session-id", "{sessionId}"],
 			"moveSessionArgs": ["--fork", "{previousSessionId}", "--session-id", "{sessionId}"],
 			"sessionMissingText": "No session found matching",
-			"allowWriteDirs": ["~/.pi"],
-			"allowedDomains": ["opencode.ai", "*.opencode.ai"],
 			"models": ["deepseek-v4.1-flash", "muse-ember-1.1"],
 			"estimatedCostPerCallUsd": 0.03,
 			"quota": {
@@ -305,17 +256,8 @@
 			"modelArgs": ["--model", "{model}"],
 			"effortArgs": ["--reasoning-effort", "{effort}"],
 			"readOnlyArgs": ["--available-tools=view,grep,glob"],
-			"writeArgs": ["--allow-all"],
 			"disableMcpArgs": ["--disable-builtin-mcps"],
 			"sessionArgs": ["--session-id", "{sessionId}"],
-			"allowWriteDirs": ["~/.copilot", "~/.config/github-copilot", "~/Library/Caches/copilot"],
-			"enableWeakerNetworkIsolation": true,
-			"allowedDomains": [
-				"github.com",
-				"api.github.com",
-				"api.githubcopilot.com",
-				"*.githubcopilot.com"
-			],
 			"models": ["gpt-6.1-sol", "claude-sonnet-5-5", "gpt-6-luna"],
 			"estimatedCostPerCallUsd": 0.05,
 			"quota": {
@@ -361,7 +303,6 @@
 			"readOnlyEnv": {
 				"OPENCODE_CONFIG_CONTENT": "{\"permission\":{\"*\":\"deny\",\"read\":\"allow\",\"grep\":\"allow\",\"glob\":\"allow\",\"list\":\"allow\"}}"
 			},
-			"writeArgs": ["--agent", "build", "--auto"],
 			"sessionIdFormat": "opencode",
 			"sessionArgs": ["--session", "{sessionId}"],
 			"moveSessionCommand": [
@@ -374,13 +315,6 @@
 				"{\"directory\":{workDirJson}}"
 			],
 			"modelPrefix": "openrouter/",
-			"allowWriteDirs": [
-				"~/.config/opencode",
-				"~/.local/share/opencode",
-				"~/.local/state/opencode"
-			],
-			"allowLocalBinding": true,
-			"allowedDomains": ["openrouter.ai", "api.openrouter.ai"],
 			"models": ["deepseek-v4.1-flash", "glm-5.3-flash", "hy4-flash"],
 			"estimatedCostPerCallUsd": 0,
 			"quota": {
@@ -405,7 +339,7 @@
 						"prefix": "sk-or-"
 					}
 				},
-				"hosts": ["models.dev"],
+				"hosts": ["models.opencode.ai"],
 				"setup": "mkdir -p ~/.config/opencode; echo '{\"permission\":\"allow\"}' > ~/.config/opencode/opencode.json",
 				"maxOpen": 1
 			}

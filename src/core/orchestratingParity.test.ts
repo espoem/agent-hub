@@ -334,7 +334,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 							role: 'implementer',
 							prompt: 'x',
 							dependsOn: [],
-							isolate: true,
 							owns: ['src/a.ts'],
 						},
 						{
@@ -343,7 +342,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 							role: 'implementer',
 							prompt: 'y',
 							dependsOn: [],
-							isolate: true,
 							owns: ['src/b.ts'],
 						},
 					],
@@ -361,7 +359,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 							role: 'implementer',
 							prompt: 'x',
 							dependsOn: [],
-							isolate: true,
 							owns: ['src/core/**'],
 						},
 						{
@@ -370,7 +367,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 							role: 'implementer',
 							prompt: 'y',
 							dependsOn: [],
-							isolate: true,
 							owns: ['src/core/sync.ts'],
 						},
 					],
@@ -392,7 +388,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 						role: 'implementer',
 						prompt: 'Update security check',
 						dependsOn: [],
-						isolate: true,
 						owns: ['src/core/security.ts'],
 					},
 					{
@@ -401,7 +396,6 @@ test('Parity Criteria 3 & 4: Root envelopes, task_inspect blind lock, Pattern 1 
 						role: 'implementer',
 						prompt: 'Update docs view',
 						dependsOn: [],
-						isolate: true,
 						owns: ['src/ui/components/DocsView.tsx'],
 					},
 					{

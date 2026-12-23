@@ -1,3 +1,4 @@
+import type { Check, CheckResult } from './execution/check';
 import type { RunStatus } from './execution/submit';
 import type { QuotaBandThresholds } from './finops';
 import type { BackendPlaces, UnattendedConfig, VmBackendConfig } from './vmAgent';
@@ -125,72 +126,6 @@ export interface RuntimeCatalogSnapshot {
 
 export type AgentType = 'cli' | 'openrouter' | 'local-llm' | 'simulator';
 
-export type SandboxBackendId = 'srt' | 'microsandbox' | 'docker' | 'podman' | 'seatbelt' | 'bwrap';
-
-export type SandboxMode = 'auto' | SandboxBackendId | 'none';
-
-export interface SrtSandboxConfig {
-	enabled: boolean;
-	binaryPath: string;
-	allowedDomains: string[];
-	deniedDomains: string[];
-	denyRead: string[];
-	denyWrite: string[];
-	extraAllowWrite: string[];
-}
-
-export interface MicrosandboxConfig {
-	enabled: boolean;
-	binaryPath: string;
-	image: string;
-	cpus: number;
-	memoryMb: number;
-	guestWorkdir: string;
-	serverUrl?: string;
-}
-
-export interface ContainerSandboxConfig {
-	enabled: boolean;
-	runtime: 'docker' | 'podman';
-	image: string;
-	cpus: number;
-	memoryMb: number;
-	readOnlyRootFs: boolean;
-	dropAllCapabilities: boolean;
-}
-
-export interface SandboxRuntimeConfig {
-	defaultMode: SandboxMode;
-	autoPreference: SandboxBackendId[];
-	srt: SrtSandboxConfig;
-	microsandbox: MicrosandboxConfig;
-	container: ContainerSandboxConfig;
-	updatedAt?: string;
-}
-
-export interface SandboxBackendProbe {
-	id: SandboxBackendId;
-	name: string;
-	binary: string;
-	enabled: boolean;
-	available: boolean;
-	resolvedPath: string | null;
-	supportedOnPlatform: boolean;
-	isolationLevel: 'microvm' | 'os-sandbox' | 'container';
-	notes: string;
-}
-
-export interface SandboxPreviewResult {
-	requestedMode: SandboxMode;
-	effectiveBackend: SandboxBackendId | 'none';
-	commandPreview: string;
-	argv: string[];
-	networkQuarantine: string;
-	configArtifactLabel: string;
-	configArtifactContent: string;
-	warnings: string[];
-}
-
 export type LaneTaskType = 'feature' | 'refactor' | 'bugfix' | 'sequential_plan';
 
 export type HighRiskTriggerId =
@@ -279,9 +214,7 @@ export interface DagNodeSpec {
 	owns?: string[];
 	tier?: ModelTier;
 	domain?: DomainLabel;
-	isolate?: boolean;
 	requireApproval?: boolean;
-	sandbox?: SandboxMode;
 	isIntegrator?: boolean;
 }
 
@@ -366,8 +299,6 @@ export interface FederationDispatchResult {
 	fallbackReason?: string;
 }
 
-export type IsolationMode = 'worktree' | 'cow';
-
 export type TaskState =
 	| 'submitted'
 	| 'working'
@@ -385,14 +316,6 @@ export type MemoryKind = 'fact' | 'decision' | 'handoff_summary' | 'constraint' 
 export interface QuotaConfig {
 	maxCalls: number;
 	windowMinutes: number;
-}
-
-export interface WarmDaemonConfig {
-	cmd: string;
-	args?: string[];
-	healthUrl: string;
-	attachArgs?: string[];
-	idleShutdownMs?: number;
 }
 
 export interface ExecutorBackendConfig {
@@ -416,8 +339,6 @@ export interface ExecutorBackendConfig {
 	/** What a run that must not change anything may do. */
 	readOnlyArgs?: string[];
 	readOnlyEnv?: Record<string, string>;
-	/** What a run that writes may do. Such a run always works in an isolated workspace. */
-	writeArgs?: string[];
 	disableMcpArgs?: string[];
 	/** Names the session with an id chosen by the hub. */
 	sessionArgs?: string[];
@@ -438,14 +359,6 @@ export interface ExecutorBackendConfig {
 	stdinPrompt?: boolean;
 	unsetEnv?: string[];
 	env?: Record<string, string>;
-	allowWriteDirs?: string[];
-	/** Preferred OS sandbox backend when the requested sandbox mode is "auto" (falls back to autoPreference when unavailable). */
-	sandboxPreference?: SandboxBackendId;
-	allowLocalBinding?: boolean;
-	/** Lets srt reach trustd so Go/Security-framework CLIs can verify its MITM CA (macOS). */
-	enableWeakerNetworkIsolation?: boolean;
-	allowedDomains?: string[];
-	warm?: WarmDaemonConfig;
 	models?: string[];
 	baseUrl?: string;
 	systemPrompt?: string;
@@ -465,8 +378,6 @@ export interface RoleProfileConfig {
 	members?: string[];
 	synthesizer?: string[];
 	hedgeDelayMs?: number;
-	isolate?: boolean;
-	isolationMode?: IsolationMode;
 	requireApproval?: boolean;
 	roleType?: RoleType;
 	modelTier?: ModelTier;
@@ -518,7 +429,6 @@ export interface HubDefaults {
 	allowSimulator?: boolean;
 	defaultRole: string;
 	maxHistoryMessages: number;
-	sandbox: SandboxMode;
 	autoHandoffOnFallback: boolean;
 	preHandoffThreshold: number;
 	/** Quota band thresholds; validated at load (0 < yellow < orange < red <= 1, hysteresis narrower than YELLOW and ORANGE; orange defaults to preHandoffThreshold). */
@@ -528,9 +438,6 @@ export interface HubDefaults {
 	tosCoordinationMode?: TosCoordinationMode;
 	harnessQueue?: HarnessQueueConfig;
 	adaptiveRouting?: boolean;
-	autoGateOnIsolate?: boolean;
-	autoRetryOnGateFail?: boolean;
-	sandboxConfig?: SandboxRuntimeConfig;
 	allowedRoots?: string[];
 	/** Limits of all runs in VMs. Required when a CLI works in one. */
 	unattended?: UnattendedConfig;
@@ -586,18 +493,9 @@ export interface SessionState {
 	lastHarness?: HarnessId | null;
 }
 
-export type NetworkPolicyMode = 'deny-all' | 'localhost-only' | 'allowlist' | 'unrestricted';
-
-export interface SandboxNetworkPolicy {
-	mode: NetworkPolicyMode;
-	allowedHosts?: string[];
-	/** false = strict deny-all with no harness inference exception (default true). */
-	allowInferenceEgress?: boolean;
-}
-
 export interface VerificationCheckResult {
-	name: 'lint' | 'test';
-	ok: boolean;
+	name: string;
+	outcome: CheckResult['outcome'];
 	durationMs: number;
 	summary: string;
 	outputTail: string;
@@ -649,11 +547,7 @@ export interface RoutingPolicyRule {
 	fileGlobs: string[];
 	promptPattern?: string;
 	targetRole?: string;
-	isolate?: boolean;
 	requireApproval?: boolean;
-	runGate?: boolean;
-	sandbox?: SandboxMode;
-	networkPolicy?: SandboxNetworkPolicy;
 	reason: string;
 	updatedAt: string;
 }
@@ -662,11 +556,9 @@ export interface RoutingPolicyDecision {
 	matchedRuleId: string | null;
 	matchedRuleName: string | null;
 	effectiveRole: string;
-	isolate: boolean;
+	writes: boolean;
 	requireApproval: boolean;
 	runGate: boolean;
-	sandbox: SandboxMode;
-	networkPolicy: SandboxNetworkPolicy;
 	reasons: string[];
 	highRiskTriggers?: HighRiskTriggerId[];
 }
@@ -754,7 +646,7 @@ export interface ShadowBenchmarkResult {
 	id: string;
 	prompt: string;
 	contextId: string;
-	isolate: boolean;
+	role: string;
 	branchA: ShadowRunBranch;
 	branchB: ShadowRunBranch;
 	winner: 'A' | 'B' | 'tie';
@@ -771,7 +663,6 @@ export interface HarnessPluginManifest {
 	harness?: HarnessId;
 	roleDefaults?: {
 		strategy?: StrategyType;
-		isolate?: boolean;
 		requireApproval?: boolean;
 	};
 	capabilities: string[];
@@ -790,7 +681,7 @@ export type WorkspaceHandle =
 	| {
 			workDir: string;
 			repoDir: string;
-			mode: IsolationMode;
+			mode: 'worktree';
 			isGit: boolean;
 			baseCommit?: string | null;
 	  }
@@ -810,7 +701,6 @@ export type PendingPatch = WorkspaceHandle & {
 	gateReport?: VerificationGateReport;
 	highRiskEvaluation?: HighRiskEvaluation;
 	conflicts?: WorktreeConflict[];
-	networkPolicy?: SandboxNetworkPolicy;
 };
 
 export interface TaskHistoryMessage {
@@ -995,11 +885,9 @@ export interface ExecutionRequest {
 	cwd?: string;
 	contextId: string;
 	sourceHarness?: HarnessId;
-	isolate?: boolean;
-	isolationMode?: IsolationMode;
 	requireApproval?: boolean;
-	sandbox?: SandboxMode;
-	networkPolicy?: SandboxNetworkPolicy;
+	/** What the VM runs on the finished work. */
+	checks?: readonly Check[];
 	targetFiles?: string[];
 	runGate?: boolean;
 	force?: boolean;
@@ -1018,7 +906,6 @@ export interface ProgressEvent {
 	from?: string;
 	to?: string;
 	reason?: string;
-	sandbox?: string;
 	resumed?: boolean;
 	rateLimited?: boolean;
 	ttftMs?: number | null;
@@ -1111,6 +998,7 @@ interface ExecutionResultBase {
 	workspace?: WorkspaceHandle | null;
 	diff?: string;
 	changedFiles?: string[];
+	checks?: CheckResult[];
 	gateReport?: VerificationGateReport;
 	highRiskEvaluation?: HighRiskEvaluation;
 	stopCheck?: StopCheckResult;
@@ -1262,8 +1150,7 @@ export type EscalationReason =
 	| 'read_only_invariance_violation'
 	| 'nesting_denied'
 	| 'lane_ownership_violation'
-	| 'verifier_required'
-	| 'eval_sandbox_unavailable';
+	| 'verifier_required';
 
 export interface EnvelopeVerificationSummary {
 	status: 'passed' | 'failed' | 'skipped';

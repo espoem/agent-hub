@@ -3,7 +3,15 @@
  * but its agent. Safe to stop and start at any point.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { type Action, decide, nextAttempt, type Observation, type Run, type Wait } from './run';
+import {
+	type Action,
+	decide,
+	nextAttempt,
+	nextSize,
+	type Observation,
+	type Run,
+	type Wait,
+} from './run';
 import {
 	allowedHosts,
 	finalCommit,
@@ -39,7 +47,7 @@ export interface Place {
 	stopAgent(run: Run): Promise<unknown>;
 	save(run: Run, measure: Measure): Promise<Saved>;
 	postponeCheckpoint(): void;
-	verify(run: Run, commit: string): Promise<boolean>;
+	verify(run: Run, commit: string): Promise<'passed' | 'failed' | 'out_of_memory'>;
 	close(): Promise<unknown>;
 }
 
@@ -144,8 +152,11 @@ export async function supervise(
 					recordSave(db, run, await place.save(run, measure));
 					break;
 				case 'verify': {
-					const verifyPassed = await place.verify(run, finalCommit(db, run));
-					write({ verifiedAttempt: run.attempt, verifyPassed });
+					const verdict = await place.verify(run, finalCommit(db, run));
+					const larger = verdict === 'out_of_memory' ? nextSize(run.memoryGiB) : undefined;
+					// The checks start again in a larger VM. The agent is done, so that costs no attempt.
+					if (larger) write({ memoryGiB: larger });
+					else write({ verifiedAttempt: run.attempt, verifyPassed: verdict === 'passed' });
 					break;
 				}
 				case 'next_attempt':

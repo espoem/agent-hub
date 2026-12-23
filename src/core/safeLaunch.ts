@@ -233,6 +233,8 @@ export interface WrapInput {
 	/** Outside the project, so that the agent cannot change its own limits. */
 	settingsDir: string;
 	openings: Openings;
+	/** Variables that the agent has to see. cplt hides the ones that it does not know. */
+	passEnv: string[];
 }
 
 /** Every limit is stated, so neither a default of the tool nor its configuration on this computer decides. */
@@ -241,7 +243,7 @@ export function wrap(input: WrapInput): {
 	args: string[];
 	env: Record<string, string>;
 } {
-	const { sandbox, bin, cli, command, project, settingsDir, openings } = input;
+	const { sandbox, bin, cli, command, project, settingsDir, openings, passEnv } = input;
 	const profile = cli ? PROFILES[cli] : null;
 	mkdirSync(settingsDir, { recursive: true });
 	if (sandbox === 'srt') {
@@ -299,7 +301,7 @@ export function wrap(input: WrapInput): {
 		'--no-allow-tmp-exec',
 		...[...gitConfigFiles(), ...openings.allowRead].flatMap((path) => ['--allow-read', path]),
 		...openings.localPorts.flatMap((port) => ['--allow-localhost', String(port)]),
-		...Object.keys(profile?.env ?? {}).flatMap((name) => ['--pass-env', name]),
+		...[...Object.keys(profile?.env ?? {}), ...passEnv].flatMap((name) => ['--pass-env', name]),
 	];
 	const [, ...agentArgs] = command;
 	return {
@@ -345,6 +347,7 @@ export async function probe(
 			project,
 			settingsDir: join(root, 'settings'),
 			openings: { allowRead: [], localPorts: [] },
+			passEnv: [],
 		});
 		const child = spawn(cmd, args, {
 			cwd: project,
@@ -471,6 +474,60 @@ export function changedSettings(before: Map<string, string>, after: Map<string, 
 
 const ignore = () => {};
 
+export interface OpenSandboxInput {
+	cli: SafeCli;
+	project: string;
+	stateDir: string;
+	passEnv: string[];
+	findBinary?: (sandbox: SafeSandbox) => string | null;
+	warn: (text: string) => void;
+}
+
+export interface OpenedSandbox {
+	sandbox: SafeSandbox;
+	openings: Openings;
+	/** How to start the CLI with these arguments inside. */
+	inside: (args: string[]) => ReturnType<typeof wrap>;
+	/** Removes the settings of the sandbox once the agent has ended. */
+	close: () => void;
+}
+
+/** Tests the sandboxes right now and takes the first one that holds. Throws when none does. */
+export async function openSandbox(input: OpenSandboxInput): Promise<OpenedSandbox> {
+	const { cli, project, stateDir, passEnv, findBinary = findSandbox, warn } = input;
+	if (!relative(project, homedir()).startsWith('..')) {
+		throw new Error(
+			`Start ${cli} in a project. In ${project} it could write to your whole home folder.`,
+		);
+	}
+	const openings = readOpenings(stateDir);
+	const bins = new Map<SafeSandbox, string | null>();
+	const sandbox = await chooseSandbox((name) => {
+		bins.set(name, findBinary(name));
+		return probe(name, bins.get(name) ?? null, stateDir);
+	}, warn);
+	if (sandbox === 'srt' && openings.localPorts.length > 0) {
+		warn('srt cannot open single local ports, so localPorts stay closed in this run.');
+	}
+	const settingsDir = join(stateDir, 'sandbox', randomUUID());
+	return {
+		sandbox,
+		openings,
+		inside: (args) =>
+			wrap({
+				sandbox,
+				bin: bins.get(sandbox) as string,
+				cli,
+				command: [cli, ...args],
+				project,
+				settingsDir,
+				openings,
+				passEnv,
+			}),
+		close: () => rmSync(settingsDir, { recursive: true, force: true }),
+	};
+}
+
 export interface SafeLaunchInput {
 	cli: SafeCli;
 	args: string[];
@@ -482,20 +539,10 @@ export interface SafeLaunchInput {
 
 /** Returns the exit code of the CLI. */
 export async function safeLaunch(input: SafeLaunchInput): Promise<number> {
-	const { cli, project, stateDir, findBinary = findSandbox, warn = console.error } = input;
-	if (!relative(project, homedir()).startsWith('..')) {
-		throw new Error(
-			`Start ${cli} in a project. In ${project} it could write to your whole home folder.`,
-		);
-	}
-	const openings = readOpenings(stateDir);
-	const bins = new Map<SafeSandbox, string | null>();
-	const choosing = chooseSandbox((name) => {
-		bins.set(name, findBinary(name));
-		return probe(name, bins.get(name) ?? null, stateDir);
-	}, warn);
+	const { cli, project, stateDir, findBinary, warn = console.error } = input;
+	const opening = openSandbox({ cli, project, stateDir, passEnv: [], findBinary, warn });
 	// It can fail before the await below, and Node ends the process on a failure that nobody handles.
-	choosing.catch(ignore);
+	opening.catch(ignore);
 	// These block for about 100 ms, so they wait until the test runs and go next to it.
 	await new Promise(setImmediate);
 	const before = snapshotSettings(cli, project);
@@ -503,25 +550,13 @@ export async function safeLaunch(input: SafeLaunchInput): Promise<number> {
 		cwd: project,
 		encoding: 'utf8',
 	});
-	const sandbox = await choosing;
+	const { sandbox, openings, inside, close } = await opening;
 
 	const runId = randomUUID();
-	const settingsDir = join(stateDir, 'sandbox', runId);
 	const inSandbox = (args: string[]) => {
-		const wrapped = wrap({
-			sandbox,
-			bin: bins.get(sandbox) as string,
-			cli,
-			command: [cli, ...args],
-			project,
-			settingsDir,
-			openings,
-		});
+		const wrapped = inside(args);
 		return { ...wrapped, options: { cwd: project, env: { ...process.env, ...wrapped.env } } };
 	};
-	if (sandbox === 'srt' && openings.localPorts.length > 0) {
-		warn('srt cannot open single local ports, so localPorts stay closed in this run.');
-	}
 	const { args, sessionId } = withSession(cli, sandbox, input.args, (reserveArgs) => {
 		const { cmd, args: wrappedArgs, options } = inSandbox(reserveArgs);
 		const { stdout, stderr } = spawnSync(cmd, wrappedArgs, {
@@ -567,7 +602,7 @@ export async function safeLaunch(input: SafeLaunchInput): Promise<number> {
 	const changed = changedSettings(before, snapshotSettings(cli, project));
 	note({ event: 'end', exitCode, changedSettings: changed });
 	process.off('SIGINT', ignore).off('SIGTERM', pass).off('SIGHUP', pass);
-	rmSync(settingsDir, { recursive: true, force: true });
+	close();
 	if (changed.length > 0) {
 		warn(
 			`Settings that ${cli} loads next time changed during this run. Check them:\n${changed.map((path) => `  ${path}`).join('\n')}`,

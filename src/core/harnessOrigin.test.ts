@@ -32,7 +32,6 @@ function testCfg(backends: HubConfig['backends']): HubConfig {
 			maxDepth: 2,
 			defaultRole: 'scout',
 			maxHistoryMessages: 20,
-			sandbox: 'none',
 			preHandoffThreshold: 0.85,
 			autoHandoffOnFallback: true,
 			dlpEnabled: true,
@@ -97,7 +96,7 @@ describe('harness origin clarity', () => {
 			}),
 			'mcp-bridge': backend({
 				type: 'cli',
-				place: { read: 'host', write: 'host' },
+				place: { read: 'host', write: 'vm' },
 				harness: 'mcp',
 			}),
 		});
@@ -122,7 +121,7 @@ describe('harness origin clarity', () => {
 			}),
 			'opencode-go': backend({
 				type: 'cli',
-				place: { read: 'host', write: 'host' },
+				place: { read: 'host', write: 'vm' },
 				harness: 'opencode',
 				models: ['muse-ember-1.1'],
 			}),

@@ -11,12 +11,10 @@ import {
 	computeLocalEmbedding,
 	cosineSimilarity,
 	DEFAULT_ROUTING_POLICIES,
-	defaultNetworkPolicyForRole,
 	evaluateRoutingPolicy,
 	rankAgentsAdaptive,
 } from './policies';
-import { runShadowBenchmark, runTaskWithIsolation } from './runner';
-import { buildBwrapArgs, buildSeatbeltNetworkRules, runVerificationGate } from './sandbox';
+import { runShadowBenchmark, runTask } from './runner';
 import { buildGitHookScript, CronScheduler, validateCronExpression } from './scheduler';
 import { HubStore, loadConfig } from './store';
 import type { QuotaCheck, RoutingPolicyRule, TaskRecord } from './types';
@@ -210,9 +208,8 @@ test('Routing Policy DSL matches sensitive globs/prompts without mutating input 
 	assert.equal(secDecision.matchedRuleId, 'policy-auth-security');
 	assert.equal(secDecision.effectiveRole, 'implementer');
 	assert.ok(secDecision.highRiskTriggers?.includes('security_sensitive'));
-	assert.equal(secDecision.isolate, true);
+	assert.equal(secDecision.writes, true);
 	assert.equal(secDecision.runGate, true);
-	assert.equal(secDecision.networkPolicy.mode, 'localhost-only');
 
 	const docsDecision = evaluateRoutingPolicy(rules, cfg, {
 		prompt: 'Summarize README.md contents',
@@ -220,11 +217,10 @@ test('Routing Policy DSL matches sensitive globs/prompts without mutating input 
 	});
 	assert.equal(docsDecision.matchedRuleId, 'policy-readonly-docs');
 	assert.equal(docsDecision.effectiveRole, 'scout');
-	assert.equal(docsDecision.isolate, false);
-	assert.equal(docsDecision.networkPolicy.mode, 'deny-all');
+	assert.equal(docsDecision.writes, false);
 
 	// Regression: an explicitly requested readOnly role (e.g. reviewer) matching
-	// policy-auth-security must not inherit write isolation, patch approval, or write gate,
+	// policy-auth-security must not inherit patch approval, or write gate,
 	// while explicit caller overrides remain intact for validateDispatchInvariants to reject.
 	const reviewerSecDecision = evaluateRoutingPolicy(rules, cfg, {
 		requestedRole: 'reviewer',
@@ -232,18 +228,20 @@ test('Routing Policy DSL matches sensitive globs/prompts without mutating input 
 	});
 	assert.equal(reviewerSecDecision.matchedRuleId, 'policy-auth-security');
 	assert.equal(reviewerSecDecision.effectiveRole, 'reviewer');
-	assert.equal(reviewerSecDecision.isolate, false);
+	assert.equal(reviewerSecDecision.writes, false);
 	assert.equal(reviewerSecDecision.requireApproval, false);
 	assert.equal(reviewerSecDecision.runGate, false);
 
-	const reviewerExplicitIsolate = evaluateRoutingPolicy(rules, cfg, {
+	const explicit = evaluateRoutingPolicy(rules, cfg, {
 		requestedRole: 'reviewer',
 		prompt: 'Review security module',
-		explicitIsolate: true,
 		explicitRequireApproval: true,
+		explicitRunGate: true,
 	});
-	assert.equal(reviewerExplicitIsolate.isolate, true);
-	assert.equal(reviewerExplicitIsolate.requireApproval, true);
+	assert.deepEqual(
+		[explicit.writes, explicit.requireApproval, explicit.runGate],
+		[false, true, false],
+	);
 });
 
 test('Adaptive EWMA ranking favors healthy fast agents, pins local-simulator last, and does not mutate input', () => {
@@ -292,21 +290,11 @@ test('Adaptive EWMA ranking favors healthy fast agents, pins local-simulator las
 	assert.equal(ranked.ordered[ranked.ordered.length - 1], 'local-simulator');
 });
 
-test('Verification Gate runs cleanly in virtual mode and attaches gateReport + policyDecision on isolated run', async () => {
-	const virtualGate = runVerificationGate('/tmp/virtual-ws', { virtualMode: true });
-	// Honest gate: nothing executable ran in virtual mode, so it must not report a pass.
-	assert.equal(virtualGate.passed, false);
-	assert.ok(virtualGate.checks.every((c) => c.ok === false));
-	assert.equal(virtualGate.checks.length, 2);
-	assert.deepEqual(
-		virtualGate.checks.map((c) => c.name),
-		['lint', 'test'],
-	);
-
+test('A run without a VM reports that its checks did not run', async () => {
 	const cfg = loadConfig();
 	const s = new HubStore(':memory:');
 	try {
-		const res = await runTaskWithIsolation(
+		const res = await runTask(
 			cfg,
 			{
 				agent: 'local-simulator',
@@ -315,7 +303,6 @@ test('Verification Gate runs cleanly in virtual mode and attaches gateReport + p
 				targetFiles: ['src/core/store.ts'],
 				contextId: 'ctx-gate-test',
 				sourceHarness: 'ui',
-				isolate: true,
 				runGate: true,
 			},
 			{},
@@ -324,8 +311,14 @@ test('Verification Gate runs cleanly in virtual mode and attaches gateReport + p
 		assert.equal(res.ok, true);
 		assert.ok(res.policyDecision !== undefined);
 		assert.equal(res.policyDecision?.matchedRuleId, 'policy-core-code');
-		// Virtual worktree: gate report attaches but honestly reports not-run.
 		assert.equal(res.gateReport?.passed, false);
+		assert.deepEqual(
+			res.gateReport?.checks.map((c) => [c.name, c.outcome]),
+			[
+				['lint', 'not_run'],
+				['test', 'not_run'],
+			],
+		);
 	} finally {
 		s.close();
 	}
@@ -401,37 +394,7 @@ test('Hunk-level selective patch builder & zero-shadow-lock worktree conflict de
 	assert.equal(detectWorktreeConflicts(tasks, ['src/core/store.ts'], 'task-pending-1').length, 0);
 });
 
-test('OS Sandbox Network Quarantine enforces deny-all, localhost-only, and sanitized allowlist', () => {
-	const denyRules = buildSeatbeltNetworkRules({ mode: 'deny-all' });
-	assert.deepEqual(denyRules, ['(deny network*)']);
-
-	const localRules = buildSeatbeltNetworkRules({ mode: 'localhost-only' });
-	assert.ok(localRules.includes('(deny network*)'));
-	// SBPL accepts only "*" or "localhost" as a network address; a literal
-	// 127.0.0.1:* would make sandbox-exec reject the entire profile.
-	assert.ok(localRules.some((r) => r.includes('localhost:*')));
-	assert.ok(!localRules.some((r) => r.includes('127.0.0.1:*')));
-
-	const allowRules = buildSeatbeltNetworkRules({
-		mode: 'allowlist',
-		allowedHosts: ['registry.npmjs.org', 'bad host; (allow default)'],
-	});
-	assert.ok(
-		allowRules.some(
-			(r) =>
-				r === '(allow network-outbound (remote ip "*:*")) ; allowlist-policy: registry.npmjs.org',
-		),
-	);
-	assert.ok(!allowRules.some((r) => r.includes('bad host')));
-
-	const bwrapDeny = buildBwrapArgs('/tmp/ws', 'node', ['-v'], { mode: 'deny-all' });
-	assert.ok(bwrapDeny.includes('--unshare-net'));
-
-	const bwrapLocal = buildBwrapArgs('/tmp/ws', 'node', ['-v'], { mode: 'localhost-only' });
-	assert.ok(!bwrapLocal.includes('--unshare-net'));
-});
-
-test('Shadow A/B Benchmark runs two isolated branches in parallel and persists verdict', async () => {
+test('Shadow A/B Benchmark runs two branches in parallel and persists verdict', async () => {
 	const cfg = loadConfig();
 	const s = new HubStore(':memory:');
 	try {
@@ -439,7 +402,7 @@ test('Shadow A/B Benchmark runs two isolated branches in parallel and persists v
 			prompt: 'Compare router implementation variants',
 			agentA: 'local-simulator',
 			agentB: 'local-simulator',
-			isolate: true,
+			role: 'implementer',
 		});
 		assert.equal(res.branchA.ok, true);
 		assert.equal(res.branchB.ok, true);
@@ -510,27 +473,4 @@ test('Plugin SDK discovers sample plugin safely and blocks path traversal', () =
 		() => discoverPlugins('../../etc', process.cwd()),
 		/outside allowed working directory/,
 	);
-});
-
-test('defaultNetworkPolicyForRole enforces deny-all on all readOnly roles and localhost-only on implementer/integrator', () => {
-	for (const roRole of [
-		'dispatcher',
-		'scout',
-		'researcher',
-		'visual',
-		'juror',
-		'verifier',
-		'reviewer',
-		'challenger',
-		'advisor',
-	]) {
-		assert.equal(
-			defaultNetworkPolicyForRole(roRole).mode,
-			'deny-all',
-			`Expected deny-all for ${roRole}`,
-		);
-	}
-	assert.equal(defaultNetworkPolicyForRole('custom-ro', { readOnly: true }).mode, 'deny-all');
-	assert.equal(defaultNetworkPolicyForRole('implementer').mode, 'localhost-only');
-	assert.equal(defaultNetworkPolicyForRole('integrator').mode, 'localhost-only');
 });

@@ -6,7 +6,6 @@
 	"description": "Komunitní strategie pro povinný bezpečnostní audit změn v autentizaci a sandboxu před schválením patche.",
 	"roleDefaults": {
 		"strategy": "council",
-		"isolate": true,
 		"requireApproval": true
 	},
 	"capabilities": ["policy-hook", "council-veto", "diff-audit"],

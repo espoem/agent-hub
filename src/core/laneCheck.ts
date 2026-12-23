@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { agentGitEnv } from './agentGit';
+import { isWritingRole } from './roles';
 import type { HubStore } from './store';
 import type {
 	DagNodeSpec,
@@ -381,25 +382,10 @@ function compileMatcher(patterns: string[]): (filePath: string) => boolean {
 	};
 }
 
-/** A role that is neither read-only nor limited to reviewing changes files. */
-export function isWritingRole(
-	roleCfg: Pick<RoleProfileConfig, 'readOnly' | 'routing'> | null | undefined,
-): boolean {
-	return Boolean(
-		roleCfg && roleCfg.readOnly !== true && roleCfg.routing?.ownership !== 'review_only',
-	);
-}
-
-/**
- * Classifies whether a DAG node may perform writes.
- * Nodes explicitly requesting `isolate: true` OR non-`readOnly` roles whose ownership is not `review_only`
- * are treated as write nodes; non-isolated `architect`/`planner`/`designer` (`review_only`) run read-only.
- */
+/** Whether a DAG node may change files. An unknown role counts as one that does. */
 export function isWriteDagNode(
-	node: Pick<DagNodeSpec, 'isolate' | 'role'>,
 	roleCfg?: Pick<RoleProfileConfig, 'readOnly' | 'routing'> | null,
 ): boolean {
-	if (node.isolate === true) return true;
 	return !roleCfg || isWritingRole(roleCfg);
 }
 
@@ -530,7 +516,7 @@ export function planDagLanes(input: {
 					? node.role
 					: input.cfg.defaults.defaultRole;
 				const roleCfg = input.cfg.roleProfiles[roleName];
-				return isWriteDagNode(node, roleCfg);
+				return isWriteDagNode(roleCfg);
 			});
 
 		if (writeNodes.length <= 1) continue;
@@ -539,14 +525,6 @@ export function planDagLanes(input: {
 			errors.push(
 				`wave #${wIdx + 1}: taskType "${taskType}" forbids parallel write splitting (${writeNodes.length} write nodes)`,
 			);
-		}
-
-		for (const wn of writeNodes) {
-			if (wn.isolate !== true) {
-				errors.push(
-					`shared_cwd_parallel_writes: wave #${wIdx + 1} write node "${wn.id}" must set isolate: true when running in parallel`,
-				);
-			}
 		}
 
 		const waveCheck = planWaveLanes({
@@ -568,7 +546,7 @@ export function planDagLanes(input: {
 			const roleName = input.cfg.roleProfiles[node.role]
 				? node.role
 				: input.cfg.defaults.defaultRole;
-			if (!isWriteDagNode(node, input.cfg.roleProfiles[roleName])) continue;
+			if (!isWriteDagNode(input.cfg.roleProfiles[roleName])) continue;
 			if (matchesRootManifest(node.owns, manifestName)) {
 				owners.push(node.id);
 			}
@@ -581,21 +559,6 @@ export function planDagLanes(input: {
 	}
 
 	return { ok: errors.length === 0, errors, lanes: input.nodes.length };
-}
-
-/**
- * Top-level heavy dirs the hub symlinks into isolated worktrees (`prepareWorkspace`).
- * Diff collection and lane audits must treat these hub-created symlinks as infrastructure,
- * not worker edits, or every isolated write fails lane ownership on `node_modules`.
- */
-export function hubCreatedHeavySymlinks(workDir: string): string[] {
-	return ['node_modules', '.venv'].filter((name) => {
-		try {
-			return lstatSync(join(workDir, name)).isSymbolicLink();
-		} catch {
-			return false;
-		}
-	});
 }
 
 function resolveCanonical(targetPath: string): string {
@@ -732,17 +695,9 @@ export function auditLaneWorktree(input: {
 		};
 	}
 
-	const heavySymlinks = hubCreatedHeavySymlinks(input.workDir);
-	const audited = heavySymlinks.length
-		? touched.filter(
-				(filePath) =>
-					!heavySymlinks.some((name) => filePath === name || filePath.startsWith(`${name}/`)),
-			)
-		: touched;
-
 	const violations: string[] = [];
 	const realRoot = realpathSync(input.workDir);
-	for (const filePath of audited) {
+	for (const filePath of touched) {
 		const fullPath = resolve(realRoot, filePath);
 		if (existsSync(fullPath)) {
 			const canonical = resolveCanonical(fullPath);
@@ -761,7 +716,7 @@ export function auditLaneWorktree(input: {
 		ok: violations.length === 0,
 		lane: input.laneId,
 		violations,
-		checked: audited.length,
+		checked: touched.length,
 	};
 }
 

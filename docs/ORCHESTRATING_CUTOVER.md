@@ -4,7 +4,7 @@ This runbook defines the **Parity Exit Gate** checklist for retiring `~/.gemini/
 
 ## 1. Automated Parity Exit Gate
 
-Run the repository verification gate on clean `main` (automated in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) via `verify`, built-artifact runtime smoke checks, and conditional sandbox smoke steps) before starting any live shadow trial:
+Run the repository verification gate on clean `main` (automated in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) via `verify`, and built-artifact runtime smoke checks) before starting any live shadow trial:
 
 ```bash
 npm run format && npm run lint && npm test && npm run build
@@ -24,7 +24,7 @@ Run both representative cross-harness workloads through Agent Hub while observin
 
 ### Trial A: Builder and Verifier Sequential Loop (Pattern 1)
 
-1. Dispatch a bounded feature or bugfix via `delegate_role` (`role: "implementer"`, `isolate: true`, `require_approval: true`) across two distinct **Runtimes** (for example `claude-code` build followed by `opencode` or `antigravity` verification).
+1. Dispatch a bounded feature or bugfix via `delegate_role` (`role: "implementer"`, `require_approval: true`) across two distinct **Runtimes** (for example `claude-code` build followed by `opencode` or `antigravity` verification).
 2. Confirm the **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload** (`patch_approval`), while `task_inspect` and the Web UI show the full **Worker Run** transcript and **Provenance Ledger**.
 3. Confirm the verifier run passes `evaluateStopCheck()` before `review_patch` applies changes to the working tree.
 

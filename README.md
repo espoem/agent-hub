@@ -6,9 +6,9 @@ Agent Hub Coordinator (`agent-hub-coordinator` v2.0.0) is a local and federatabl
 
 - Node.js `>= 26.0.0` (uses `node:sqlite`, `process.loadEnvFile`, and `node:test`)
 - Bun (`bun install` with `bun.lock`)
-- Git `>= 2.30` (used for isolated `git worktree` branches and hunk-level patch review)
+- Git `>= 2.30` (used for the `git worktree` of each writing task and hunk-level patch review)
 - For supervised runs (`safe-<cli>`): `cplt` and `srt`, both pinned in `mise.toml` (`mise install`)
-- Optional sandbox runtimes: `srt`, `msb` (Microsandbox), `docker`, `podman`, `bwrap`, or macOS `sandbox-exec`
+- `devvm`, `lima`, `cplt`, and `srt` from `mise install`: virtual machines for unattended work, sandboxes for CLIs on your computer
 
 ## Quick start
 
@@ -51,7 +51,6 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 | `npm run hub -- --verify-chain` | Verify the SHA-256 event log hash chain |
 | `npm run hub -- --health-probe` | Probe configured agent binaries and circuit breakers |
 | `safe-claude`, `safe-opencode`, `safe-pi`, `safe-copilot`, `safe-agy` | Run the CLI in your terminal inside a tested sandbox (`npm run build && npm link`, see the [user guide](docs/USER_GUIDE.md)) |
-| `npx tsx scripts/sandbox-smoke.ts` | Verify OS sandbox probes and live `srt` execution when installed |
 | `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id |
 | `npm run hub -- --run-unattended <request.json>` | Run an agent in a virtual machine of its own and save its work to `refs/agent-hub/runs/<run>` |
 | `npm run hub -- --allow-unattended <cli>` | Allow a CLI (`claude`, `opencode`, `pi`, `copilot`, `agy`) to work unattended with your account. `--forbid-unattended <cli>` takes it back |
@@ -65,7 +64,7 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 
 - [Mise config](mise.toml): Pinned CI and local tooling (`node`, `bun`, `hk`, `pkl`, `actionlint`, `shellcheck`, `zizmor`, `gitleaks`, `trivy`, `@anthropic-ai/sandbox-runtime`, `cplt`), locked in [mise.lock](mise.lock).
 - [Pre-commit hooks](hk.pkl): Formats and checks staged files with `oxfmt`, `oxlint`, `tsc --noEmit`, `actionlint`, `zizmor`, and `gitleaks`. Install locally with `mise install && mise exec -- hk install --mise` (or run `mise exec -- hk check --all`).
-- [CI workflow](.github/workflows/ci.yml): Runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`) and `verify` (`npm run lint`, `npm test`, `npm run build`, built-artifact server/CLI smoke checks, plus conditional `srt`, `microsandbox`, `bwrap`, and `seatbelt` write-boundary checks on `ubuntu-latest` + `macos-latest`).
+- [CI workflow](.github/workflows/ci.yml): Runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`) and `verify` (`npm run lint`, `npm test`, `npm run build`, built-artifact server/CLI smoke checks on `ubuntu-latest` + `macos-latest`).
 - [Security workflow](.github/workflows/security.yml): Runs CodeQL (`javascript-typescript`, `actions`), PR dependency review, `gitleaks` (with [.gitleaks.toml](.gitleaks.toml)), and Trivy filesystem scans.
 - [Renovate config](renovate.json5): Tracks `bun.lock`, `mise.toml`/`mise.lock`, [hk.pkl](hk.pkl), pinned workflow action SHAs, `msb`, and `trivy` via the Mend Renovate GitHub App.
 
@@ -74,7 +73,7 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 - [Domain glossary](GLOSSARY.md): Canonical Agent Hub domain terminology and avoided synonyms.
 - [ADR-0001](docs/adr/0001-orchestrating-integration-and-coordinator-context-isolation.md): Orchestration integration, **Model Catalog**, **Context Firewall**, and retirement criteria.
 - [Orchestrating cutover runbook](docs/ORCHESTRATING_CUTOVER.md): Automated **Parity Exit Gate** and **Dual-Run Shadow Verification** checklist.
-- [Architecture](docs/ARCHITECTURE.md): System layers, transports, SQLite WAL schema, sandbox backends, DAG orchestrator, and security model.
+- [Architecture](docs/ARCHITECTURE.md): System layers, transports, SQLite WAL schema, isolation, DAG orchestrator, and security model.
 - [Control-plane pattern matrix](docs/CONTROL_PLANE_MATRIX.md): Pattern-by-pattern gap decisions for Batches 8 & 9, including the local perimeter, Ed25519 capability tokens, DNS-resolved federation SSRF guard, and pinned MCP tool lockfile.
-- [User guide](docs/USER_GUIDE.md): Web UI sections, harness setup, sandbox configuration, hunk review, DAG runs, **Best-of-N Runs**, A2A federation, and `.ahub` memory bundles.
+- [User guide](docs/USER_GUIDE.md): Web UI sections, harness setup, unattended work, hunk review, DAG runs, **Best-of-N Runs**, A2A federation, and `.ahub` memory bundles.
 - [Operations runbook](docs/RUNBOOK.md): Environment requirements, production procedures, backups, SQLite v2/v3 rollback, token rotation, and incident playbooks.

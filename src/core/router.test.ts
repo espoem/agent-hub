@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runRole, runTaskWithIsolation } from './runner';
+import { runRole, runTask } from './runner';
 import { HubStore, loadConfig } from './store';
 import type { HubConfig } from './types';
 
@@ -34,7 +34,7 @@ test('Fallback strategy automatically fails over on simulated quota limit and em
 	const s = new HubStore(':memory:');
 	try {
 		const cfg = loadSimulatorFallbackConfig();
-		const res = await runTaskWithIsolation(
+		const res = await runTask(
 			cfg,
 			{
 				role: 'architect',
@@ -69,14 +69,13 @@ test('Implementer role with isolation generates unified diff for human-in-the-lo
 	const s = new HubStore(':memory:');
 	try {
 		const cfg = loadSimulatorFallbackConfig();
-		const res = await runTaskWithIsolation(
+		const res = await runTask(
 			cfg,
 			{
 				role: 'implementer',
 				prompt: 'Add a quota threshold check',
 				contextId: 'ctx-implementer-diff',
 				sourceHarness: 'opencode',
-				isolate: true,
 				simulateLimitAgents: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
 			},
 			{},

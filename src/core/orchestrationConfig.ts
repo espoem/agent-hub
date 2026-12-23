@@ -142,7 +142,6 @@ export const OrchestrationRoleProfileSchema = z.object({
 	model_tier: ModelTierSchema,
 	effort: EffortLevelSchema.optional(),
 	read_only: z.boolean().optional(),
-	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	strategy: z.enum(['fallback', 'race', 'council']).optional(),
 	capabilities: z.array(z.string().trim().min(1)).optional(),
@@ -150,7 +149,6 @@ export const OrchestrationRoleProfileSchema = z.object({
 	members: z.array(z.string().trim().min(1)).optional(),
 	synthesizer: z.array(z.string().trim().min(1)).optional(),
 	hedgeDelayMs: z.number().int().min(0).optional(),
-	isolationMode: z.enum(['worktree', 'cow']).optional(),
 	models: z.array(ModelCandidateEntrySchema).min(1),
 	routing: RoleRoutingConfigSchema,
 	description: z.string().optional(),
@@ -1037,8 +1035,6 @@ export const DEFAULT_ORCHESTRATION_CONFIG: OrchestrationConfig = {
 			role_type: 'implementer',
 			model_tier: 'standard',
 			effort: 'medium',
-			isolate: true,
-			isolationMode: 'worktree',
 			requireApproval: true,
 			strategy: 'fallback',
 			backends: ['claude-sub', 'antigravity', 'opencode-go', 'pi', 'copilot'],
@@ -1333,8 +1329,6 @@ export function hubRoleProfilesFromCatalog(
 			members: profile.members,
 			synthesizer: profile.synthesizer,
 			hedgeDelayMs: profile.hedgeDelayMs,
-			isolate: profile.isolate,
-			isolationMode: profile.isolationMode,
 			requireApproval: profile.requireApproval,
 			roleType: profile.role_type,
 			modelTier: profile.model_tier,
@@ -1523,11 +1517,6 @@ function assertTrustedRepoOverride(
 			if (baseProfile.read_only === true && patch.read_only === false) {
 				throw new Error(
 					`Untrusted repo override "${filePath}" cannot disable read_only on roleProfile "${profileId}".`,
-				);
-			}
-			if (baseProfile.isolate === true && patch.isolate === false) {
-				throw new Error(
-					`Untrusted repo override "${filePath}" cannot disable isolate on roleProfile "${profileId}".`,
 				);
 			}
 			if (baseProfile.requireApproval === true && patch.requireApproval === false) {

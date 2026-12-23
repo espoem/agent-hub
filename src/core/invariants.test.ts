@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import picomatch from 'picomatch';
 import {
@@ -18,12 +15,6 @@ import { HARNESS_IDS, RUNTIME_IDS } from './errors';
 import { HarnessQueueManager } from './harnessQueue';
 import { globsOverlap, normalizeGlob, normalizeRelPath, validateOwnsGlob } from './laneCheck';
 import { DEFAULT_ORCHESTRATION_CONFIG, resolveFallbackChain } from './orchestrationConfig';
-import {
-	buildSeatbeltNetworkRules,
-	buildSrtSettings,
-	DEFAULT_SANDBOX_CONFIG,
-	previewSandboxInvocation,
-} from './sandbox';
 import {
 	computeEventHash,
 	GENESIS_HASH,
@@ -46,7 +37,6 @@ import type {
 	EscalationReason,
 	HarnessId,
 	PendingPatch,
-	SandboxNetworkPolicy,
 	TaskRecord,
 	TaskState,
 	TaskTransitionEvent,
@@ -602,7 +592,6 @@ test('Invariant [State-Machine]: EscalationPayload never pairs input-required wi
 		'unresolved_disagreement',
 		'lane_ownership_violation',
 		'verifier_required',
-		'eval_sandbox_unavailable',
 		'nesting_denied',
 	];
 	forAll({
@@ -945,8 +934,7 @@ test('Invariant [Concurrency]: HarnessQueueManager preserves strict per-vendor F
 
 // --- 8. Properties mined from real past sessions (agy + OpenCode history) ---
 // Each property pins a class of bug that actually shipped and was fixed: the event
-// sanitizer's cap/redaction, quota-vs-ToS classification, the invalid Seatbelt
-// loopback rule, preview/live sandbox drift, harness-origin relabeling, and silent
+// sanitizer's cap/redaction, quota-vs-ToS classification, harness-origin relabeling, and silent
 // breaker recovery. Fixed seeds keep failures reproducible; shrinkers cut them.
 
 const HEX_ALPHABET = '0123456789abcdef';
@@ -1135,143 +1123,6 @@ test('Invariant [Precedence]: classifyProviderError is phrasing-invariant, puts 
 			return true;
 		},
 	});
-});
-
-test('Invariant [Sandbox]: Seatbelt network rules never emit an IP:port literal, stay balanced, and keep localhost-only bidirectional (1,000 cases)', () => {
-	forAll({
-		name: 'seatbelt-network-rules',
-		cases: 1000,
-		seed: 0x5ea7be17,
-		gen: (rng) => {
-			const mode = rng.pick(['allowlist', 'deny-all', 'localhost-only', 'unrestricted'] as const);
-			const hosts: string[] = [];
-			const n = rng.int(0, 6);
-			for (let i = 0; i < n; i++)
-				hosts.push(
-					rng.pick([
-						'localhost',
-						'127.0.0.1',
-						'Example.COM',
-						'api.github.com',
-						'*.googleapis.com',
-						'evil"host',
-						'',
-						' spaces ',
-						'a.b.c',
-					]),
-				);
-			return { mode, hosts };
-		},
-		property: ({ mode, hosts }) => {
-			const rules = buildSeatbeltNetworkRules({ mode, allowedHosts: hosts });
-			assert.equal(new Set(rules).size, rules.length, 'rules must not duplicate');
-			for (const rule of rules) {
-				assert.equal(
-					(rule.match(/\(/g) ?? []).length,
-					(rule.match(/\)/g) ?? []).length,
-					`unbalanced SBPL: ${rule}`,
-				);
-				for (const addr of rule.matchAll(/(?:remote|local) ip "([^"]+)"/g)) {
-					assert.ok(
-						addr[1] === '*' || addr[1] === 'localhost:*' || addr[1] === '*:*',
-						`SBPL address must be */localhost, got "${addr[1]}"`,
-					);
-				}
-				const marker = rule.match(/allowlist-policy: (.+)$/);
-				if (marker) {
-					assert.match(marker[1]!, /^[a-z0-9.-]+$/, 'host marker must be sanitized');
-				}
-			}
-			if (mode === 'unrestricted') assert.deepEqual(rules, []);
-			if (mode === 'deny-all') assert.deepEqual(rules, ['(deny network*)']);
-			if (mode === 'localhost-only') {
-				assert.ok(rules.includes('(allow network* (local ip "localhost:*"))'));
-				assert.ok(rules.includes('(allow network* (remote ip "localhost:*"))'));
-			}
-			if (mode === 'allowlist') {
-				const expected = [
-					...new Set(
-						hosts.map((h) => h.trim().toLowerCase()).filter((h) => /^[a-z0-9.-]+$/.test(h)),
-					),
-				].filter((h) => h !== 'localhost' && h !== '127.0.0.1');
-				const markers = rules.flatMap((r) => {
-					const m = r.match(/allowlist-policy: (.+)$/);
-					return m ? [m[1]!] : [];
-				});
-				assert.deepEqual(markers, expected);
-			}
-			return true;
-		},
-	});
-});
-
-test('Invariant [Parity]: sandbox preview carries every per-backend write dir, domain, and local-binding flag into the srt artifact', () => {
-	const workDir = mkdtempSync(join(tmpdir(), 'hub-preview-prop-'));
-	try {
-		forAll({
-			name: 'sandbox-preview-parity',
-			cases: 25,
-			seed: 0xb0a7d,
-			gen: (rng) => ({
-				dirs: Array.from({ length: rng.int(0, 4) }, (_, i) => `${workDir}/w${i}`),
-				domains: Array.from({ length: rng.int(0, 3) }, () =>
-					rng.pick(['api.example.com', '*.googleapis.com', 'openrouter.ai']),
-				),
-				binding: rng.bool(),
-				localOnly: rng.bool(),
-				weaker: rng.bool(),
-				inference: rng.pick([true, false, undefined] as const),
-			}),
-			property: ({ dirs, domains, binding, localOnly, weaker, inference }) => {
-				const networkPolicy: SandboxNetworkPolicy = localOnly
-					? { mode: 'localhost-only', allowInferenceEgress: inference }
-					: {
-							mode: 'allowlist',
-							allowedHosts: ['registry.npmjs.org'],
-							allowInferenceEgress: inference,
-						};
-				const preview = previewSandboxInvocation({
-					mode: 'srt',
-					workDir,
-					networkPolicy,
-					sandboxConfig: DEFAULT_SANDBOX_CONFIG,
-					allowWriteDirs: dirs,
-					extraAllowedDomains: domains,
-					allowLocalBinding: binding,
-					enableWeakerNetworkIsolation: weaker,
-				});
-				assert.equal(preview.effectiveBackend, 'srt');
-				const artifact = JSON.parse(preview.configArtifactContent ?? '{}');
-				const live = buildSrtSettings(workDir, dirs, networkPolicy, DEFAULT_SANDBOX_CONFIG.srt, {
-					extraAllowedDomains: domains,
-					allowLocalBinding: binding,
-					enableWeakerNetworkIsolation: weaker,
-				});
-				assert.deepEqual(artifact, live, 'preview must be the exact live policy');
-				for (const d of dirs) {
-					assert.ok(live.filesystem.allowWrite.includes(d), `preview lost write dir ${d}`);
-				}
-				for (const d of domains) {
-					assert.equal(
-						live.network.allowedDomains.includes(d),
-						inference !== false,
-						inference === false
-							? `strict inference egress must drop ${d}`
-							: `preview lost domain ${d}`,
-					);
-				}
-				if (binding || localOnly) assert.equal(live.network.allowLocalBinding, true);
-				assert.equal(
-					live.enableWeakerNetworkIsolation === true,
-					weaker,
-					'weaker network isolation must round-trip exactly',
-				);
-				return true;
-			},
-		});
-	} finally {
-		rmSync(workDir, { recursive: true, force: true });
-	}
 });
 
 test('Invariant [Origin]: backend runtime resolution never relabels a non-simulator harness as hub-simulator (1,000 cases)', () => {

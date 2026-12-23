@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { executeAgent, resetTosRuntimeTrackers, runTaskWithIsolation } from './runner';
+import { executeAgent, resetTosRuntimeTrackers, runTask } from './runner';
 import { HubStore, loadConfig } from './store';
 import {
 	auditHubConfigTosCompliance,
@@ -309,7 +309,7 @@ test('A cron job never starts a CLI on this computer: in a VM it needs consent, 
 			backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot', 'local-simulator'],
 		};
 		const nightly = (contextId: string) =>
-			runTaskWithIsolation(
+			runTask(
 				cfg,
 				{
 					role: 'architect',
@@ -335,7 +335,7 @@ test('A cron job never starts a CLI on this computer: in a VM it needs consent, 
 
 		for (const backend of Object.values(cfg.backends)) {
 			if (backend.type !== 'cli') continue;
-			backend.place = { read: 'host', write: 'host' };
+			backend.place = { read: 'host', write: 'vm' };
 			delete backend.vm;
 		}
 		const res = await nightly('ctx-cron-tos');

@@ -79,9 +79,9 @@ const delegate = async (cli: Run['cli'], repo: string, command: string) => {
 			name: 'delegate_agent',
 			arguments: {
 				agent: backendOf.get(cli),
+				role: 'implementer',
 				prompt: `RUN:${command}`,
 				cwd: repo,
-				isolate: true,
 			},
 		},
 		undefined,
