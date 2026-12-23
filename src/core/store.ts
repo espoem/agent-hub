@@ -436,10 +436,10 @@ export class HubStore {
 		if (resolvedPath !== ':memory:') {
 			mkdirSync(dirname(resolvedPath), { recursive: true });
 		}
-		const db = new DatabaseSync(resolvedPath);
+		// From the first statement on: the switch to WAL already needs a lock that another process can hold.
+		const db = new DatabaseSync(resolvedPath, { timeout: 5000 });
 		db.exec(`
       PRAGMA journal_mode = WAL;
-      PRAGMA busy_timeout = 5000;
       PRAGMA synchronous = NORMAL;
 
       CREATE TABLE IF NOT EXISTS breakers (
@@ -684,6 +684,8 @@ export class HubStore {
 				db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 			}
 		};
+		// Two processes can open an old database at once. The second waits here and then sees the new columns.
+		db.exec('BEGIN IMMEDIATE');
 		ensureColumn('events', 'prev_hash', "prev_hash TEXT NOT NULL DEFAULT ''");
 		ensureColumn('events', 'event_hash', "event_hash TEXT NOT NULL DEFAULT ''");
 		ensureColumn('events', 'dlp_redactions', 'dlp_redactions INTEGER NOT NULL DEFAULT 0');
@@ -702,6 +704,7 @@ export class HubStore {
 		ensureColumn('memories', 'stale', 'stale INTEGER NOT NULL DEFAULT 0');
 		ensureColumn('memories', 'stale_reason', 'stale_reason TEXT');
 		ensureColumn('memories', 'embedding_json', "embedding_json TEXT NOT NULL DEFAULT '[]'");
+		db.exec('COMMIT');
 
 		// Backfill SHA-256 hash chain for any legacy events missing hashes
 		const unhashed = db
