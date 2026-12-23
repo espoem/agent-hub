@@ -304,6 +304,8 @@ export interface DagNodeResult {
 	laneViolations?: string[];
 	escalationReason?: EscalationReason;
 	error?: string;
+	/** Folder with this node's changes. The hub does not apply them. */
+	workDir?: string;
 }
 
 export interface DagRunRecord {
@@ -396,13 +398,35 @@ export interface ExecutorBackendConfig {
 	description: string;
 	streamFormat?: 'raw' | 'claude-stream-json';
 	cmd?: string;
+	/** Always passed. `{prompt}` is replaced; the other flags go before `--` when there is one. */
 	args?: string[];
-	resumeArgs?: string[];
+	/** Must place `{model}`. May place `{effort}` too, for a CLI that takes both in one value. */
 	modelArgs?: string[];
+	/** Must place `{effort}`, unless `modelArgs` does. */
 	effortArgs?: string[];
 	modelPrefix?: string;
+	/** What a run that must not change anything may do. */
 	readOnlyArgs?: string[];
+	readOnlyEnv?: Record<string, string>;
+	/** What a run that writes may do. Such a run always works in an isolated workspace. */
+	writeArgs?: string[];
 	disableMcpArgs?: string[];
+	/** Names the session with an id chosen by the hub. */
+	sessionArgs?: string[];
+	/** Continues that session, when the CLI needs another flag for it than `sessionArgs`. */
+	resumeArgs?: string[];
+	/**
+	 * How a session continues in another folder than it last ran in, which every new worktree is. Either flags,
+	 * where a new `{sessionId}` may be a copy of `{previousSessionId}`, or a command that runs before the agent.
+	 * A CLI with neither would go on working in the old folder, so it starts a new session instead.
+	 */
+	moveSessionArgs?: string[];
+	moveSessionCommand?: string[];
+	/** What the CLI prints when the session to move does not exist. The hub then starts a new one. */
+	sessionMissingText?: string;
+	sessionIdFormat?: 'uuid' | 'opencode';
+	/** For a CLI that only accepts ids it made itself: prints a new empty session as `"conversation_id"`. */
+	sessionReserveArgs?: string[];
 	stdinPrompt?: boolean;
 	unsetEnv?: string[];
 	env?: Record<string, string>;

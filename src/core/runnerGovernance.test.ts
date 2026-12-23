@@ -11,6 +11,7 @@ import { buildRootTaskEnvelope } from './contextFirewall';
 import {
 	buildApiReasoningPayload,
 	buildBackendCliArgs,
+	type CliSession,
 	DispatchInvariantError,
 	probeLiveCatalogsWithFallback,
 	resolveDispatchPlan,
@@ -234,82 +235,47 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 	);
 
 	// 2. Declarative CLI argument injection across production backends
-	const claudeNonNest = buildBackendCliArgs({
-		backendId: 'claude-sub',
-		cfg: cfg.backends['claude-sub'],
-		prompt: 'check files',
-		candidate: { model: 'claude-opus-5-5', runtimeEffort: 'high' },
-		readOnly: true,
-		canNest: false,
-	});
-	assert.ok(claudeNonNest.includes('--model'));
-	assert.ok(claudeNonNest.includes('claude-opus-5-5'));
-	assert.ok(claudeNonNest.includes('--effort'));
-	assert.ok(claudeNonNest.includes('--permission-mode'));
-	assert.ok(claudeNonNest.includes('plan'));
-	assert.ok(claudeNonNest.includes('--strict-mcp-config'));
-
-	const claudeNest = buildBackendCliArgs({
-		backendId: 'claude-sub',
-		cfg: cfg.backends['claude-sub'],
-		prompt: 'plan subtree',
-		candidate: { model: 'claude-opus-5-5', runtimeEffort: 'medium' },
-		readOnly: false,
-		canNest: true,
-	});
-	assert.equal(claudeNest.includes('--permission-mode'), false);
-	assert.equal(claudeNest.includes('--strict-mcp-config'), false);
-
-	const opencodeArgs = buildBackendCliArgs({
-		backendId: 'opencode-go',
-		cfg: cfg.backends['opencode-go'],
-		prompt: 'implement',
-		candidate: { model: 'muse-ember-1.1', runtimeEffort: 'high' },
-	});
-	assert.deepEqual(opencodeArgs, ['run', '--model', 'opencode-go/muse-ember-1.1', 'implement']);
-
-	const piArgs = buildBackendCliArgs({
-		backendId: 'pi',
-		cfg: cfg.backends.pi,
-		prompt: 'inspect',
-		candidate: { model: 'deepseek-v4.1-flash', runtimeEffort: 'low' },
-	});
-	assert.deepEqual(piArgs, [
-		'--print',
-		'inspect',
-		'--provider',
-		'opencode-go',
-		'--model',
-		'deepseek-v4.1-flash',
-		'--thinking',
-		'low',
-	]);
-
-	// Antigravity uses official agy CLI --model flag without custom wrapper flags.
-	// No --effort: current agy rejects bare model IDs combined with --effort
-	// ("--effort is not supported for model ..."); effort variants are encoded
-	// in suffixed model IDs (gemini-4-hydrogen-medium), which the catalog does
-	// not yet emit, so the backend declares no effortArgs and agy applies its
-	// default effort for the bare model.
-	const agyArgs = buildBackendCliArgs({
-		backendId: 'antigravity',
-		cfg: cfg.backends.antigravity,
-		prompt: 'design',
-		candidate: { model: 'gemini-4-neon', runtimeEffort: 'high' },
-		readOnly: true,
-		canNest: false,
-	});
-	// readOnly runs additionally carry --mode plan so agy cannot write.
-	assert.deepEqual(agyArgs, [
-		'-p',
-		'design',
-		'--output-format',
-		'text',
-		'--model',
-		'gemini-4-neon',
-		'--mode',
-		'plan',
-	]);
+	const commandOf = (
+		backendId: string,
+		model: string,
+		opts: { readOnly: boolean; canNest?: boolean; start?: CliSession['start'] },
+	) =>
+		buildBackendCliArgs({
+			backendId,
+			cfg: cfg.backends[backendId],
+			prompt: '-- $& do it',
+			candidate: { model, runtimeEffort: 'low' },
+			session: { id: 'S', start: opts.start ?? 'new', previousId: 'P' },
+			readOnly: opts.readOnly,
+			canNest: opts.canNest ?? false,
+		});
+	const golden = JSON.parse(
+		readFileSync(join(process.cwd(), 'src/core/cliCommands.golden.json'), 'utf8'),
+	);
+	const commands = Object.fromEntries(
+		Object.entries({
+			'claude-sub': 'claude-haiku-5-5',
+			antigravity: 'gemini-4-hydrogen',
+			'opencode-go': 'muse-ember-1.1',
+			pi: 'muse-ember-1.1',
+			copilot: 'gpt-6-luna',
+		}).map(([id, model]) => [
+			id,
+			{
+				read: commandOf(id, model, { readOnly: true }),
+				write: commandOf(id, model, { readOnly: false }),
+				resume: commandOf(id, model, { readOnly: false, start: 'resume' }),
+				move: commandOf(id, model, { readOnly: false, start: 'move' }),
+			},
+		]),
+	);
+	assert.deepEqual(commands, golden);
+	assert.equal(
+		commandOf('claude-sub', 'claude-haiku-5-5', { readOnly: false, canNest: true }).includes(
+			'--strict-mcp-config',
+		),
+		false,
+	);
 
 	// 3. Thinking-gated API reasoning payload (`hy4-flash` has capabilities: [])
 	assert.deepEqual(
@@ -433,7 +399,12 @@ test('Two-layer read_only Working-Tree Invariance detects dirty git edits withou
 			layer: 'test',
 			description: 'Mock verifier that dirties workspace',
 			cmd: process.execPath,
-			args: ['-e', dirtyScript],
+			args: ['-e', dirtyScript, '{prompt}'],
+			modelArgs: ['{model}'],
+			effortArgs: ['{effort}'],
+			readOnlyArgs: ['read'],
+			writeArgs: ['write'],
+			sessionArgs: ['{sessionId}'],
 			models: ['muse-ember-1.1'],
 		};
 
@@ -719,7 +690,7 @@ test('PoLL blind_eval jury selects >=3 disjoint families, persists review_rounds
 	}
 });
 
-test('HubStore recovers orphaned running worker_runs on startup and tracks recursive descendants', () => {
+test('only an explicit recovery ends orphaned running worker_runs, and HubStore tracks recursive descendants', () => {
 	const tmpDir = makeTempDir('ahub-crash-rec-');
 	const dbPath = join(tmpDir, 'hub.sqlite');
 	try {
@@ -749,8 +720,11 @@ test('HubStore recovers orphaned running worker_runs on startup and tracks recur
 		assert.equal(s1.countNestedRunsForRootTask('task-tree-1'), 2);
 		s1.close();
 
-		// Re-open store simulating daemon restart -> orphaned 'running' rows become 'failed'
+		// Any process may open the database while the daemon works; that alone must not end its runs.
 		const s2 = new HubStore(dbPath);
+		assert.equal(s2.getWorkerRun(rootRun.id)?.status, 'running');
+		// The daemon does this after it has taken its lock.
+		assert.equal(s2.recoverStaleRunningWorkerRuns(), 2);
 		const recoveredRoot = s2.getWorkerRun(rootRun.id);
 		const recoveredChild = s2.getWorkerRun(childRun.id);
 		assert.equal(recoveredRoot?.status, 'failed');

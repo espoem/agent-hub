@@ -755,7 +755,6 @@ export async function dispatchAndPersistTask(
 		return { ok: true, task, result: { ...result, text: cleanOutputText }, conflicts, envelope };
 	}
 
-	if (result.workspace) cleanupWorkspace(result.workspace);
 	const task: TaskRecord = {
 		id: taskId,
 		contextId,
@@ -765,7 +764,11 @@ export async function dispatchAndPersistTask(
 		handledBy: result.handledBy ?? null,
 		outputText: cleanOutputText,
 		diffText: result.diff ?? '',
-		statusText: result.ok ? 'Completed' : cleanOutputText.slice(0, 180),
+		statusText: !result.ok
+			? cleanOutputText.slice(0, 180)
+			: result.diff
+				? 'Completed. The changes are kept as a diff and were not applied.'
+				: 'Completed',
 		pending: null,
 		history: [
 			{ messageId: randomUUID(), role: 'user', text: input.prompt },
@@ -774,6 +777,7 @@ export async function dispatchAndPersistTask(
 		updatedAt: nowIso,
 	};
 	hubStore.saveTask(task);
+	if (result.workspace) cleanupWorkspace(result.workspace);
 	const envelope = buildRootTaskEnvelope({
 		task,
 		result: { ...result, text: cleanOutputText },
@@ -839,13 +843,14 @@ export async function reviewPendingTaskPatch(
 		const applied = applyWorkspacePatch(task.pending.repoDir, patchToApply, task.pending.mode, {
 			allowedOwns: task.pending.allowedOwns,
 		});
-		cleanupWorkspace(task.pending);
 		const finalMsg = `${applied.message}${selectiveNote}`;
+		// A patch that does not apply stays waiting, with its folder: it is the only copy of the work.
 		const updated: TaskRecord = {
 			...task,
-			state: applied.ok ? 'completed' : 'failed',
+			...(applied.ok
+				? { state: 'completed' as const, pending: null }
+				: { state: 'input-required' as const, pending: task.pending }),
 			statusText: finalMsg,
-			pending: null,
 			updatedAt: new Date().toISOString(),
 		};
 
@@ -877,6 +882,7 @@ export async function reviewPendingTaskPatch(
 				});
 			}
 		});
+		if (applied.ok) cleanupWorkspace(task.pending);
 
 		return {
 			ok: applied.ok,
@@ -905,7 +911,6 @@ export async function reviewPendingTaskPatch(
 
 	if (action === 'reject') {
 		const rejectedFiles = task.pending.changedFiles;
-		cleanupWorkspace(task.pending);
 		const message = 'Patch discarded and worktree cleaned up.';
 		const updated: TaskRecord = {
 			...task,
@@ -927,6 +932,7 @@ export async function reviewPendingTaskPatch(
 				message: `Patch rejected for task ${task.id.slice(0, 12)} and isolated workspace cleaned up.`,
 			});
 		});
+		cleanupWorkspace(task.pending);
 
 		return {
 			ok: true,
@@ -955,10 +961,10 @@ export async function reviewPendingTaskPatch(
 	const cleanRevisedText = stripProvenanceBanners(revised.text);
 
 	if (revised.canceled) {
+		// The patch from before the revision is still valid and still waits for a decision.
 		const updated: TaskRecord = {
 			...task,
-			state: 'canceled',
-			pending: null,
+			state: 'input-required',
 			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),
 		};
@@ -980,8 +986,7 @@ export async function reviewPendingTaskPatch(
 	if (!revised.ok) {
 		const updated: TaskRecord = {
 			...task,
-			state: 'failed',
-			pending: null,
+			state: 'input-required',
 			outputText: cleanRevisedText,
 			statusText: cleanRevisedText,
 			updatedAt: new Date().toISOString(),

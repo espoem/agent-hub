@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -253,7 +253,17 @@ describe('Code review hardening invariants', () => {
 						layer: 'execution-fast',
 						description: 'Emits stdout chunk then exits 1',
 						cmd: process.execPath,
-						args: ['-e', "process.stdout.write('simulated limit error'); process.exit(1);"],
+						args: [
+							'-e',
+							"process.stdout.write('simulated limit error'); process.exit(1);",
+							'{prompt}',
+						],
+						modelArgs: ['{model}'],
+						effortArgs: ['{effort}'],
+						readOnlyArgs: ['read'],
+						writeArgs: ['write'],
+						sessionArgs: ['{sessionId}'],
+						models: ['mock-1'],
 						timeoutMs: 5_000,
 					},
 				},
@@ -292,12 +302,5 @@ describe('Code review hardening invariants', () => {
 			store.close();
 			rmSync(dir, { recursive: true, force: true });
 		}
-	});
-
-	it('uses --server rather than removed --attach for opencode warm daemon attachArgs', () => {
-		const agentsCfg = JSON.parse(readFileSync(join(process.cwd(), 'config/agents.json'), 'utf8'));
-		const attachArgs: string[] = agentsCfg.backends?.['opencode-go']?.warm?.attachArgs ?? [];
-		assert.ok(attachArgs.includes('--server'), 'expected --server in opencode-go warm.attachArgs');
-		assert.ok(!attachArgs.includes('--attach'), 'removed --attach flag must not be present');
 	});
 });

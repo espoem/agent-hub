@@ -80,7 +80,7 @@ export const HARNESS_ADAPTERS: HarnessAdapterDescriptor[] = [
 		protocols: ['MCP Streamable HTTP', 'ACP Bridge', 'Warm Daemon'],
 		cliBinary: 'opencode',
 		configPath: 'opencode.json',
-		handoffSupport: 'Warm daemon (opencode serve --port 4096) + --session + shared memory',
+		handoffSupport: '--session (moved to the new worktree) + shared memory',
 		fallbackRole:
 			'Fast primary implementer in worktree sandbox and member of council/race strategies',
 		snippetLabel: 'opencode.json (OpenCode — single HTTP daemon)',

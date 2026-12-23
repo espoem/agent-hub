@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
+import { agentGitEnv } from './agentGit';
 import type { HubStore } from './store';
 import type {
 	DagNodeSpec,
@@ -380,6 +381,15 @@ function compileMatcher(patterns: string[]): (filePath: string) => boolean {
 	};
 }
 
+/** A role that is neither read-only nor limited to reviewing changes files. */
+export function isWritingRole(
+	roleCfg: Pick<RoleProfileConfig, 'readOnly' | 'routing'> | null | undefined,
+): boolean {
+	return Boolean(
+		roleCfg && roleCfg.readOnly !== true && roleCfg.routing?.ownership !== 'review_only',
+	);
+}
+
 /**
  * Classifies whether a DAG node may perform writes.
  * Nodes explicitly requesting `isolate: true` OR non-`readOnly` roles whose ownership is not `review_only`
@@ -390,10 +400,7 @@ export function isWriteDagNode(
 	roleCfg?: Pick<RoleProfileConfig, 'readOnly' | 'routing'> | null,
 ): boolean {
 	if (node.isolate === true) return true;
-	if (!roleCfg) return true;
-	if (roleCfg.readOnly === true) return false;
-	if (roleCfg.routing?.ownership === 'review_only') return false;
-	return true;
+	return !roleCfg || isWritingRole(roleCfg);
 }
 
 function matchesRootManifest(patterns: string[], manifestName: string): boolean {
@@ -650,6 +657,7 @@ export function checkLaneFileWrite(input: {
 function runGitZ(cwd: string, args: string[]): string[] {
 	const raw = execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
 		cwd,
+		env: agentGitEnv(cwd),
 		encoding: 'utf8',
 		timeout: 5000,
 		stdio: ['ignore', 'pipe', 'pipe'],

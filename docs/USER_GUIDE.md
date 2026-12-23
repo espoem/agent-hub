@@ -37,7 +37,7 @@ To start the daemon automatically on first MCP connect without managing an OS se
 2. Select one of the `15` **Role Profiles**:
    - **`scout`** — fast read-only repository exploration (with semantic cache, **Working-Tree Invariance**, and hedged race).
    - **`architect`** — deeper analysis and change design across a verified **Fallback Chain**.
-   - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval.
+   - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval. Writing roles always run isolated: without a usable sandbox or worktree the task ends with the reason `isolation_unavailable`, and `isolate: false` ends with `isolation_required`.
    - **`reviewer`** / **`juror`** (`independent_review` or `blind_eval`) — cross-family anonymized evaluation via the **PoLL Jury** without author provenance leakage.
 3. Enter a prompt and click **Run Task**. The **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload**, while full **Worker Run** transcripts and the **Provenance Ledger** stay isolated in SQLite v4 **Coordinator Context** (inspectable via `task_inspect` and the Web UI). (If no external CLI tools are installed and simulator fallback is enabled, the hub can run `local-simulator` or local `Ollama`.)
 

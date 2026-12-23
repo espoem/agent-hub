@@ -1,6 +1,11 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import {
+	buildBackendCliArgs,
+	newSessionId,
+	resolveDirectBackendCandidate,
+} from './dispatchPlanner';
 import { computeLocalEmbedding, cosineSimilarity } from './policies';
 import type {
 	DomainLabel,
@@ -318,21 +323,28 @@ export function createCliDomainClassifier(
 		throw new Error(`Domain classifier backend "${backendId}" has no CLI command configured.`);
 	}
 	return async (prompt: string): Promise<string | null> => {
-		const classifyPrompt = `${CLASSIFY_PROMPT_PREFIX}${prompt.slice(0, 2000)}`;
-		const args = (backend.args ?? []).map((a) => (a === '{prompt}' ? classifyPrompt : a));
-		const injected: string[] = [];
-		if (model && Array.isArray(backend.modelArgs)) {
-			const effectiveModel =
-				backend.modelPrefix && !model.startsWith(backend.modelPrefix)
-					? `${backend.modelPrefix}${model}`
-					: model;
-			injected.push(...backend.modelArgs.map((a) => a.replace('{model}', effectiveModel)));
-		}
-		const { stdout } = await execFileAsync(backend.cmd as string, [...args, ...injected], {
-			timeout: 2500,
-			maxBuffer: 64 * 1024,
-			windowsHide: true,
+		const runCli = async (args: string[]) => {
+			const running = execFileAsync(backend.cmd as string, args, {
+				timeout: 2500,
+				maxBuffer: 64 * 1024,
+				windowsHide: true,
+				env: { ...process.env, ...backend.env, ...backend.readOnlyEnv },
+			});
+			running.child.stdin?.end();
+			return (await running).stdout;
+		};
+		const candidate = resolveDirectBackendCandidate(cfgDoc, backendId, 'dispatcher', 'low');
+		if (!candidate) return null;
+		const args = buildBackendCliArgs({
+			backendId,
+			cfg: backend,
+			prompt: `${CLASSIFY_PROMPT_PREFIX}${prompt.slice(0, 2000)}`,
+			candidate: { ...candidate, model: model ?? candidate.model },
+			session: { id: await newSessionId(backend, runCli), start: 'new' },
+			readOnly: true,
+			canNest: false,
 		});
+		const stdout = await runCli(args);
 		const first = String(stdout ?? '')
 			.split('\n')
 			.map((line) => line.trim().toLowerCase())
