@@ -468,7 +468,7 @@ describe('orchestrationConfig: 7-step effort resolution, clamping, and effort_ma
 			DEFAULT_ORCHESTRATION_CONFIG,
 			'pi',
 			'scout',
-			'deepseek-v4.1-flash',
+			'glm-5.3-flash',
 			{ taskOverride: 'none' },
 		);
 		assert.equal(piNone.effort, 'none');
