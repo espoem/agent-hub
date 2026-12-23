@@ -1,5 +1,5 @@
 /** Supervised work: runs an agent CLI in the terminal inside a sandbox that has just proved it holds. */
-import { spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
 	appendFileSync,
@@ -551,20 +551,22 @@ export async function safeLaunch(input: SafeLaunchInput): Promise<number> {
 	});
 
 	const wrapped = inSandbox(args);
-	const child = spawn(wrapped.cmd, wrapped.args, { ...wrapped.options, stdio: 'inherit' });
-	// The terminal sends Ctrl-C to the agent too. The launcher has to outlive it to write the last line.
-	const pass = (signal: NodeJS.Signals) => child.kill(signal);
+	// The terminal sends Ctrl-C to the agent too. The launcher has to outlive it to write the last line, so it
+	// listens before the agent starts: a signal can come before the next line runs.
+	let child: ChildProcess | null = null;
+	const pass = (signal: NodeJS.Signals) => child?.kill(signal);
 	process.on('SIGINT', ignore).on('SIGTERM', pass).on('SIGHUP', pass);
+	const agent = spawn(wrapped.cmd, wrapped.args, { ...wrapped.options, stdio: 'inherit' });
+	child = agent;
 	const exitCode = await new Promise<number>((resolve) => {
-		child.on('error', () => resolve(127));
-		child.on('exit', (code, signal) => {
+		agent.on('error', () => resolve(127));
+		agent.on('exit', (code, signal) => {
 			resolve(code ?? 128 + (signal ? constants.signals[signal] : 0));
 		});
 	});
-	process.off('SIGINT', ignore).off('SIGTERM', pass).off('SIGHUP', pass);
-
 	const changed = changedSettings(before, snapshotSettings(cli, project));
 	note({ event: 'end', exitCode, changedSettings: changed });
+	process.off('SIGINT', ignore).off('SIGTERM', pass).off('SIGHUP', pass);
 	rmSync(settingsDir, { recursive: true, force: true });
 	if (changed.length > 0) {
 		warn(

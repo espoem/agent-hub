@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import {
 	chmodSync,
 	existsSync,
@@ -219,6 +220,17 @@ describe('run', () => {
 		assert.equal(await launch('pi', [], box, said), 130);
 		assert.ok(said.some((text) => text.includes('localPorts stay closed')));
 		assert.equal(journal()[1].exitCode, 130);
+	});
+
+	it('listens for Ctrl-C before the agent starts, because the signal can come at once', async () => {
+		const listeners: number[] = [];
+		const note = () => listeners.push(process.listenerCount('SIGINT'));
+		const before = process.listenerCount('SIGINT');
+		subscribe('child_process', note);
+		await launch('pi', [], fakeSandbox(HOLDS, 'exit 0'));
+		unsubscribe('child_process', note);
+		assert.equal(listeners.at(-1), before + 1);
+		assert.equal(process.listenerCount('SIGINT'), before);
 	});
 
 	it('does not start without a sandbox, in the home folder, or with a wrong settings file', async () => {
