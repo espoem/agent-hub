@@ -174,12 +174,8 @@ async function watch(job: Job): Promise<Fault | null> {
 
 /** What the saved conversation still has of the entries from before the fault. */
 function lostEntries(run: Run, fault: Fault): number {
-	const folder = join(root, `session-${run.id}`);
-	mkdirSync(folder);
-	execFileSync('tar', ['xzf', join(home.saves, `${run.id}.tar.gz`), '-C', folder]);
-	const text = execFileSync('sh', ['-c', 'find "$1" -type f -exec cat {} +', 'sh', folder], {
-		maxBuffer: 1 << 29,
-	}).toString('latin1');
+	const archive = join(home.saves, `${run.id}.tar.gz`);
+	const text = execFileSync('tar', ['xzOf', archive], { maxBuffer: 1 << 29 }).toString('latin1');
 	return fault.entries.filter((entry) => !text.includes(entry)).length;
 }
 
