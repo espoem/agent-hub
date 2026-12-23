@@ -79,7 +79,13 @@ const launch = (
 const noReserve = () => assert.fail('reserved a session');
 
 describe('sandbox test before the start', () => {
-	it('passes only a sandbox that refuses all three', async () => {
+	it('passes only a sandbox that refuses all three', async (t) => {
+		const home = process.env.HOME;
+		t.after(() => {
+			process.env.HOME = home;
+		});
+		process.env.HOME = dir;
+		mkdirSync(join(dir, '.ssh'));
 		const cases = {
 			[HOLDS]: 'works',
 			'touch inside keys-closed': 'leaks',
@@ -91,6 +97,9 @@ describe('sandbox test before the start', () => {
 			assert.equal(await probe('srt', fakeSandbox(script), stateDir), expected, script);
 		}
 		assert.equal(await probe('srt', null, stateDir), 'missing');
+		rmSync(join(dir, '.ssh'), { recursive: true });
+		const noKeys = fakeSandbox('touch inside network-closed');
+		assert.equal(await probe('srt', noKeys, stateDir), 'works', 'without a key folder');
 		assert.deepEqual(readdirSync(stateDir), [], 'the probe cleans up');
 	});
 
