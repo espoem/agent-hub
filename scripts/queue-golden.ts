@@ -4,29 +4,27 @@
  * Usage: tsx scripts/queue-golden.ts <empty folder with a short path> [port]
  * AGENT_HUB_VM_HOME can name a folder where the image of the VMs is already built.
  */
-import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { openDevvmHome } from '../src/core/execution/image';
 import { AGENT_CLIS, type Run } from '../src/core/execution/run';
 import type { HubConfig } from '../src/core/types';
+import { CHECKOUT, endOf, hubIn, pause } from './golden/hub';
 import { MODELS, setupScript } from './golden/setup';
 
 const TASKS = ['claude', 'copilot', 'opencode', 'pi', 'agy', 'claude', 'opencode', 'pi'] as const;
 const GIVE_UP_MS = 40 * 60_000;
+const WAIT = { pollMs: 1000, giveUpMs: GIVE_UP_MS };
 
 const [rootArg = '', portArg = '3977'] = process.argv.slice(2);
 if (!rootArg) throw new Error('Give an empty folder.');
 const root = resolve(rootArg);
 if (existsSync(root)) throw new Error(`${root} exists. Give a new folder.`);
-const checkout = resolve(import.meta.dirname, '..');
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 mkdirSync(join(root, 'config'), { recursive: true });
-const cfg = JSON.parse(readFileSync(join(checkout, 'config', 'agents.json'), 'utf8')) as HubConfig;
+const cfg = JSON.parse(readFileSync(join(CHECKOUT, 'config', 'agents.json'), 'utf8')) as HubConfig;
 const backendOf = new Map<Run['cli'], string>();
 for (const [id, backend] of Object.entries(cfg.backends)) {
 	const cli = AGENT_CLIS.find((c) => c === backend.cmd);
@@ -39,26 +37,8 @@ for (const [id, backend] of Object.entries(cfg.backends)) {
 cfg.defaults.allowedRoots = [root];
 writeFileSync(join(root, 'config', 'agents.json'), JSON.stringify(cfg));
 
-const env = {
-	...process.env,
-	AGENT_HUB_HOME: root,
-	AGENT_HUB_CONFIG: join(root, 'config', 'agents.json'),
-	AGENT_HUB_DB: join(root, 'hub.sqlite'),
-	AGENT_HUB_LOCK: join(root, 'hub.lock'),
-	AGENT_HUB_SUPERVISED_DIR: root,
-	AGENT_HUB_VM_HOME: process.env.AGENT_HUB_VM_HOME ?? join(root, 'vm'),
-	AGENT_HUB_PORT: portArg,
-	AGENT_HUB_HOST: '127.0.0.1',
-	AGENT_HUB_URL: `http://127.0.0.1:${portArg}`,
-	AGENT_HUB_TOKEN: '',
-};
-const hubArgs = (...args: string[]) => [
-	...process.execArgv,
-	join(checkout, 'src', 'cli', 'hub.ts'),
-	...args,
-];
-for (const cli of AGENT_CLIS)
-	execFileSync(process.execPath, hubArgs('--allow-unattended', cli), { cwd: root, env });
+const { env, command: hubCommand, startHub } = hubIn(root, portArg);
+for (const cli of AGENT_CLIS) hubCommand('--allow-unattended', cli);
 
 const repos = TASKS.map((cli, i) => {
 	const repo = join(root, `repo-${i}-${cli}`);
@@ -71,24 +51,6 @@ const repos = TASKS.map((cli, i) => {
 	return repo;
 });
 
-const log = createWriteStream(join(root, 'hub.log'));
-async function startHub() {
-	const hub = spawn(process.execPath, hubArgs('--http'), { cwd: root, env });
-	hub.stderr.pipe(log, { end: false });
-	hub.stdout.pipe(log, { end: false });
-	for (let left = 60; left > 0; left--) {
-		await pause(500);
-		const client = new Client({ name: 'queue-golden', version: '1.0.0' });
-		const transport = new StreamableHTTPClientTransport(new URL(`${env.AGENT_HUB_URL}/mcp`));
-		const connected = await client.connect(transport).then(
-			() => true,
-			() => false,
-		);
-		if (connected) return { hub, client };
-	}
-	hub.kill();
-	throw new Error('The hub did not start.');
-}
 let { hub, client } = await startHub();
 
 const db = new DatabaseSync(env.AGENT_HUB_DB, { readOnly: true, timeout: 5000 });
@@ -127,20 +89,6 @@ const delegate = async (cli: Run['cli'], repo: string, command: string) => {
 	);
 	return reply.structuredContent as Envelope;
 };
-/** State and changes of a task when it ends, as an MCP client sees them. */
-const endOf = async (taskId: string) => {
-	const until = Date.now() + GIVE_UP_MS;
-	for (;;) {
-		const { structuredContent } = await client.callTool({
-			name: 'task_inspect',
-			arguments: { task_id: taskId, include_diff: true },
-		});
-		const { state, diff } = structuredContent as { state: string; diff?: { rawDiff: string } };
-		if ((state !== 'working' && state !== 'submitted') || Date.now() > until)
-			return { state, diff: diff?.rawDiff ?? '' };
-		await pause(1000);
-	}
-};
 
 const startedAt = Date.now();
 let early = 0;
@@ -148,7 +96,7 @@ const ends = await Promise.all(
 	TASKS.map(async (cli, i) => {
 		const first = await delegate(cli, repos[i], `echo work-${i} > w.txt`);
 		if (first.status === 'working') early += 1;
-		return endOf(first.taskId);
+		return endOf(client, first.taskId, WAIT);
 	}),
 );
 const seconds = Math.round((Date.now() - startedAt) / 1000);
@@ -157,10 +105,10 @@ const good = ends.filter(
 		(state === 'completed' || state === 'input-required') && diff.includes(`+work-${i}`),
 ).length;
 
-execFileSync(process.execPath, hubArgs('--forbid-unattended', 'claude'), { cwd: root, env });
+hubCommand('--forbid-unattended', 'claude');
 const asked = await delegate('claude', repos[0], 'echo consent > w.txt');
-execFileSync(process.execPath, hubArgs('--allow-unattended', 'claude'), { cwd: root, env });
-const consent = await endOf(asked.taskId);
+hubCommand('--allow-unattended', 'claude');
+const consent = await endOf(client, asked.taskId, WAIT);
 
 const lost = delegate('pi', repos[3], 'echo crash > w.txt; sleep 15').catch(() => null);
 let left: { task: string; run: string } | undefined;
@@ -178,7 +126,7 @@ hub.kill('SIGKILL');
 await client.close().catch(() => {});
 await lost;
 ({ hub, client } = await startHub());
-const crash = await endOf(left.task);
+const crash = await endOf(client, left.task, WAIT);
 clearInterval(watch);
 
 const runs = db.prepare('SELECT cli, state, failure, attempt FROM runs ORDER BY rowid').all();

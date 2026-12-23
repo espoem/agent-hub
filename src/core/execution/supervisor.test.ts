@@ -103,6 +103,25 @@ test('a VM that cannot be made makes the run wait, not fail', async () => {
 	assert.equal(trace.needsUser, false);
 });
 
+test('a computer that slept gives its VM the full time to answer again', async () => {
+	const db = new DatabaseSync(':memory:');
+	db.exec(EXECUTION_DDL);
+	insertRun(db, run);
+	const place = fakePlace({});
+	const look = place.observe;
+	let looks = 0;
+	place.observe = async (of) => {
+		const seen = await look(of);
+		looks = seen.agent === 'alive' ? looks + 1 : 0;
+		if (looks === 1) return { ...seen, checkpointDue: false };
+		return looks > 1 && looks < 10 ? { ...seen, place: 'stopped', agent: 'not_started' } : seen;
+	};
+	// The pause after the first look is the sleep. It is longer than the time in which the hub gives up.
+	const limits = { pollMs: 300, longPauseMs: 1, giveUpMs: 200 };
+	const end = await supervise(db, place, run.id, undefined, undefined, limits);
+	assert.equal(end.state, 'completed');
+});
+
 test('copies that fail during work do not stop a healthy agent', async () => {
 	const { end, trace } = await finish({ save: 9 });
 	assert.equal(end.state, 'completed');

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+	utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -156,6 +164,31 @@ test('a snapshot holds what is in the folder now and changes nothing of the user
 	git(repo, 'commit', '-qam', 'two');
 	rmSync(join(repo, 'sub'), { recursive: true });
 	assert.equal((await snapshot(repo)).commit, git(repo, 'rev-parse', 'HEAD'));
+});
+
+test('a snapshot keeps the files that a sparse checkout leaves out', async () => {
+	const repo = repository('sparse');
+	git(repo, 'sparse-checkout', 'set', '--no-cone', '/sub/');
+	assert.equal(existsSync(join(repo, 'a.txt')), false);
+	mkdirSync(join(repo, 'sub'), { recursive: true });
+	writeFileSync(join(repo, 'sub', 'new.txt'), 'n\n');
+	const { commit } = await snapshot(repo);
+	assert.equal(git(repo, 'diff', '--name-only', 'HEAD', commit), 'sub/new.txt');
+});
+
+test('a snapshot sees a change that git could mistake for an unchanged file', async () => {
+	const repo = repository('same-time');
+	const file = join(repo, 'a.txt');
+	// Same size and same time: only the age of the index tells git to read the file.
+	const time = new Date('2026-01-01T00:00:00Z');
+	git(repo, 'config', 'core.trustctime', 'false');
+	utimesSync(file, time, time);
+	git(repo, 'add', 'a.txt');
+	utimesSync(join(repo, '.git', 'index'), time, time);
+	writeFileSync(file, 'new\n');
+	utimesSync(file, time, time);
+	const { commit } = await snapshot(repo);
+	assert.equal(git(repo, 'show', `${commit}:a.txt`), 'new');
 });
 
 test('work of a run replaces what an earlier run left in the worktree', async () => {
