@@ -100,6 +100,28 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 
 ---
 
+### Working in the terminal yourself (`safe-<cli>`)
+
+Start `safe-claude`, `safe-opencode`, `safe-pi`, `safe-copilot`, or `safe-agy` in a project instead of the CLI itself. The arguments stay the same. The hub does not have to run.
+
+```bash
+mise install                    # cplt and srt in the pinned versions
+npm run build && npm link       # puts the commands on PATH
+cd ~/dev/my-project && safe-claude
+```
+
+- Before each start the launcher tests that the sandbox really refuses a write outside the project, the key folder, and a direct connection. It uses cplt, then srt. When neither passes, the CLI does not start.
+- The agent writes to the project, its git folder, the CLI's own data, and temporary and cache folders. Git hooks are closed to it.
+- `~/.agent-hub/supervised-runs.jsonl` keeps the session id, CLI, folder, sandbox, and commit of each run, also after Ctrl-C.
+- At the end the launcher lists the hooks, skills, and settings that changed during the run. Check them before the next start.
+- Commands that manage the CLI, such as `claude mcp list` or `claude auth login`, belong to the CLI itself, not to the launcher.
+
+The optional `~/.agent-hub/supervised.json` opens paths for reading and local ports for all supervised runs. Do not open folders with keys. A CLI whose extensions or linked settings lie elsewhere needs them here, otherwise it reports `EPERM`. Local ports work under cplt only.
+
+```json
+{ "allowRead": ["~/.agents", "~/dev/my-extension"], "localPorts": [3000] }
+```
+
 ## 5. Safe Code Edits (Worktree, Gate, and Hunk Review)
 
 1. Dispatch a task in the **`implementer`** role (or enable isolation + approval).

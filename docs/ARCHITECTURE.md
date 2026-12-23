@@ -89,6 +89,7 @@ flowchart TB
 | `src/core/laneCheck.ts` | Disjoint **Lane Ownership** planner (`plan`), post-lane immutable base-commit diff auditor (`audit`), and anti-parallelism stop-check enforcement (`bugfix`, `sequential_plan`). |
 | `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
 | `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
+| `src/core/safeLaunch.ts` | Supervised runs without the hub (`safe-<cli>`): tests cplt, then srt, starts the CLI with an explicit session id and limits, writes `supervised-runs.jsonl`, and reports changed hooks, skills, and settings. See [ADR-0010](adr/0010-supervised-runs-in-a-tested-sandbox.md). |
 | `src/core/dag.ts` | Kahn topological planner, parallel waves, pre-spawn `lane-check`, **High-Risk Triggers**, shared memory propagation, and worktree rollback on failure. |
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + private/reserved/metadata blocking), deadline-bounded DNS resolution, Agent Card probing, and remote delegation with local fallback. |
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |

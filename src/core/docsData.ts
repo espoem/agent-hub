@@ -774,6 +774,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			},
 		],
 		tips: [
+			'For your own work in the terminal, start `safe-claude`, `safe-opencode`, `safe-pi`, `safe-copilot`, or `safe-agy`. The CLI runs in cplt or srt after a live test, and its session id is kept in `supervised-runs.jsonl`.',
 			'Click Probe Backends to check PATH live and see exactly which sandbox backends are ready on your machine.',
 		],
 	},

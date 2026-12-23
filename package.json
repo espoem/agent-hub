@@ -3,7 +3,13 @@
 	"version": "2.0.0",
 	"private": true,
 	"bin": {
-		"agent-hub": "./dist-server/cli.mjs"
+		"agent-hub": "./dist-server/cli.mjs",
+		"safe-agent": "./dist-server/safe-agent.mjs",
+		"safe-agy": "./dist-server/safe-agent.mjs",
+		"safe-claude": "./dist-server/safe-agent.mjs",
+		"safe-copilot": "./dist-server/safe-agent.mjs",
+		"safe-opencode": "./dist-server/safe-agent.mjs",
+		"safe-pi": "./dist-server/safe-agent.mjs"
 	},
 	"type": "module",
 	"scripts": {
