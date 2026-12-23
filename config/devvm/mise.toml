@@ -1,0 +1,12 @@
+# Tools in the image of the virtual machines of unattended runs. After a change run
+# "mise lock --platform linux-arm64,linux-x64" in this folder; the image takes only what mise.lock names.
+[settings]
+lockfile = true
+
+[tools]
+node = "24.24.0"
+claude = "2.1.353"
+opencode = "2.6.4"
+pi = "1.10.0"
+copilot = "1.0.129"
+agy = "1.6.3"

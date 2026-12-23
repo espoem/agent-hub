@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -17,7 +17,15 @@ import {
 import { toErrorMessage } from '../core/errors';
 import { importJournal } from '../core/execution/journal';
 import { listRuns } from '../core/execution/overview';
+import { buildImage, openDevvmHome } from '../core/execution/image';
 import { traceText } from '../core/execution/trace';
+import {
+	continueRun,
+	createRun,
+	prepareNext,
+	removeLeftVms,
+	RequestSchema,
+} from '../core/execution/unattended';
 import { buildOtlpTraceExport } from '../core/finops';
 import { listHarnessConfigs } from '../core/harnesses';
 import { loadMcpToolLock } from '../core/mcpToolLock';
@@ -68,6 +76,7 @@ type CliMode =
 	| 'stats'
 	| 'runs'
 	| 'trace'
+	| 'run-unattended'
 	| 'export-harness'
 	| 'sync-harnesses'
 	| 'sync-instructions'
@@ -89,6 +98,8 @@ interface CliOpts {
 	exportHarness: string | null;
 	runJobId: string | null;
 	traceRunId: string | null;
+	/** File with a request, or the id of a run to go on with. */
+	unattended: string | null;
 	checkpointContextId: string | null;
 	write: boolean;
 	ids?: string[];
@@ -103,6 +114,7 @@ const CLI_MODE_PRIORITY: ReadonlyArray<Exclude<CliMode, 'mcp'>> = [
 	'stats',
 	'runs',
 	'trace',
+	'run-unattended',
 	'sync-harnesses',
 	'sync-instructions',
 	'verify-chain',
@@ -133,6 +145,7 @@ function parseCliOpts(args: string[]): CliOpts {
 			stats: { type: 'boolean' },
 			runs: { type: 'boolean' },
 			trace: { type: 'string' },
+			'run-unattended': { type: 'string' },
 			'sync-harnesses': { type: 'boolean' },
 			'sync-instructions': { type: 'boolean' },
 			'verify-chain': { type: 'boolean' },
@@ -180,6 +193,7 @@ function parseCliOpts(args: string[]): CliOpts {
 		exportHarness: typeof values['export-harness'] === 'string' ? values['export-harness'] : null,
 		runJobId: typeof values['run-job'] === 'string' ? values['run-job'] : null,
 		traceRunId: typeof values.trace === 'string' ? values.trace : null,
+		unattended: typeof values['run-unattended'] === 'string' ? values['run-unattended'] : null,
 		checkpointContextId:
 			typeof values['create-checkpoint'] === 'string' ? values['create-checkpoint'] : null,
 		write: Boolean(values.write),
@@ -255,6 +269,24 @@ async function main(): Promise<void> {
 				`${JSON.stringify({ ...listRuns(store.db, 20), unreadable }, null, 2)}\n`,
 			);
 			return shutdown(0);
+		}
+		case 'run-unattended': {
+			const home = openDevvmHome(hubPaths.vmHome);
+			const asked = opts.unattended ?? '';
+			const known = store.db.prepare('SELECT 1 FROM runs WHERE id = ?').get(asked);
+			await buildImage(home, hubPaths.vmHome);
+			const left = await removeLeftVms(store.db, home);
+			for (const vm of left.kept) process.stderr.write(`Kept ${vm}, it may hold unsaved work.\n`);
+			const id = known
+				? asked
+				: createRun(store.db, home, RequestSchema.parse(JSON.parse(readFileSync(asked, 'utf8'))));
+			process.stderr.write(`Run ${id}\n`);
+			const run = await continueRun(store.db, home, id, (action, ms, _run, error) => {
+				process.stderr.write(`${action} ${(ms / 1000).toFixed(1)} s${error ? ` ${error}` : ''}\n`);
+			});
+			process.stdout.write(`${traceText(store.db, id)}\n`);
+			await prepareNext(store.db, home);
+			return shutdown(run.state === 'completed' ? 0 : 1);
 		}
 		case 'trace': {
 			process.stdout.write(`${traceText(store.db, opts.traceRunId ?? '')}\n`);

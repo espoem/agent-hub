@@ -26,6 +26,7 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | `AGENT_HUB_ALLOWED_HOSTS` | *(empty)* | Comma-separated exact `host[:port]` allowlist for non-loopback deployments. Wildcard binds (`0.0.0.0`/`::`) add no hosts; Cloud Run/LAN operators must set the exact ingress Host here or via `APP_URL` (a warning is logged when neither is set). |
 | `AGENT_HUB_ALLOWED_ORIGINS` | *(empty)* | Comma-separated exact browser Origins admitted by the perimeter and exact-match CORS (no wildcard, no credentials). `Origin: null` is limited to GET/HEAD of `/mcp-app.html` and `/assets/*`. |
 | `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Path to the SQLite WAL database. |
+| `AGENT_HUB_VM_HOME` | `~/.agent-hub/vm` | Virtual machines of unattended runs, their image, saved sessions, and output. Keep the path short: sockets below it may have at most 104 characters. |
 | `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
 | `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
 | `OPENCODE_PASSWORD` | *(empty)* | Only for a backend with a `warm` section, which the bundled config no longer has. Shared password for the `opencode` warm daemon on `127.0.0.1:4096` (`OPENCODE_SERVER_PASSWORD` is the legacy alias). `opencode serve` always requires one: without it, the server generates a random password that the hub cannot relay (it spawns the daemon with ignored stdio), so sandboxed clients fail with `requires a password`. Set any strong random value (e.g. `openssl rand -hex 32`) for such a backend, then restart the daemon. |
@@ -279,6 +280,16 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
   1. Resolve conflicting hunks in the UI via selective approval or reject the older patch. A patch that does not apply stays pending with its worktree, so it can be approved again once the conflict is gone.
   2. Clean up orphaned worktrees left by a crash using `git worktree prune`.
 - **Prevention**: Keep `abortOnFailure: true` enabled on DAG runs and shut down the server cleanly with `SIGTERM`.
+
+### [P2] An Unattended Run Failed or Its Virtual Machine Stayed
+
+- **Symptoms**: `--run-unattended` ends with `failed` or prints `Kept <name>, it may hold unsaved work.`
+- **Diagnostics**: `npm run hub -- --trace <run>` prints every step with its error and says whether the run needs you. The output of each attempt is in `~/.agent-hub/vm/saves/<run>.<attempt>.log`, that of the checks in `<run>.<attempt>.verify.log`.
+- **Remediation**:
+  1. Look at the saved work: `git log refs/agent-hub/runs/<run>` in the repository of the run.
+  2. If the hub or the computer stopped in the middle, run `npm run hub -- --run-unattended <run>` with the id of the run.
+  3. A virtual machine that stopped answering ends its run with `place_unavailable` and stays. Its work since the last checkpoint is only on its disk. Copy what you need before you delete it.
+  4. If devvm or Lima is missing, run `mise install` in the hub's folder.
 
 ### [P3] Unreachable Federated A2A Peer or Auth Failure (401 / Timeout)
 - **Symptoms**: Peer probe (`POST /api/federation/peers/:id/probe`) reports `unreachable` or HTTP 401; federated tasks fall back to local execution.

@@ -645,5 +645,235 @@
 				"do": "ask"
 			}
 		}
+	],
+	"commands": [
+		{
+			"cli": "claude",
+			"resume": false,
+			"then": [
+				"claude",
+				"--print",
+				"--session-id",
+				"S",
+				"--model",
+				"p/m-1",
+				"--effort",
+				"low",
+				"--permission-mode",
+				"dontAsk",
+				"--allowedTools",
+				"Bash,Edit,Write",
+				"--setting-sources",
+				"user,project",
+				"--strict-mcp-config",
+				"--mcp-config",
+				"{\"mcpServers\":{}}",
+				"--output-format",
+				"text",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "claude",
+			"resume": true,
+			"then": [
+				"claude",
+				"--print",
+				"--resume",
+				"S",
+				"--model",
+				"p/m-1",
+				"--effort",
+				"low",
+				"--permission-mode",
+				"dontAsk",
+				"--allowedTools",
+				"Bash,Edit,Write",
+				"--setting-sources",
+				"user,project",
+				"--strict-mcp-config",
+				"--mcp-config",
+				"{\"mcpServers\":{}}",
+				"--output-format",
+				"text",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "opencode",
+			"resume": false,
+			"then": [
+				"opencode",
+				"run",
+				"--standalone",
+				"--session",
+				"S",
+				"--model",
+				"p/m-1#low",
+				"--agent",
+				"build",
+				"--auto",
+				"--format",
+				"default",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "opencode",
+			"resume": true,
+			"then": [
+				"opencode",
+				"run",
+				"--standalone",
+				"--session",
+				"S",
+				"--model",
+				"p/m-1#low",
+				"--agent",
+				"build",
+				"--auto",
+				"--format",
+				"default",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "pi",
+			"resume": false,
+			"then": [
+				"pi",
+				"--print",
+				"--session-id",
+				"S",
+				"--provider",
+				"p",
+				"--model",
+				"m-1",
+				"--thinking",
+				"low",
+				"--tools",
+				"read,bash,edit,write",
+				"--no-extensions",
+				"--no-mcp",
+				"--approve",
+				"--mode",
+				"text",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "pi",
+			"resume": true,
+			"then": [
+				"pi",
+				"--print",
+				"--session-id",
+				"S",
+				"--provider",
+				"p",
+				"--model",
+				"m-1",
+				"--thinking",
+				"low",
+				"--tools",
+				"read,bash,edit,write",
+				"--no-extensions",
+				"--no-mcp",
+				"--approve",
+				"--mode",
+				"text",
+				"--",
+				"P"
+			]
+		},
+		{
+			"cli": "copilot",
+			"resume": false,
+			"then": [
+				"copilot",
+				"--no-ask-user",
+				"--no-auto-update",
+				"--bash-env=on",
+				"--allow-all",
+				"--model",
+				"p/m-1",
+				"--reasoning-effort",
+				"low",
+				"--output-format",
+				"json",
+				"--session-id",
+				"S",
+				"--prompt=P"
+			]
+		},
+		{
+			"cli": "agy",
+			"resume": false,
+			"then": [
+				"agy",
+				"--no-server",
+				"--model",
+				"p/m-1",
+				"--effort",
+				"low",
+				"--mode",
+				"accept-edits",
+				"--dangerously-skip-permissions",
+				"--print-timeout",
+				"0s",
+				"--output-format",
+				"stream-json",
+				"--conversation",
+				"S",
+				"--print=P"
+			]
+		},
+		{
+			"cli": "copilot",
+			"resume": true,
+			"then": [
+				"copilot",
+				"--no-ask-user",
+				"--no-auto-update",
+				"--bash-env=on",
+				"--allow-all",
+				"--model",
+				"p/m-1",
+				"--reasoning-effort",
+				"low",
+				"--output-format",
+				"json",
+				"--session-id",
+				"S",
+				"--prompt=P"
+			]
+		},
+		{
+			"cli": "agy",
+			"resume": true,
+			"then": [
+				"agy",
+				"--no-server",
+				"--model",
+				"p/m-1",
+				"--effort",
+				"low",
+				"--mode",
+				"accept-edits",
+				"--dangerously-skip-permissions",
+				"--print-timeout",
+				"0s",
+				"--output-format",
+				"stream-json",
+				"--conversation",
+				"S",
+				"--print=P"
+			]
+		}
 	]
 }
