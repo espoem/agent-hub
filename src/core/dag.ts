@@ -381,7 +381,7 @@ export async function executeDagPlan(
 						tier: nodeRouting.tier ?? undefined,
 						domain: nodeRouting.domain ?? undefined,
 						routingDecision: nodeRouting,
-						isolate: spec.isolate ?? false,
+						isolate: spec.isolate,
 						requireApproval: spec.requireApproval ?? false,
 						sandbox: spec.sandbox,
 					});
@@ -481,6 +481,9 @@ export async function executeDagPlan(
 							outputPreview: res.text.slice(0, 320),
 							changedFiles: res.changedFiles ?? [],
 							...(spec.owns?.length ? { owns: spec.owns } : {}),
+							...(res.workspace && res.workspace.mode !== 'virtual'
+								? { workDir: res.workspace.workDir }
+								: {}),
 						},
 						fullText: res.text,
 						diff: res.diff ?? '',
@@ -569,13 +572,20 @@ export async function executeDagPlan(
 	const integratorText = plan.integratorNodeId
 		? completedOutputs.get(plan.integratorNodeId)
 		: undefined;
-	const synthesizedOutput =
+	const unapplied = nodeResults.filter((r) => r.workDir && r.changedFiles.length > 0);
+	const synthesizedOutput = [
 		integratorText
-		|| nodeResults
-			.filter((r) => r.status === 'completed')
-			.map((r) => `## ${r.title} (${r.nodeId})\n${r.outputPreview}`)
-			.join('\n\n')
-		|| 'DAG did not complete without errors.';
+			|| nodeResults
+				.filter((r) => r.status === 'completed')
+				.map((r) => `## ${r.title} (${r.nodeId})\n${r.outputPreview}`)
+				.join('\n\n')
+			|| 'DAG did not complete without errors.',
+		...(unapplied.length > 0
+			? [
+					`Changes are not applied yet: ${unapplied.map((r) => `${r.nodeId} in ${r.workDir}`).join(', ')}`,
+				]
+			: []),
+	].join('\n\n');
 
 	let highRiskEvaluation: HighRiskEvaluation | undefined;
 	if (!aborted && !hadFailure) {

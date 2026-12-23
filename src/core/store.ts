@@ -880,7 +880,6 @@ export class HubStore {
       END;
     `);
 		this.#db = db;
-		this.recoverStaleRunningWorkerRuns();
 		this.pruneWorkerRuns();
 		this.seedDefaultBudgetsIfEmpty();
 		this.seedDefaultPoliciesIfEmpty();
@@ -4339,7 +4338,10 @@ export class HubStore {
 		return Number(row?.cnt ?? 0);
 	}
 
-	/** Marks orphaned `'running'` worker runs from an interrupted daemon process as `'failed'`. */
+	/**
+	 * Marks `'running'` worker runs left by an interrupted daemon as `'failed'`. Only for the holder of the
+	 * daemon lock: any other process that opens the database would end the runs of a living daemon.
+	 */
 	recoverStaleRunningWorkerRuns(): number {
 		const info = this.db
 			.prepare(`

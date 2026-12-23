@@ -372,8 +372,7 @@ async function main(): Promise<void> {
 			}
 			const scheduler = new CronScheduler(store, async (j) => {
 				const cfg = loadConfig();
-				// Scheduled jobs run in place: isolating then cleaning up the
-				// workspace silently discarded the job's writes.
+				// In place only a read-only role may run; a writing one ends with the reason.
 				const res = await runTaskWithIsolation(cfg, {
 					role: j.role,
 					prompt: j.prompt,
@@ -424,6 +423,7 @@ async function main(): Promise<void> {
 				return shutdown(0);
 			}
 			releaseLock = lock.release;
+			store.recoverStaleRunningWorkerRuns();
 			process.on('exit', () => lock.release());
 
 			const app = express();

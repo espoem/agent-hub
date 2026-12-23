@@ -535,7 +535,12 @@ export function createAgentHubMcpServer(
 				role: z.string().optional().describe('Optional role profile override.'),
 				context_id: z.string().optional().describe('Shared context/thread identifier.'),
 				cwd: z.string().optional().describe('Target workspace directory.'),
-				isolate: z.boolean().optional().describe('Run code edits inside an isolated worktree.'),
+				isolate: z
+					.boolean()
+					.optional()
+					.describe(
+						'Work in an isolated git worktree and sandbox. Writing roles always do; false is refused for them.',
+					),
 				require_approval: z.boolean().optional().describe('Require human patch approval.'),
 				auto_verify: z
 					.boolean()
@@ -684,7 +689,12 @@ export function createAgentHubMcpServer(
 					.array(z.string())
 					.optional()
 					.describe('Memory decision IDs passed in decision_context mode'),
-				isolate: z.boolean().optional().describe('Run in an isolated git worktree + OS sandbox'),
+				isolate: z
+					.boolean()
+					.optional()
+					.describe(
+						'Work in an isolated git worktree and sandbox. Writing roles always do; false is refused for them.',
+					),
 				require_approval: z
 					.boolean()
 					.optional()

@@ -552,7 +552,8 @@ export function detectHarnessBillingMode(
 
 const ANTIGRAVITY_FORBIDDEN_ENV_RE =
 	/(?:^|_)(?:oauth_token|google_oauth|antigravity_oauth|antigravity_proxy|token_proxy|raw_proxy)(?:$|_)/i;
-const ANTIGRAVITY_FORBIDDEN_ARG_RE = /^--(?:oauth-token|token-proxy|raw-proxy|proxy-mode)(?:=|$)/i;
+const ANTIGRAVITY_FORBIDDEN_ARG_RE =
+	/^--(?:oauth-token|token-proxy|raw-proxy|proxy-mode|dangerously-skip-permissions)(?:=|$)/i;
 
 /**
  * Verifies that an Antigravity agent invokes the unmodified official `agy` binary
@@ -571,7 +572,7 @@ export function isOfficialAntigravityBinary(cmd?: string): boolean {
  * non-official binary, raw model proxy repurposing, or OAuth token extraction/shims.
  */
 export function detectAntigravityClause6Violation(
-	cfg: Pick<ExecutorBackendConfig, 'type' | 'cmd' | 'args' | 'env'>,
+	cfg: Pick<ExecutorBackendConfig, 'type' | 'cmd' | 'args' | 'readOnlyArgs' | 'writeArgs' | 'env'>,
 ): { message: string; remediation: string } | null {
 	if (cfg.type !== 'cli') {
 		return {
@@ -599,10 +600,12 @@ export function detectAntigravityClause6Violation(
 		};
 	}
 
-	const badArgs = (cfg.args ?? []).filter((arg) => ANTIGRAVITY_FORBIDDEN_ARG_RE.test(arg));
+	const badArgs = [cfg.args, cfg.readOnlyArgs, cfg.writeArgs]
+		.flatMap((args) => args ?? [])
+		.filter((arg) => ANTIGRAVITY_FORBIDDEN_ARG_RE.test(arg));
 	if (badArgs.length > 0) {
 		return {
-			message: `Antigravity configuration contains disallowed proxy/token arguments (${badArgs.join(', ')}) violating Clause 6.`,
+			message: `Antigravity configuration contains disallowed arguments (${badArgs.join(', ')}) violating Clause 6.`,
 			remediation:
 				'Use only officially supported flags (e.g. agy -p "{prompt}" --output-format text).',
 		};

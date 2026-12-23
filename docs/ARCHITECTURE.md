@@ -85,7 +85,9 @@ flowchart TB
 | `src/core/contextFirewall.ts` | **Context Firewall** allowlist envelopes (`minimal_handoff`, `decision_log`, `blind_eval`), provenance scrubbing, **Compact Result Envelopes**, and **Escalation Payloads**. |
 | `src/core/nestingLease.ts` | Revocable bounded **Nesting Leases** (`max_depth: 5`, durable `orchestrator` gate, Ed25519 capability-token issuance/validation, SHA-256 token hashing) and cascading abort controllers. |
 | `src/core/taskService.ts` | Shared dispatch/review pipeline (`dispatchAndPersistTask`, `reviewPendingTaskPatch`), Routing Policy DSL, Test & Lint Gate, and selective hunk application across transports. |
-| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), **PoLL Jury** evaluation, **Working-Tree Invariance**, adaptive EWMA ordering, per-vendor FIFO queue, and Warm Pool. |
+| `src/core/runner.ts` | Strategy execution (`fallback`, `race`, `independent_review`, `blind_eval`), **PoLL Jury** evaluation, **Working-Tree Invariance**, adaptive EWMA ordering, per-vendor FIFO queue, Warm Pool, and the explicit start of every CLI run ([ADR-0009](adr/0009-explicit-and-contained-cli-runs.md)). |
+| `src/core/agentProcesses.ts` | Ends everything a run left behind, also in other process groups, when the run or the hub ends. |
+| `src/core/agentGit.ts` | Runs git on folders an agent could write to without starting hooks, monitors, or filters defined there. |
 | `src/core/laneCheck.ts` | Disjoint **Lane Ownership** planner (`plan`), post-lane immutable base-commit diff auditor (`audit`), and anti-parallelism stop-check enforcement (`bugfix`, `sequential_plan`). |
 | `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
 | `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |

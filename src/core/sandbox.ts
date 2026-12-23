@@ -12,10 +12,12 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join, resolve, sep } from 'node:path';
+import { basename, delimiter, join, resolve, sep } from 'node:path';
 import picomatch from 'picomatch';
 import which from 'which';
 import { z } from 'zod';
+import { agentGitEnv } from './agentGit';
+import { getPackageRoot } from './daemon';
 import {
 	hubCreatedHeavySymlinks,
 	normalizeGlob,
@@ -40,6 +42,11 @@ import type {
 } from './types';
 
 const WS_ROOT = join(tmpdir(), 'agent-hub-ws');
+
+/** Whether the hub created this folder for one run, so nothing of the user works there. */
+export function isHubWorkspace(dir: string): boolean {
+	return safeRealpath(dir).startsWith(join(safeRealpath(WS_ROOT), 'ws-'));
+}
 const SKIP_CLONE_DIRS = new Set([
 	'node_modules',
 	'.venv',
@@ -257,9 +264,16 @@ interface SyncResult {
 	stderr: string;
 }
 
-function runSync(cmd: string, args: string[], cwd: string, input?: string): SyncResult {
+function runSync(
+	cmd: string,
+	args: string[],
+	cwd: string,
+	input?: string,
+	env: NodeJS.ProcessEnv = process.env,
+): SyncResult {
 	const res = spawnSync(cmd, args, {
 		cwd,
+		env,
 		input,
 		encoding: 'utf8',
 		maxBuffer: 20 * 1024 * 1024,
@@ -318,7 +332,13 @@ export function prepareWorkspace(
 	const workDir = mkdtempSync(join(WS_ROOT, 'ws-'));
 
 	if (mode === 'worktree' && gitRoot) {
-		const add = runSync('git', ['worktree', 'add', '--detach', workDir, 'HEAD'], gitRoot);
+		const add = runSync(
+			'git',
+			['worktree', 'add', '--detach', workDir, 'HEAD'],
+			gitRoot,
+			undefined,
+			agentGitEnv(gitRoot),
+		);
 		if (!add.ok) {
 			throw new Error(`Failed to create git worktree: ${add.stderr.trim()}`);
 		}
@@ -406,22 +426,18 @@ export function collectWorkspaceDiff(ws: WorkspaceHandle | null): {
 	const heavySymlinks = hubCreatedHeavySymlinks(ws.workDir);
 	const excludes = heavySymlinks.map((name) => `:(exclude)${name}`);
 	const tail = excludes.length ? ['--', ...excludes] : [];
-	runSync('git', ['add', '-N', '.', ...tail], ws.workDir);
-	const diffRes = runSync(
-		'git',
-		['-c', 'core.quotepath=false', 'diff', '--binary', baseRef, ...tail],
-		ws.workDir,
-	);
-	const namesRes = runSync(
-		'git',
-		['-c', 'core.quotepath=false', 'diff', '--no-renames', '--name-only', '-z', baseRef, ...tail],
-		ws.workDir,
-	);
-	const untrackedRes = runSync(
-		'git',
-		['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
-		ws.workDir,
-	);
+	const env = agentGitEnv(ws.workDir);
+	const git = (...args: string[]) =>
+		runSync('git', ['-c', 'core.quotepath=false', ...args], ws.workDir, undefined, env);
+	const diffArgs = ['diff', '--no-ext-diff', '--no-textconv'];
+	git('add', '-N', '.', ...tail);
+	const diffRes = git(...diffArgs, '--binary', baseRef, ...tail);
+	const namesRes = git(...diffArgs, '--no-renames', '--name-only', '-z', baseRef, ...tail);
+	const untrackedRes = git('ls-files', '--others', '--exclude-standard', '-z');
+	const failed = [diffRes, namesRes, untrackedRes].find((r) => !r.ok);
+	if (failed) {
+		throw new Error(`Changes in ${ws.workDir} could not be read: ${failed.stderr.trim()}`);
+	}
 	const changedFiles = [
 		...new Set(
 			[...namesRes.stdout.split('\0'), ...untrackedRes.stdout.split('\0')]
@@ -869,7 +885,17 @@ function resolveBinary(binary: string): string | null {
 	if (binary.startsWith('/')) {
 		return existsSync(binary) ? binary : null;
 	}
-	return which.sync(binary, { nothrow: true });
+	const found = which.sync(binary, { nothrow: true });
+	const program = found && realpathSync(found);
+	if (!program || basename(program) !== 'mise') return found;
+	// A mise shim picks the version by the current folder, so in the workspace of another repository it finds
+	// none. Ask for the program that the hub itself pins.
+	const res = spawnSync(program, ['which', binary], {
+		cwd: getPackageRoot(),
+		encoding: 'utf8',
+		timeout: 5_000,
+	});
+	return res.status === 0 ? res.stdout.trim() || null : null;
 }
 
 const SANDBOX_PROBE_CACHE_TTL_MS = 30_000;
@@ -1076,7 +1102,7 @@ export function wrapWithSandbox(
 			writeFileSync(settingsPath, `${JSON.stringify(settingsObj, null, 2)}\n`, 'utf8');
 		}
 		return {
-			cmd: cfg.srt.binaryPath,
+			cmd: resolveBinary(cfg.srt.binaryPath) ?? cfg.srt.binaryPath,
 			args: ['--settings', settingsPath, '--', cmd, ...args],
 			sandboxUsed: 'srt',
 			networkQuarantine: netMode,
@@ -1092,7 +1118,7 @@ export function wrapWithSandbox(
 
 	if (chosen === 'microsandbox') {
 		return {
-			cmd: cfg.microsandbox.binaryPath,
+			cmd: resolveBinary(cfg.microsandbox.binaryPath) ?? cfg.microsandbox.binaryPath,
 			args: buildMicrosandboxArgs(opts.workDir, cmd, args, opts.networkPolicy, cfg.microsandbox),
 			sandboxUsed: 'microsandbox',
 			networkQuarantine: netMode,
@@ -1180,7 +1206,7 @@ export function previewSandboxInvocation(opts: {
 		const p = probeMap.get(opts.mode);
 		if (p && !p.available) {
 			warnings.push(
-				`Binary "${p.binary}" was not found in PATH on this host — live execution will fall back to "none" or another backend.`,
+				`Binary "${p.binary}" was not found in PATH on this host — a run that needs isolation will be refused.`,
 			);
 		}
 		if (p && !p.enabled) {
@@ -1188,7 +1214,7 @@ export function previewSandboxInvocation(opts: {
 		}
 	} else if (opts.mode === 'auto' && targetBackend === 'none') {
 		warnings.push(
-			'No preferred sandbox backend (srt, msb, bwrap, seatbelt, docker, podman) is currently installed in PATH.',
+			'No preferred sandbox backend (srt, msb, bwrap, seatbelt, docker, podman) is currently installed in PATH — a run that needs isolation will be refused.',
 		);
 	}
 
@@ -1311,6 +1337,8 @@ export function runVerificationGate(
 		timeoutMs?: number;
 		virtualMode?: boolean;
 		retried?: boolean;
+		sandbox?: SandboxMode;
+		sandboxConfig?: Partial<SandboxRuntimeConfig> | null;
 	} = {},
 ): VerificationGateReport {
 	const wantedChecks = (opts.checks ?? ['lint', 'test']).filter(
@@ -1334,15 +1362,39 @@ export function runVerificationGate(
 	const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 45_000, 3_000), 120_000);
 	const checks: VerificationCheckResult[] = [];
 
+	// The scripts and everything they load were written by the agent, so they get its limits too. The shared
+	// node_modules link leads outside the workspace, and test runners keep their cache there.
+	const modules = join(workDir, 'node_modules');
+	const cache = existsSync(modules) ? [join(realpathSync(modules), '.cache')] : [];
+
 	for (const checkName of wantedChecks) {
 		const started = Date.now();
-		const res = spawnSync('npm', ['run', checkName], {
+		const wrapped = wrapWithSandbox('npm', ['run', checkName], {
+			workDir,
+			sandbox: opts.sandbox,
+			allowWriteDirs: cache,
+			allowLocalBinding: true,
+			networkPolicy: { mode: 'localhost-only' },
+			sandboxConfig: opts.sandboxConfig,
+		});
+		if (wrapped.sandboxUsed === 'none') {
+			checks.push({
+				name: checkName,
+				ok: false,
+				durationMs: 0,
+				summary: 'Not run: no sandbox is available for code written by an agent.',
+				outputTail: '',
+			});
+			continue;
+		}
+		const res = spawnSync(wrapped.cmd, wrapped.args, {
 			cwd: workDir,
 			encoding: 'utf8',
 			timeout: timeoutMs,
 			maxBuffer: 4 * 1024 * 1024,
 			shell: false,
 		});
+		wrapped.cleanup?.();
 		const durationMs = Date.now() - started;
 		const ok = res.status === 0;
 		const combined = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();

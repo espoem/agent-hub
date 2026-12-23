@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { agentGitEnv } from './agentGit';
 import { RUNTIME_IDS } from './errors';
 import {
 	DEFAULT_ORCHESTRATION_CONFIG,
@@ -31,6 +33,8 @@ export type DispatchInvariantErrorCode =
 	| 'invalid_route'
 	| 'read_only_write_conflict'
 	| 'duplicate_model_flag'
+	| 'missing_flag_template'
+	| 'inexact_model'
 	| 'no_valid_model_available'
 	| 'unknown_backend'
 	| 'invalid_backend_harness';
@@ -103,14 +107,46 @@ export function validateDispatchInvariants(input: ValidateDispatchInvariantsInpu
 	return { readOnly };
 }
 
-function hasModelFlag(args: string[] | undefined): boolean {
-	if (!args) return false;
-	return args.some((a) => a === '--model' || a === '-m' || a.startsWith('--model='));
+/** An id the CLI accepts for a new session. The hub knows it before the agent starts. */
+export async function newSessionId(
+	cfg: ExecutorBackendConfig,
+	runCli: (args: string[]) => Promise<string>,
+): Promise<string> {
+	if (cfg.sessionReserveArgs) {
+		const id = /"conversation_id":\s*"([\w-]+)"/.exec(await runCli(cfg.sessionReserveArgs))?.[1];
+		if (!id) throw new Error(`${cfg.cmd} did not reserve a session.`);
+		return id;
+	}
+	const id = randomUUID();
+	return cfg.sessionIdFormat === 'opencode' ? `ses_${id.replaceAll('-', '').slice(0, 26)}` : id;
 }
 
-/** Validates that a backend does not declare conflicting model flags in both `args` and `modelArgs`. */
+/** An exact model id. `auto` and short aliases let the CLI choose, so they are refused. */
+const MODEL_ID = /^(?!auto$)(?=.*[-/])[\w.:/-]+$/;
+
+function places(args: string[] | undefined, placeholder: string): boolean {
+	return Boolean(args?.some((a) => a.includes(placeholder)));
+}
+
+/** Fails when the backend cannot state something that would otherwise be left to a default of the CLI. */
 export function validateBackendFlagTemplates(backendId: string, cfg: ExecutorBackendConfig): void {
-	if (hasModelFlag(cfg.args) && hasModelFlag(cfg.modelArgs)) {
+	const missing = [
+		...(places(cfg.args, '{prompt}') || cfg.stdinPrompt ? [] : ['args with {prompt}']),
+		...(places(cfg.modelArgs, '{model}') ? [] : ['modelArgs with {model}']),
+		...(places(cfg.effortArgs, '{effort}') || places(cfg.modelArgs, '{effort}')
+			? []
+			: ['effortArgs with {effort}']),
+		...(cfg.readOnlyArgs?.length ? [] : ['readOnlyArgs']),
+		...(cfg.writeArgs?.length ? [] : ['writeArgs']),
+		...(places(cfg.sessionArgs, '{sessionId}') ? [] : ['sessionArgs with {sessionId}']),
+	];
+	if (missing.length > 0) {
+		throw new DispatchInvariantError(
+			'missing_flag_template',
+			`Backend "${backendId}" leaves a choice to its CLI, it needs: ${missing.join(', ')}.`,
+		);
+	}
+	if (cfg.args?.some((a) => a === '--model' || a === '-m' || a.startsWith('--model='))) {
 		throw new DispatchInvariantError(
 			'duplicate_model_flag',
 			`Backend "${backendId}" defines --model/-m in both args and modelArgs.`,
@@ -118,56 +154,60 @@ export function validateBackendFlagTemplates(backendId: string, cfg: ExecutorBac
 	}
 }
 
+export interface CliSession {
+	id: string;
+	/** `move`: it continues in another folder; `previousId` is what it was called there. */
+	start: 'new' | 'resume' | 'move';
+	previousId?: string;
+}
+
 export interface BuildBackendCliArgsInput {
 	backendId: string;
 	cfg: ExecutorBackendConfig;
 	prompt: string;
-	candidate?: Pick<ResolvedDispatchCandidate, 'model' | 'runtimeEffort'>;
-	sessionId?: string | null;
-	attachArgs?: string[];
-	readOnly?: boolean;
-	canNest?: boolean;
+	candidate: Pick<ResolvedDispatchCandidate, 'model' | 'runtimeEffort'>;
+	session: CliSession;
+	readOnly: boolean;
+	canNest: boolean;
 }
 
-/** Builds deterministic CLI arguments with declarative model, effort, readOnly, and MCP lockdown flags. */
+/** The whole command line of a run: model, effort, permissions and session are always stated. */
 export function buildBackendCliArgs(input: BuildBackendCliArgsInput): string[] {
-	const { backendId, cfg, prompt, candidate, sessionId, attachArgs, readOnly, canNest } = input;
+	const { backendId, cfg, prompt, candidate, session, readOnly, canNest } = input;
 	validateBackendFlagTemplates(backendId, cfg);
+	if (!MODEL_ID.test(candidate.model)) {
+		throw new DispatchInvariantError(
+			'inexact_model',
+			`Backend "${backendId}" needs an exact model id, got "${candidate.model}".`,
+		);
+	}
+	const prefix = cfg.modelPrefix ?? '';
+	const model = candidate.model.startsWith(prefix) ? candidate.model : prefix + candidate.model;
 
-	const rawArgs = (cfg.args ?? []).map((a) => (a === '{prompt}' ? prompt : a));
-	const injectedFlags: string[] = [];
+	const flags = [
+		...(cfg.modelArgs ?? []),
+		...(cfg.effortArgs ?? []),
+		...((readOnly ? cfg.readOnlyArgs : cfg.writeArgs) ?? []),
+		...(canNest ? [] : (cfg.disableMcpArgs ?? [])),
+		...((session.start === 'move' ? cfg.moveSessionArgs : undefined)
+			?? (session.start === 'new' ? undefined : cfg.resumeArgs)
+			?? cfg.sessionArgs
+			?? []),
+	].map((a) =>
+		a
+			.replace('{model}', () => model)
+			.replace('{effort}', () => candidate.runtimeEffort)
+			.replace('{previousSessionId}', () => session.previousId ?? session.id)
+			.replace('{sessionId}', () => session.id),
+	);
 
-	if (attachArgs?.length) {
-		injectedFlags.push(...attachArgs);
-	}
-	if (sessionId && Array.isArray(cfg.resumeArgs)) {
-		injectedFlags.push(...cfg.resumeArgs.map((a) => (a === '{sessionId}' ? sessionId : a)));
-	}
-	if (candidate) {
-		if (Array.isArray(cfg.modelArgs) && cfg.modelArgs.length > 0) {
-			const effectiveModel =
-				cfg.modelPrefix && !candidate.model.startsWith(cfg.modelPrefix)
-					? `${cfg.modelPrefix}${candidate.model}`
-					: candidate.model;
-			injectedFlags.push(...cfg.modelArgs.map((a) => a.replace('{model}', effectiveModel)));
-		}
-		if (Array.isArray(cfg.effortArgs) && cfg.effortArgs.length > 0 && candidate.runtimeEffort) {
-			injectedFlags.push(
-				...cfg.effortArgs.map((a) => a.replace('{effort}', candidate.runtimeEffort)),
-			);
-		}
-	}
-	if (readOnly && Array.isArray(cfg.readOnlyArgs) && cfg.readOnlyArgs.length > 0) {
-		injectedFlags.push(...cfg.readOnlyArgs);
-	}
-	if (!canNest && Array.isArray(cfg.disableMcpArgs) && cfg.disableMcpArgs.length > 0) {
-		injectedFlags.push(...cfg.disableMcpArgs);
-	}
-
-	if (cfg.cmd === 'opencode' && rawArgs[0] === 'run') {
-		return [rawArgs[0], ...injectedFlags, ...rawArgs.slice(1)];
-	}
-	return [...rawArgs, ...injectedFlags];
+	const args = cfg.args ?? [];
+	const end = args.includes('--') ? args.indexOf('--') : args.length;
+	return [
+		...args.slice(0, end).map((a) => a.replace('{prompt}', () => prompt)),
+		...flags,
+		...args.slice(end).map((a) => a.replace('{prompt}', () => prompt)),
+	];
 }
 
 /**
@@ -560,6 +600,7 @@ export function snapshotGitWorkingTree(cwd: string): GitStatusSnapshot {
 	try {
 		const out = execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all', '-z'], {
 			cwd,
+			env: agentGitEnv(cwd),
 			encoding: 'utf8',
 			timeout: 5000,
 			stdio: ['ignore', 'pipe', 'ignore'],

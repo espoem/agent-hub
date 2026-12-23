@@ -1,7 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { promisify } from 'node:util';
 import { stripProvenanceBanners } from './contextFirewall';
 import { toErrorMessage } from './errors';
 import { evaluatePredictiveQuota } from './finops';
@@ -9,7 +11,9 @@ import { DEFAULT_HARNESS_QUEUE_CONFIG, HarnessQueueManager } from './harnessQueu
 import {
 	buildApiReasoningPayload,
 	buildBackendCliArgs,
+	type CliSession,
 	DispatchInvariantError,
+	newSessionId,
 	probeLiveCatalogsWithFallback,
 	resolveBackendRuntime,
 	resolveDirectBackendCandidate,
@@ -23,12 +27,15 @@ import {
 	defaultLeaseRegistry,
 	MAX_NESTING_DEPTH,
 } from './nestingLease';
+import { isWritingRole } from './laneCheck';
 import { DEFAULT_ORCHESTRATION_CONFIG } from './orchestrationConfig';
 import { evaluateRoutingPolicy, rankAgentsAdaptive } from './policies';
+import { RUN_MARK, superviseAgent } from './agentProcesses';
 import { runBlindEvalPanel, runIndependentReview } from './reviewPanel';
 import {
 	cleanupWorkspace,
 	collectWorkspaceDiff,
+	isHubWorkspace,
 	prepareWorkspace,
 	runVerificationGate,
 	wrapWithSandbox,
@@ -65,6 +72,8 @@ import type {
 	WorkingTreeInvarianceResult,
 	WorkspaceHandle,
 } from './types';
+
+const execFileAsync = promisify(execFile);
 
 // Per-vendor-harness FIFO serializing & pacing queue (multi-session & multi-harness safe)
 export const harnessQueue = new HarnessQueueManager();
@@ -436,14 +445,47 @@ async function runSimulatorAgent(
 
 // --- CLI Agent Execution ---
 
+/** Continues the known session in `workDir`, or starts a new one when the CLI could only return to the old folder. */
+async function chooseSession(
+	cfg: ExecutorBackendConfig,
+	known: string | null,
+	sameDir: boolean,
+	workDir: string,
+	runCli: (args: string[]) => Promise<string>,
+): Promise<CliSession> {
+	if (known && sameDir) return { id: known, start: 'resume' };
+	if (known && cfg.moveSessionArgs) {
+		const copies = cfg.moveSessionArgs.some((a) => a.includes('{previousSessionId}'));
+		const id = copies ? await newSessionId(cfg, runCli) : known;
+		return { id, start: 'move', previousId: known };
+	}
+	if (known && cfg.moveSessionCommand) {
+		try {
+			await runCli(
+				cfg.moveSessionCommand.map((a) =>
+					a
+						.replace('{sessionId}', () => known)
+						.replace('{workDirJson}', () => JSON.stringify(workDir)),
+				),
+			);
+			return { id: known, start: 'move', previousId: known };
+		} catch (err) {
+			debugLog('Session %s could not be moved: %s', known, toErrorMessage(err));
+		}
+	}
+	return { id: await newSessionId(cfg, runCli), start: 'new' };
+}
+
 async function runCliAgent(
 	agentId: string,
 	cfg: ExecutorBackendConfig,
 	req: ExecutionRequest,
-	defaults: HubDefaults,
+	cfgDoc: HubConfig,
 	hubStore: HubStore,
 	hooks: ExecutionHooks,
+	startNewSession = false,
 ): Promise<ExecutionResult> {
+	const { defaults } = cfgDoc;
 	const { signal, onProgress, onChunk } = hooks;
 	const startedAt = Date.now();
 	let ttftMs: number | null = null;
@@ -532,65 +574,38 @@ async function runCliAgent(
 		return { ok: false, text: `Agent "${agentId}" has no CLI command configured.` };
 	}
 
-	let warmAttached = false;
-	if (cfg.warm) {
-		warmAttached = await warmPool.ensureWarm(agentId, cfg.warm, onProgress);
+	const readOnly = Boolean(req.readOnly);
+	if (!readOnly && !req.isolate) {
+		return {
+			ok: false,
+			text: `isolation_required: "${agentId}" may write only in an isolated workspace. Start the task with a writing role or with isolate: true.`,
+		};
 	}
 
-	const session = hubStore.getSession(req.contextId, agentId);
-	const nativeSessionId = session.nativeSessionId;
-	const finalArgs = buildBackendCliArgs({
-		backendId: agentId,
-		cfg,
-		prompt: req.prompt,
-		candidate: req.resolvedCandidate,
-		sessionId: nativeSessionId,
-		attachArgs: warmAttached ? cfg.warm?.attachArgs : undefined,
-		readOnly: req.readOnly,
-		canNest: req.canNest,
-	});
+	const candidate =
+		req.resolvedCandidate?.backendId === agentId
+			? req.resolvedCandidate
+			: resolveDirectBackendCandidate(
+					cfgDoc,
+					agentId,
+					req.role || defaults.defaultRole,
+					req.effort,
+				);
+	if (!candidate) return { ok: false, text: `Unknown agent: ${agentId}` };
 
-	const sandboxConfig = hubStore.getSandboxConfig(defaults.sandboxConfig);
-	const sandboxed = req.isolate
-		? wrapWithSandbox(cfg.cmd, finalArgs, {
-				workDir: req.cwd,
-				sandbox: req.sandbox ?? sandboxConfig.defaultMode ?? defaults.sandbox,
-				preferredBackend: cfg.sandboxPreference,
-				allowWriteDirs: cfg.allowWriteDirs ?? [],
-				extraAllowedDomains: cfg.allowedDomains ?? [],
-				allowLocalBinding: Boolean(cfg.warm || cfg.allowLocalBinding),
-				enableWeakerNetworkIsolation: Boolean(cfg.enableWeakerNetworkIsolation),
-				networkPolicy: req.networkPolicy,
-				sandboxConfig,
-			})
-		: {
-				cmd: cfg.cmd,
-				args: finalArgs,
-				sandboxUsed: 'none' as const,
-				networkQuarantine: req.networkPolicy?.mode ?? 'unrestricted',
-				cleanup: undefined,
-			};
-
-	onProgress?.({
-		phase: 'agent_start',
-		agent: agentId,
-		sandbox: sandboxed.sandboxUsed,
-		resumed: Boolean(session.nativeSessionId),
-		message: `Starting CLI "${agentId}"${warmAttached ? ' (warm)' : ''}${sandboxed.sandboxUsed !== 'none' ? ` [${sandboxed.sandboxUsed}]` : ''}...`,
-	});
-
-	const timeoutMs = cfg.timeoutMs ?? defaults.timeoutMs;
-	const breakerOpts = {
-		failureThreshold: cfg.failureThreshold ?? defaults.failureThreshold,
-		baseCooldownMs: cfg.baseCooldownMs ?? defaults.baseCooldownMs,
-		maxCooldownMs: cfg.maxCooldownMs ?? defaults.maxCooldownMs,
-	};
-
+	// A reviewer or juror must judge without what the same agent said before in this context.
+	const independent =
+		req.contextMode === 'blind_eval'
+		|| req.contextMode === 'independent_review'
+		|| req.strategy === 'council-member';
 	const baseDepth = req.depth ?? getRuntimeContext().depth;
+	const mark = randomUUID();
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		...cfg.env,
+		...(readOnly ? cfg.readOnlyEnv : undefined),
 		AGENT_HUB_DEPTH: String(baseDepth + 1),
+		[RUN_MARK]: mark,
 	};
 	if (req.canNest && req.nestingToken) {
 		env.AGENT_HUB_RUN_TOKEN = req.nestingToken;
@@ -602,13 +617,148 @@ async function runCliAgent(
 	}
 	for (const k of cfg.unsetEnv ?? []) delete env[k];
 
-	return new Promise<ExecutionResult>((resolvePromise) => {
+	const workDir = req.cwd ? resolve(req.cwd) : process.cwd();
+	// The folder of an isolated run belongs to it alone; a read-only run works in the folder of the user.
+	const ownWorkspace = req.isolate && isHubWorkspace(workDir) ? realpathSync(workDir) : undefined;
+	const sandboxConfig = hubStore.getSandboxConfig(defaults.sandboxConfig);
+	const wrap = (args: string[]) =>
+		req.isolate
+			? wrapWithSandbox(cfg.cmd as string, args, {
+					workDir,
+					sandbox: req.sandbox ?? sandboxConfig.defaultMode ?? defaults.sandbox,
+					preferredBackend: cfg.sandboxPreference,
+					allowWriteDirs: cfg.allowWriteDirs ?? [],
+					extraAllowedDomains: cfg.allowedDomains ?? [],
+					allowLocalBinding: Boolean(cfg.allowLocalBinding),
+					enableWeakerNetworkIsolation: Boolean(cfg.enableWeakerNetworkIsolation),
+					networkPolicy: req.networkPolicy,
+					sandboxConfig,
+				})
+			: {
+					cmd: cfg.cmd as string,
+					args,
+					sandboxUsed: 'none' as const,
+					networkQuarantine: req.networkPolicy?.mode ?? 'unrestricted',
+					cleanup: undefined,
+				};
+	const sandboxMissing = `isolation_unavailable: "${agentId}" was not started, no sandbox for mode "${req.sandbox ?? sandboxConfig.defaultMode}" is available on this computer.`;
+	/** Runs a short command of the CLI that prepares its session, within the same limits as the agent. */
+	const runCli = async (args: string[]): Promise<string> => {
+		const wrapped = wrap(args);
+		try {
+			if (req.isolate && wrapped.sandboxUsed === 'none') throw new Error(sandboxMissing);
+			const running = execFileAsync(wrapped.cmd, wrapped.args, {
+				cwd: workDir,
+				env,
+				timeout: 20_000,
+			});
+			running.child.stdin?.end();
+			return (await running).stdout;
+		} finally {
+			wrapped.cleanup?.();
+		}
+	};
+
+	const known =
+		independent || startNewSession
+			? null
+			: hubStore.getSession(req.contextId, agentId).nativeSessionId;
+	const lastDir =
+		known
+		&& hubStore
+			.queryEvents({ contextId: req.contextId, search: known })
+			.find((e) => e.eventType === 'session.started' && e.metadata?.sessionId === known)?.metadata
+			?.workDir;
+	let session: CliSession;
+	let finalArgs: string[];
+	try {
+		session = await chooseSession(cfg, known, lastDir === workDir, workDir, runCli);
+		finalArgs = buildBackendCliArgs({
+			backendId: agentId,
+			cfg,
+			prompt: req.prompt,
+			candidate,
+			session,
+			readOnly,
+			canNest: Boolean(req.canNest),
+		});
+	} catch (err) {
+		return { ok: false, text: `${agentId} was not started: ${toErrorMessage(err)}` };
+	}
+	const rememberSession = () => {
+		if (independent) return;
+		hubStore.saveSession(
+			req.contextId,
+			agentId,
+			{ nativeSessionId: session.id, lastHarness: cfg.harness },
+			defaults.maxHistoryMessages,
+		);
+	};
+
+	const sandboxed = wrap(finalArgs);
+	if (req.isolate && sandboxed.sandboxUsed === 'none') {
+		hubStore.appendEvent({
+			traceId: req.traceId,
+			taskId: req.taskId ?? null,
+			contextId: req.contextId,
+			harness: cfg.harness,
+			agentId,
+			eventType: 'sandbox.unavailable',
+			severity: 'error',
+			message: sandboxMissing,
+		});
+		return { ok: false, text: sandboxMissing };
+	}
+
+	// Written before the start, so that a crash of the agent or of the hub cannot lose the session.
+	hubStore.appendEvent({
+		traceId: req.traceId,
+		taskId: req.taskId ?? null,
+		contextId: req.contextId,
+		harness: cfg.harness,
+		agentId,
+		eventType: 'session.started',
+		severity: 'info',
+		message: `Agent "${agentId}" ${session.start === 'new' ? 'starts' : 'continues'} session ${session.id}.`,
+		metadata: {
+			sessionId: session.id,
+			resumed: session.start !== 'new',
+			previousSessionId: session.previousId ?? known,
+			workerRunId: req.workerRunId ?? null,
+			model: candidate.model,
+			effort: candidate.runtimeEffort,
+			readOnly,
+			sandbox: sandboxed.sandboxUsed,
+			workDir,
+		},
+	});
+	// A CLI with its own flag for resuming refuses a session that it has not created yet, so its session is
+	// remembered once the CLI reports it.
+	if (!cfg.resumeArgs) rememberSession();
+
+	onProgress?.({
+		phase: 'agent_start',
+		agent: agentId,
+		sandbox: sandboxed.sandboxUsed,
+		resumed: session.start !== 'new',
+		message: `Starting CLI "${agentId}"${sandboxed.sandboxUsed !== 'none' ? ` [${sandboxed.sandboxUsed}]` : ''}...`,
+	});
+
+	const timeoutMs = cfg.timeoutMs ?? defaults.timeoutMs;
+	const breakerOpts = {
+		failureThreshold: cfg.failureThreshold ?? defaults.failureThreshold,
+		baseCooldownMs: cfg.baseCooldownMs ?? defaults.baseCooldownMs,
+		maxCooldownMs: cfg.maxCooldownMs ?? defaults.maxCooldownMs,
+	};
+
+	const result = await new Promise<ExecutionResult>((resolvePromise) => {
 		let child: ReturnType<typeof spawn>;
 		try {
 			child = spawn(sandboxed.cmd, sandboxed.args, {
-				cwd: req.cwd ? resolve(req.cwd) : process.cwd(),
+				cwd: workDir,
 				env,
 				stdio: [cfg.stdinPrompt ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+				detached: true,
 			});
 		} catch (err) {
 			sandboxed.cleanup?.();
@@ -626,6 +776,8 @@ async function runCliAgent(
 			resolvePromise({ ok: false, text: msg });
 			return;
 		}
+
+		const agent = superviseAgent(child, { mark, workspace: ownWorkspace });
 
 		if (cfg.stdinPrompt && child.stdin) {
 			child.stdin.write(req.prompt);
@@ -646,6 +798,7 @@ async function runCliAgent(
 		let timedOut = false;
 		let canceled = false;
 		let settled = false;
+		let sessionReported = false;
 		let killTimer: NodeJS.Timeout | undefined;
 
 		const emitText = (text: string) => {
@@ -664,24 +817,18 @@ async function runCliAgent(
 				for (const l of lines) {
 					if (l.trim()) emitText(parseClaudeStreamLine(l.trim(), claudeState));
 				}
+				if (claudeState.nativeSessionId && !sessionReported) {
+					sessionReported = true;
+					rememberSession();
+				}
 			} else {
 				emitText(text);
 			}
 		};
 
 		const killChild = () => {
-			try {
-				child.kill('SIGTERM');
-				killTimer = setTimeout(() => {
-					try {
-						child.kill('SIGKILL');
-					} catch {
-						// ended
-					}
-				}, 5000);
-			} catch {
-				// ended
-			}
+			agent.signal('SIGTERM');
+			killTimer = setTimeout(() => agent.signal('SIGKILL'), 5000);
 		};
 
 		const onAbort = () => {
@@ -690,14 +837,16 @@ async function runCliAgent(
 		};
 		signal?.addEventListener('abort', onAbort, { once: true });
 
-		const finish = (result: ExecutionResult) => {
+		const finish = (outcome: ExecutionResult) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
 			if (killTimer) clearTimeout(killTimer);
 			signal?.removeEventListener('abort', onAbort);
-			sandboxed.cleanup?.();
-			resolvePromise(result);
+			void agent.ended.then(() => {
+				sandboxed.cleanup?.();
+				resolvePromise(outcome);
+			});
 		};
 
 		const timer = setTimeout(() => {
@@ -760,7 +909,7 @@ async function runCliAgent(
 				finish({ ok: false, canceled: true, text: 'Task canceled by client.' });
 				return;
 			}
-			const combined = `${err}\n${out}`.trim();
+			const combined = `${out}\n${err}`.trim();
 			if (timedOut) {
 				const msg = `Timeout after ${Math.round(timeoutMs / 1000)}s`;
 				hubStore.recordFailure(agentId, msg, { ...breakerOpts, immediateTrip: false });
@@ -785,14 +934,6 @@ async function runCliAgent(
 			}
 			if (code === 0 && out.trim().length > 0) {
 				hubStore.recordSuccess(agentId);
-				if (req.contextId && claudeState.nativeSessionId) {
-					hubStore.saveSession(
-						req.contextId,
-						agentId,
-						{ nativeSessionId: claudeState.nativeSessionId, lastHarness: cfg.harness },
-						defaults.maxHistoryMessages,
-					);
-				}
 				hubStore.recordTelemetry({
 					taskId: req.taskId ?? null,
 					role: req.role ?? null,
@@ -819,8 +960,9 @@ async function runCliAgent(
 				});
 				return;
 			}
-			const msg =
-				code === 0 ? 'Empty response from CLI' : `Exit ${code}: ${combined.slice(0, 500)}`;
+			// The reason a CLI gives for stopping is what it prints last.
+			const said = combined.slice(-500) || 'it printed nothing';
+			const msg = code === 0 ? `Ended without an answer: ${said}` : `Exit ${code}: ${said}`;
 			const classified = classifyProviderError(cfg.harness, null, combined);
 			const isRateLimit =
 				classified.category === 'rate_limit' || classified.category === 'gateway_quota_exhausted';
@@ -862,9 +1004,24 @@ async function runCliAgent(
 					? `ToS/Auth lockout for "${agentId}" (${Math.round(classified.recommendedCooldownMs / 60_000)}m cooldown) — switching to fallback.`
 					: `Agent "${agentId}" failed: ${msg.slice(0, 140)}`,
 			});
-			finish({ ok: false, text: msg });
+			finish({
+				ok: false,
+				text: msg,
+				rawStdout: out,
+				rawStderr: err,
+				...(code === null ? {} : { exitCode: code }),
+			});
 		});
 	});
+	if (
+		session.start === 'move'
+		&& !result.ok
+		&& cfg.sessionMissingText
+		&& result.rawStderr?.includes(cfg.sessionMissingText)
+	) {
+		return runCliAgent(agentId, cfg, req, cfgDoc, hubStore, hooks, true);
+	}
+	return result;
 }
 
 // --- OpenRouter Multi-Model SSE Chain ---
@@ -1783,7 +1940,8 @@ export async function executeAgent(
 
 	const effectiveTaskId = req.taskId || req.dagRunId || req.contextId || 'standalone';
 	const roleCfg = req.role ? cfgDoc.roleProfiles[req.role] : undefined;
-	const readOnly = Boolean(req.readOnly ?? roleCfg?.readOnly ?? false);
+	const readOnly =
+		req.readOnly ?? (roleCfg?.readOnly === true || !(req.isolate || isWritingRole(roleCfg)));
 	const roleType = roleCfg?.roleType ?? req.role ?? null;
 	const effectiveRoute = req.route ?? 'ephemeral';
 	const currentDepth = req.depth ?? getRuntimeContext().depth;
@@ -1874,7 +2032,7 @@ export async function executeAgent(
 		} else if (cfg.type === 'local-llm') {
 			res = await runLocalLlmAgent(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
 		} else {
-			res = await runCliAgent(agentId, cfg, runReq, cfgDoc.defaults, hubStore, runHooks);
+			res = await runCliAgent(agentId, cfg, runReq, cfgDoc, hubStore, runHooks);
 		}
 	} finally {
 		hooks.signal?.removeEventListener('abort', onExternalAbort);
@@ -2501,8 +2659,15 @@ export async function runTaskWithIsolation(
 
 	const effectiveRole = req.agent ? req.role : policyDecision.effectiveRole;
 	const roleCfg = effectiveRole ? cfgDoc.roleProfiles[effectiveRole] : null;
-	const wantIsolate = Boolean(req.isolate ?? policyDecision.isolate ?? roleCfg?.isolate ?? false);
+	const wantIsolate = policyDecision.isolate;
 	const isolationMode = req.isolationMode ?? roleCfg?.isolationMode ?? 'worktree';
+	if (req.isolate === false && isWritingRole(roleCfg)) {
+		return {
+			ok: false,
+			text: `isolation_required: role "${effectiveRole}" changes files and runs only in an isolated workspace. Leave isolate out, or use a read-only role.`,
+			policyDecision,
+		};
+	}
 
 	try {
 		validateDispatchInvariants({
@@ -2630,24 +2795,18 @@ export async function runTaskWithIsolation(
 				});
 				workspace = prepareWorkspace(req.cwd, isolationMode);
 			} catch (err) {
-				const reason = toErrorMessage(err);
-				debugLog('Falling back to virtual workspace (%s): %s', isolationMode, reason);
+				const msg = `isolation_unavailable: the task was not started, its workspace (${isolationMode}) could not be prepared: ${toErrorMessage(err)}`;
 				hubStore.appendEvent({
 					traceId,
 					taskId,
 					contextId: req.contextId ?? null,
 					harness: sourceHarness,
-					eventType: 'workspace.fallback_virtual',
-					severity: 'warn',
-					message: `Isolation (${isolationMode}) unavailable, switched to virtual workspace: ${reason.slice(0, 160)}`,
+					eventType: 'workspace.unavailable',
+					severity: 'error',
+					message: msg,
 					metadata: { requestedMode: isolationMode },
 				});
-				workspace = {
-					workDir: `/tmp/agent-hub-ws/${taskId.slice(0, 8)}`,
-					repoDir: req.cwd || process.cwd(),
-					mode: 'virtual',
-					isGit: false,
-				};
+				return { ok: false, text: msg, policyDecision };
 			}
 		}
 	}
@@ -2672,10 +2831,17 @@ export async function runTaskWithIsolation(
 	let diff = res.diff ?? '';
 	let changedFiles = res.changedFiles ?? [];
 
-	if (workspace && workspace.mode !== 'virtual' && res.ok && !diff) {
-		const collected = collectWorkspaceDiff(workspace);
-		diff = collected.diff;
-		changedFiles = collected.changedFiles;
+	// Also after a failure: what the agent managed to change is part of the result.
+	if (workspace && workspace.mode !== 'virtual' && !diff) {
+		try {
+			const collected = collectWorkspaceDiff(workspace);
+			diff = collected.diff;
+			changedFiles = collected.changedFiles;
+		} catch (err) {
+			res = { ...res, ok: false, text: `${toErrorMessage(err)}\n${res.text}` };
+			// Without the handle nobody deletes the folder, which now holds the only copy.
+			workspace = null;
+		}
 	}
 
 	if (diff && res.handledBy === 'local-simulator' && workspace) {
@@ -2691,8 +2857,12 @@ export async function runTaskWithIsolation(
 	// Automatic Test & Lint Verification Gate before INPUT_REQUIRED (with 1 auto-repair turn)
 	let gateReport: VerificationGateReport | undefined;
 	if (res.ok && diff && workspace && policyDecision.runGate) {
-		const isVirtual = workspace.mode === 'virtual';
-		gateReport = runVerificationGate(workspace.workDir, { virtualMode: isVirtual });
+		const gateOpts = {
+			virtualMode: workspace.mode === 'virtual',
+			sandbox: policyDecision.sandbox,
+			sandboxConfig: hubStore.getSandboxConfig(cfgDoc.defaults.sandboxConfig),
+		};
+		gateReport = runVerificationGate(workspace.workDir, gateOpts);
 
 		if (!gateReport.passed && cfgDoc.defaults.autoRetryOnGateFail !== false) {
 			const failureSummary = gateReport.checks
@@ -2719,15 +2889,16 @@ export async function runTaskWithIsolation(
 			if (repaired.ok) {
 				res = repaired;
 				if (workspace.mode !== 'virtual') {
-					const collected = collectWorkspaceDiff(workspace);
-					diff = collected.diff || diff;
-					changedFiles = collected.changedFiles.length ? collected.changedFiles : changedFiles;
+					try {
+						const collected = collectWorkspaceDiff(workspace);
+						diff = collected.diff || diff;
+						changedFiles = collected.changedFiles.length ? collected.changedFiles : changedFiles;
+					} catch (err) {
+						debugLog('The repaired changes could not be read, the first ones stay: %s', err);
+					}
 				}
 			}
-			gateReport = runVerificationGate(workspace.workDir, {
-				virtualMode: isVirtual,
-				retried: true,
-			});
+			gateReport = runVerificationGate(workspace.workDir, { ...gateOpts, retried: true });
 		}
 
 		hubStore.appendEvent({

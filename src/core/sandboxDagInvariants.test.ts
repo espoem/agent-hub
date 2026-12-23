@@ -73,7 +73,7 @@ describe('Sandbox srt/seatbelt & DAG route invariants (dag-6b3a986a regression p
 		}
 	});
 
-	it('enables network.allowLocalBinding for localhost-only and warm daemons under srt', () => {
+	it('enables network.allowLocalBinding for localhost-only and backends that declare it under srt', () => {
 		const localOnly = buildSrtSettings(
 			'/tmp/demo-ws',
 			[],
@@ -92,12 +92,12 @@ describe('Sandbox srt/seatbelt & DAG route invariants (dag-6b3a986a regression p
 		assert.deepEqual(denyAll.network.allowedDomains, []);
 
 		const opencode = cfg.backends['opencode-go'];
-		assert.ok(opencode?.warm, 'opencode-go must have warm daemon config');
+		assert.equal(opencode?.allowLocalBinding, true);
 		const wrapped = wrapWithSandbox('opencode', ['run', 'ping'], {
 			workDir: '/tmp/demo-ws',
 			sandbox: 'srt',
 			allowWriteDirs: opencode.allowWriteDirs ?? [],
-			allowLocalBinding: Boolean(opencode.warm || opencode.allowLocalBinding),
+			allowLocalBinding: Boolean(opencode.allowLocalBinding),
 			extraAllowedDomains: opencode.allowedDomains ?? [],
 			networkPolicy: { mode: 'deny-all' },
 			sandboxConfig: {

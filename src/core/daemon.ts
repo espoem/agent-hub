@@ -11,6 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RUN_MARK } from './agentProcesses';
 
 export const DEFAULT_HUB_PORT = 3000;
 export const HUB_VERSION = '2.0.0';
@@ -450,6 +451,8 @@ export async function ensureDaemonRunning(
 			AGENT_HUB_HOME: paths.homeDir,
 			AGENT_HUB_LOCK: lockPath,
 		};
+		// Started from inside a run, the daemon must not end with that run.
+		delete childEnv[RUN_MARK];
 
 		const child = spawn(cmd, args, {
 			cwd: paths.packageRoot,

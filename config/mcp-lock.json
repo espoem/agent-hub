@@ -12,7 +12,7 @@
 			"definitionSha256": "e09771142316d44e18cc0e22a129b23250617f5a1b7ccd27a19c6f191992dd32"
 		},
 		"coordinate": {
-			"definitionSha256": "028fbebf70ba2ca8b51ef31b7f823941a6b340f1e0a7f0ac9323c9d1e7b658ae"
+			"definitionSha256": "0cc2e387196abb63d29b33856b76ac0939799dc3ce96c2d6d55ab7b983b5d1e5"
 		},
 		"dag_execute": {
 			"definitionSha256": "5cbca0cde8fa41923712ccf3ce4a3b838c95442b2abe70930d5cdccd75da1d9c"
@@ -21,7 +21,7 @@
 			"definitionSha256": "6712c6f3d082e73fd2c329a03ba6886c608c0eedb1f6de271dca995c8da4e8ac"
 		},
 		"delegate_role": {
-			"definitionSha256": "abbe2d6f1bfbaedf5dc1e1cae7622d44324ae58a37d0eb9b1caa1350f22b6cb4"
+			"definitionSha256": "2d86551062d1804f825293041867bd317321822bcc2c7b9789f5baf77cbcd2d8"
 		},
 		"event_log_query": {
 			"definitionSha256": "813a8dfd0f56b7cb111dc24955f5d26077015720d11eee3a628a7ca16e25639a"
