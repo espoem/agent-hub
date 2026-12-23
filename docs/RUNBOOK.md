@@ -28,7 +28,7 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | `AGENT_HUB_DB` | `<AGENT_HUB_HOME>/data/agent-hub.sqlite` | Path to the SQLite WAL database. |
 | `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
 | `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
-| `OPENCODE_PASSWORD` | *(empty)* | Shared password for the `opencode` warm daemon on `127.0.0.1:4096` (`OPENCODE_SERVER_PASSWORD` is the legacy alias). `opencode serve` always requires one: without it, the server generates a random password that the hub cannot relay (it spawns the daemon with ignored stdio), so sandboxed clients fail with `requires a password`. Set any strong random value (e.g. `openssl rand -hex 32`) when using `opencode-go`, then restart the daemon. |
+| `OPENCODE_PASSWORD` | *(empty)* | Only for a backend with a `warm` section, which the bundled config no longer has. Shared password for the `opencode` warm daemon on `127.0.0.1:4096` (`OPENCODE_SERVER_PASSWORD` is the legacy alias). `opencode serve` always requires one: without it, the server generates a random password that the hub cannot relay (it spawns the daemon with ignored stdio), so sandboxed clients fail with `requires a password`. Set any strong random value (e.g. `openssl rand -hex 32`) for such a backend, then restart the daemon. |
 | `AGENT_HUB_SELF` | *(empty)* | Self-agent ID to prevent recursive self-delegation. |
 | `AGENT_HUB_DEBUG` | `0` | Set to `1` for verbose diagnostics on `stderr`. |
 
@@ -239,6 +239,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 - **Symptoms**:
   - Running the `implementer` role fails because the selected binary is missing or outbound network access is blocked inside the sandbox.
   - The sandbox probe reports the selected backend as unavailable.
+  - A task ends with `isolation_unavailable` before the agent starts.
 - **Diagnostics**:
   ```bash
   curl -sS -X POST http://localhost:3000/api/sandbox/probe
@@ -248,6 +249,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
   1. Switch `defaultMode` to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.
   2. If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., `registry.npmjs.org`) instead of disabling the sandbox.
   3. Go or Security-framework TLS clients (`agy`, `copilot`) reject srt's MITM CA with a TLS/x509 error unless the backend sets `enableWeakerNetworkIsolation: true` (already set for both). srt documents the trustd exfiltration trade-off in [ADR-0002](adr/0002-srt-mitm-trust-for-go-and-native-tls-clis.md); prefer dropping the CLI from isolated chains over enabling it globally.
+  4. `isolation_unavailable` means that no enabled sandbox was found or the worktree could not be created (for example in a repository without a commit). The hub does not fall back to an unprotected run. A `srt` installed through mise is resolved from the hub's own `mise.toml`, so run `mise install` in the hub folder.
 - **Prevention**: Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) binary availability (`which srt`, `which msb`, `which bwrap`) in CI/production provisioning scripts.
 
 ### [P1] Broken SHA-256 Audit Hash-Chain or Unexpected DLP Detection
@@ -274,7 +276,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 - **Symptoms**: The hunk inspector warns about overlapping modified files across pending tasks; `git worktree list` shows stale temporary directories after a hard process kill (`SIGKILL`).
 - **Diagnostics**: Run `git worktree list` and inspect `pendingApprovals` in `/api/overview`.
 - **Remediation**:
-  1. Resolve conflicting hunks in the UI via selective approval or reject the older patch.
+  1. Resolve conflicting hunks in the UI via selective approval or reject the older patch. A patch that does not apply stays pending with its worktree, so it can be approved again once the conflict is gone.
   2. Clean up orphaned worktrees left by a crash using `git worktree prune`.
 - **Prevention**: Keep `abortOnFailure: true` enabled on DAG runs and shut down the server cleanly with `SIGTERM`.
 

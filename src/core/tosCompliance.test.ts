@@ -258,7 +258,6 @@ test('Multi-harness config/agents.json passes ToS audit in cross-harness-officia
 	assert.equal(report.summary.violation, 0);
 	assert.ok(report.harnesses.length >= 9);
 	assert.equal(cfg.backends['claude-sub'].unsetEnv, undefined);
-	assert.ok(cfg.backends['opencode-go'].warm?.args?.includes('127.0.0.1'));
 	assert.ok(cfg.backends['openrouter-free'].quota !== undefined);
 	assert.ok(cfg.roleProfiles.reviewer.members?.includes('claude-sub'));
 	assert.ok(cfg.roleProfiles.reviewer.members?.includes('antigravity'));

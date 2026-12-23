@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { toErrorMessage } from './errors';
 import { buildRootTaskEnvelope, stripProvenanceBanners } from './contextFirewall';
 import { resolveDirectBackendCandidate } from './dispatchPlanner';
 import { countUnifiedDiffLines } from './laneCheck';
@@ -827,6 +828,7 @@ export async function runBestOfN(
 					role: roleName,
 					prompt: `${rawInput.prompt}\n\n[Best-of-N candidate ${item.id}]`,
 					cwd: item.ws.workDir,
+					isolate: true,
 					contextId: `${contextId}-${item.id}`,
 					sourceHarness,
 					executionOrigin: 'shadow-benchmark',
@@ -838,10 +840,14 @@ export async function runBestOfN(
 			);
 		}
 
-		const collected =
-			item.ws.mode === 'virtual'
-				? { diff: candRes.diff ?? '', changedFiles: candRes.changedFiles ?? [] }
-				: collectWorkspaceDiff(item.ws);
+		let collected = { diff: candRes.diff ?? '', changedFiles: candRes.changedFiles ?? [] };
+		if (item.ws.mode !== 'virtual') {
+			try {
+				collected = collectWorkspaceDiff(item.ws);
+			} catch (err) {
+				candRes = { ...candRes, ok: false, text: toErrorMessage(err) };
+			}
+		}
 		const diffLines = countUnifiedDiffLines(collected.diff);
 
 		if (!candRes.ok) {

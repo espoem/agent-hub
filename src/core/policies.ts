@@ -1,6 +1,6 @@
 import picomatch from 'picomatch';
 import { z } from 'zod';
-import { countUnifiedDiffLines, normalizeRelPath } from './laneCheck';
+import { countUnifiedDiffLines, isWritingRole, normalizeRelPath } from './laneCheck';
 import type {
 	AdaptiveAgentScore,
 	HighRiskEvaluation,
@@ -336,21 +336,23 @@ export function evaluateRoutingPolicy(
 	const effectiveRoleCfg = cfg.roleProfiles[effectiveRole] ?? roleCfg;
 	const isReadOnlyRole = Boolean(effectiveRoleCfg?.readOnly || READ_ONLY_ROLES.has(effectiveRole));
 
-	const isolate = Boolean(
+	// A rule matched by a word in the prompt may tighten what a writing role needs, never loosen it.
+	const writes = isWritingRole(effectiveRoleCfg);
+	const isolate =
 		input.explicitIsolate
-		?? (isReadOnlyRole ? false : matched?.isolate)
-		?? effectiveRoleCfg?.isolate
-		?? false,
-	);
-	const requireApproval = Boolean(
+		?? (writes || (!isReadOnlyRole && Boolean(matched?.isolate ?? effectiveRoleCfg?.isolate)));
+	const requireApproval =
 		input.explicitRequireApproval
-		?? (isReadOnlyRole ? false : matched?.requireApproval)
-		?? effectiveRoleCfg?.requireApproval
-		?? false,
-	);
+		?? (!isReadOnlyRole
+			&& (matched?.requireApproval === true
+				|| Boolean(effectiveRoleCfg?.requireApproval ?? writes)));
 	const runGate = Boolean(
 		input.explicitRunGate
-		?? (isReadOnlyRole ? false : matched?.runGate)
+		?? (isReadOnlyRole
+			? false
+			: writes && matched?.runGate === false
+				? undefined
+				: matched?.runGate)
 		?? (isolate && (cfg.defaults.autoGateOnIsolate ?? true)),
 	);
 	const sandbox = input.explicitSandbox ?? matched?.sandbox ?? cfg.defaults.sandbox;

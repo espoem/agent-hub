@@ -369,6 +369,7 @@ async function startServer() {
 		process.exit(0);
 	}
 
+	store.recoverStaleRunningWorkerRuns();
 	// Initialize SQLite WAL store & seed deterministic demo data if empty
 	store.seedInitialDataIfEmpty();
 
@@ -414,9 +415,8 @@ async function startServer() {
 		store,
 		async (job) => {
 			const cfg = loadConfig();
-			// Scheduled jobs run in place: isolating then cleaning up the
-			// workspace silently discarded the job's writes. In-place matches
-			// external automation semantics for Loop-3 maintenance prompts.
+			// Scheduled jobs run in place, where only a read-only role may run. Nobody would approve the
+			// diff of a writing role, so such a job ends with the reason instead of losing its work.
 			const res = await runTaskWithIsolation(cfg, {
 				role: job.role,
 				prompt: job.prompt,
