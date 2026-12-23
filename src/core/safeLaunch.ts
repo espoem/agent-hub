@@ -3,14 +3,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
 	appendFileSync,
+	closeSync,
+	constants as fsConstants,
 	existsSync,
+	fstatSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
-	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { constants, homedir } from 'node:os';
@@ -425,26 +428,31 @@ export function snapshotSettings(cli: SafeCli, project: string): Map<string, str
 	const found = new Map<string, string>();
 	const visited = new Set<string>();
 	const visit = (path: string) => {
-		let real: string;
+		let real = '';
+		let file: number | null = null;
 		try {
 			real = realpathSync(path);
-		} catch {
-			return;
-		}
-		if (statSync(real).isDirectory()) {
-			if (visited.has(real)) return;
-			visited.add(real);
-			for (const name of readdirSync(real)) {
-				if (name !== 'node_modules') visit(join(path, name));
+			// The agent can swap the file at any time, so the check and the read use the same open file.
+			// Without O_NONBLOCK a named pipe would block here for good.
+			file = openSync(real, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+			const kind = fstatSync(file);
+			if (kind.isDirectory()) {
+				if (visited.has(real)) return;
+				visited.add(real);
+				for (const name of readdirSync(real)) {
+					if (name !== 'node_modules') visit(join(path, name));
+				}
+			} else if (kind.isFile()) {
+				const hash = createHash('sha256').update(readFileSync(file)).digest('hex');
+				found.set(path, `${real} ${hash}`);
+			} else {
+				found.set(path, `${real} not a file`);
 			}
-		} else if (statSync(real).isFile()) {
-			let hash = 'unreadable';
-			try {
-				hash = createHash('sha256').update(readFileSync(real)).digest('hex');
-			} catch {
-				// stays noted, so a change of its permissions shows
-			}
-			found.set(path, `${real} ${hash}`);
+		} catch (error) {
+			// Anything but a missing file stays noted, so a change of its permissions shows.
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') found.set(path, `${real} unreadable`);
+		} finally {
+			if (file !== null) closeSync(file);
 		}
 	};
 	const git = gitFolder(project);

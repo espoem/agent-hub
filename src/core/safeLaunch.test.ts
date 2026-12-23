@@ -282,6 +282,22 @@ describe('settings report', () => {
 		assert.ok(changed.includes(hook));
 		assert.deepEqual(changedSettings(treeBefore, snapshotSettings('claude', tree)), [hook]);
 	});
+
+	it('reports a folder it may not read and a new named pipe, and does not wait or crash', () => {
+		const folder = join(project, '.claude');
+		const closed = join(folder, 'closed');
+		mkdirSync(closed, { recursive: true });
+		const before = snapshotSettings('claude', project);
+		const pipe = join(folder, 'pipe');
+		execFileSync('mkfifo', [pipe]);
+		chmodSync(closed, 0o000);
+		try {
+			const changed = changedSettings(before, snapshotSettings('claude', project));
+			assert.deepEqual(changed, [closed, pipe]);
+		} finally {
+			chmodSync(closed, 0o700);
+		}
+	});
 });
 
 const input = () => ({
