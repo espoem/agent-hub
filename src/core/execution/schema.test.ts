@@ -132,7 +132,7 @@ test('a slot serves one run and a run holds one slot', () => {
 	db.exec(`PRAGMA foreign_keys = ON; ${EXECUTION_DDL}`);
 	insertRun(db, base);
 	const add = (id: string, run: string | null) =>
-		db.prepare('INSERT INTO slots (id, vm_name, run_id) VALUES (?, ?, ?)').run(id, `vm-${id}`, run);
+		db.prepare('INSERT INTO slots (id, run_id) VALUES (?, ?)').run(id, run);
 	add('1', base.id);
 	add('2', null);
 	assert.throws(() => add('3', base.id), /UNIQUE/);

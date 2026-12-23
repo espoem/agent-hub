@@ -101,8 +101,8 @@ CREATE TABLE supervised_runs (
 
 -- One prepared VM folder. It serves one task and is then removed, never handed to another task.
 CREATE TABLE slots (
+  -- Name of the folder on the host.
   id         TEXT PRIMARY KEY,
-  vm_name    TEXT NOT NULL UNIQUE,
   run_id     TEXT UNIQUE REFERENCES runs (id),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
