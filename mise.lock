@@ -49,6 +49,41 @@ checksum = "sha256:b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609c
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip"
 url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782467"
 
+[[tools."github:navikt/cplt"]]
+version = "2026.12.16-150007-121221e"
+backend = "github:navikt/cplt"
+specifiers = ["2026.12.16-150007-121221e"]
+
+[tools."github:navikt/cplt"."platforms.linux-x64"]
+checksum = "sha256:b2b9de6039ebe36f2659db9c0ef29b274890eaef944cc455bcb3dd3720bf3675"
+url = "https://github.com/navikt/cplt/releases/download/2026.12.16-150007-121221e/cplt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/navikt/cplt/releases/assets/891008625"
+provenance = "github-attestations"
+
+[tools."github:navikt/cplt"."platforms.linux-x64-baseline"]
+checksum = "sha256:b2b9de6039ebe36f2659db9c0ef29b274890eaef944cc455bcb3dd3720bf3675"
+url = "https://github.com/navikt/cplt/releases/download/2026.12.16-150007-121221e/cplt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/navikt/cplt/releases/assets/891008625"
+provenance = "github-attestations"
+
+[tools."github:navikt/cplt"."platforms.linux-x64-musl"]
+checksum = "sha256:b2b9de6039ebe36f2659db9c0ef29b274890eaef944cc455bcb3dd3720bf3675"
+url = "https://github.com/navikt/cplt/releases/download/2026.12.16-150007-121221e/cplt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/navikt/cplt/releases/assets/891008625"
+provenance = "github-attestations"
+
+[tools."github:navikt/cplt"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:b2b9de6039ebe36f2659db9c0ef29b274890eaef944cc455bcb3dd3720bf3675"
+url = "https://github.com/navikt/cplt/releases/download/2026.12.16-150007-121221e/cplt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/navikt/cplt/releases/assets/891008625"
+provenance = "github-attestations"
+
+[tools."github:navikt/cplt"."platforms.macos-arm64"]
+checksum = "sha256:f831e4a4e9f01dc8fbb978da95e08193df1d2cff5c35a2b501844ddb0cc37b4a"
+url = "https://github.com/navikt/cplt/releases/download/2026.12.16-150007-121221e/cplt-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/navikt/cplt/releases/assets/891008632"
+provenance = "github-attestations"
+
 [[tools.gitleaks]]
 version = "8.30.1"
 backend = "aqua:gitleaks/gitleaks"

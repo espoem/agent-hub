@@ -525,7 +525,7 @@ test('Transport Parity & Vocabulary Drift Guard across MCP, A2A, ACP standalone,
 		const json = (await res.json()) as {
 			result?: { status?: { state?: string }; metadata?: { envelope?: { kind?: string } } };
 		};
-		assert.equal(json.result?.status?.state, 'completed');
+		assert.equal(json.result?.status?.state, 'completed', JSON.stringify(json));
 		assert.equal(json.result?.metadata?.envelope?.kind, 'compact_result');
 
 		const escapedRes = await fetch(`http://127.0.0.1:${a2aPort}/a2a`, {

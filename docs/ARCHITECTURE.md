@@ -92,6 +92,7 @@ flowchart TB
 | `src/core/bestOfN.ts` | Sandboxed **Best-of-N Run** orchestrator across isolated `git worktree` candidates gated by `--eval` scoring and `review_patch` staging. |
 | `src/core/sandbox.ts` | Configurable sandbox (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`), live backend probes, dry-run previews, and temp file cleanup. |
 | `src/core/execution/` | Core of unattended runs: one pure decision function, tables whose constraints refuse impossible states, reasons to wait, trace, and limits. No entry point starts a run in it yet. See [ADR-0011](adr/0011-execution-core.md). |
+| `src/core/safeLaunch.ts` | Supervised runs without the hub (`safe-<cli>`): tests cplt, then srt, starts the CLI with an explicit session id and limits, writes `supervised-runs.jsonl`, and reports changed hooks, skills, and settings. See [ADR-0010](adr/0010-supervised-runs-in-a-tested-sandbox.md). |
 | `src/core/dag.ts` | Kahn topological planner, parallel waves, pre-spawn `lane-check`, **High-Risk Triggers**, shared memory propagation, and worktree rollback on failure. |
 | `src/core/federation.ts` | Multi-hub A2A peer registration, URL validation (HTTPS + private/reserved/metadata blocking), deadline-bounded DNS resolution, Agent Card probing, and remote delegation with local fallback. |
 | `src/core/federationTransport.ts` | Redirect-refusing `node:http`/`node:https` transport pinned to prevalidated DNS addresses with a shared DNS/connect/body deadline and response-size cap. |
