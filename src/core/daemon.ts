@@ -32,6 +32,8 @@ export interface ResolvedHubPaths {
 	configPath: string;
 	dbPath: string;
 	lockPath: string;
+	/** Journal of runs started with `safe-<cli>`. */
+	supervisedRunsPath: string;
 }
 
 export interface AcquiredDaemonLock {
@@ -160,7 +162,13 @@ export function resolveHubPaths(
 	const explicitLock = (env.AGENT_HUB_LOCK || '').trim();
 	const lockPath = explicitLock ? resolve(explicitLock) : join(homeDir, 'data', 'daemon.lock');
 
-	return { homeDir, packageRoot, configPath, dbPath, lockPath };
+	// The launcher does not know where the hub runs from, so this does not follow homeDir.
+	const supervisedRunsPath = join(
+		env.AGENT_HUB_SUPERVISED_DIR?.trim() || join(userHome, '.agent-hub'),
+		'supervised-runs.jsonl',
+	);
+
+	return { homeDir, packageRoot, configPath, dbPath, lockPath, supervisedRunsPath };
 }
 
 export function isPidAlive(pid: number): boolean {

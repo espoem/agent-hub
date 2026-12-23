@@ -374,6 +374,17 @@ describe('v4 migration', () => {
 		const root = temp('ahub-v4-');
 		const dbPath = join(root, 'hub.sqlite');
 		const v3 = new HubStore(dbPath);
+		for (const table of [
+			'steps',
+			'saves',
+			'approvals',
+			'slots',
+			'obstacles',
+			'supervised_runs',
+			'runs',
+		]) {
+			v3.db.exec(`DROP TABLE ${table}`);
+		}
 		v3.db.exec('DROP TABLE guard_events; DROP TABLE guard_ledger_cursors; PRAGMA user_version = 3');
 		v3.appendEvent({ harness: 'ui', eventType: 'fixture', message: 'one' });
 		v3.appendEvent({ harness: 'ui', eventType: 'fixture', message: 'two' });
@@ -385,7 +396,7 @@ describe('v4 migration', () => {
 		const s = new HubStore(dbPath);
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			4,
+			5,
 		);
 		const backup = s.lastMigrationBackupPath;
 		assert.ok(backup?.includes('.pre-v4-') && existsSync(backup), 'a .pre-v4 backup exists');
@@ -417,24 +428,24 @@ describe('v4 migration', () => {
 		old.close();
 	});
 
-	it('reopens a v4 database without another backup or a version change', () => {
+	it('reopens a database without another backup or a version change', () => {
 		const root = temp('ahub-v4-reopen-');
 		const dbPath = join(root, 'hub.sqlite');
 		new HubStore(dbPath).db.close();
 		const s = new HubStore(dbPath);
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			4,
+			5,
 		);
 		assert.equal(s.lastMigrationBackupPath, null);
 	});
 
-	it('creates a fresh database at v4 without a backup', () => {
+	it('creates a fresh database at the newest version without a backup', () => {
 		const root = temp('ahub-v4-fresh-');
 		const s = new HubStore(join(root, 'hub.sqlite'));
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			4,
+			5,
 		);
 		assert.equal(s.lastMigrationBackupPath, null);
 	});
