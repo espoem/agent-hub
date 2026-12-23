@@ -116,7 +116,7 @@ cd ~/dev/my-project && safe-claude
 - At the end the launcher lists the hooks, skills, and settings that changed during the run. Check them before the next start.
 - Commands that manage the CLI, such as `claude mcp list` or `claude auth login`, belong to the CLI itself, not to the launcher.
 
-The optional `~/.agent-hub/supervised.json` opens paths for reading and local ports for all supervised runs. Do not open folders with keys. A CLI whose extensions or linked settings lie elsewhere needs them here, otherwise it reports `EPERM`. Local ports work under cplt only.
+The optional `~/.agent-hub/supervised.json` opens paths for reading and local ports for all supervised runs. Do not open folders with keys. A CLI whose extensions or linked settings lie elsewhere needs them here, otherwise it reports `EPERM`. Local ports work under cplt only. `AGENT_HUB_SUPERVISED_DIR` moves both files elsewhere.
 
 ```json
 { "allowRead": ["~/.agents", "~/dev/my-extension"], "localPorts": [3000] }

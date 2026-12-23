@@ -24,7 +24,8 @@ async function main(): Promise<number> {
 		cli,
 		args,
 		project: realpathSync((top.status === 0 && top.stdout.trim()) || process.cwd()),
-		stateDir: process.env.AGENT_HUB_HOME?.trim() || join(homedir(), '.agent-hub'),
+		// Not AGENT_HUB_HOME: a hub started from its checkout sets that to the checkout and would miss the runs.
+		stateDir: process.env.AGENT_HUB_SUPERVISED_DIR?.trim() || join(homedir(), '.agent-hub'),
 	});
 }
 

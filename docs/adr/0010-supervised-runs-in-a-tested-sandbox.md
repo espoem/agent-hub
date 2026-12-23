@@ -6,8 +6,8 @@ An agent CLI started by hand has all the rights of the user, and the hub learns 
 
 - **Tested before every start**: the launcher tries to write outside the project, asks whether the key folder is readable, and opens a direct connection to a reserved address. That a sandbox is installed proves nothing. The connection uses port 443, because cplt refuses other ports even when its proxy can be bypassed.
 - **No way around it**: when neither sandbox passes, the CLI does not start. There is no switch for that. The CLI can still be started directly under its own name.
-- **Everything explicit**: the launcher states every limit on the command line and gives cplt an empty configuration file, so the configuration of the computer does not decide. What the user opens for all runs is in `supervised.json` in the hub's home folder.
-- **Session first**: the session id is chosen before the start and written to `supervised-runs.jsonl` together with the CLI, folder, sandbox, and commit. The end adds the exit code. Antigravity accepts only its own ids, so the launcher first lets it create an empty session, which takes about 2.5 s and calls no model.
+- **Everything explicit**: the launcher states every limit on the command line and gives cplt an empty configuration file, so the configuration of the computer does not decide. What the user opens for all runs is in `~/.agent-hub/supervised.json`.
+- **Session first**: the session id is chosen before the start and written to `~/.agent-hub/supervised-runs.jsonl` together with the CLI, folder, sandbox, and commit. The end adds the exit code. Antigravity accepts only its own ids, so the launcher first lets it create an empty session, which takes about 2.5 s and calls no model.
 - **Settings are watched, not locked**: CLIs write to their own settings while they work, so a full lock would break them. The launcher compares hooks, skills, agents, and MCP settings before and after the run and lists the changes.
 - **Not in the home folder**: a project that contains the home folder would open all of it, so the launcher refuses it.
 
