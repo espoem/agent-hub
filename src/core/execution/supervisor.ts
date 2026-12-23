@@ -69,7 +69,12 @@ export async function supervise(
 ): Promise<Run> {
 	/** Failed steps in a row. A VM that needs one start or resize after another counts too. */
 	let failures = 0;
-	let lastSuccess = performance.now();
+	/** Not the last success: a computer that slept in between would have used up the time before the first failure. */
+	let failingSince = 0;
+	const countFailure = () => {
+		if (failures === 0) failingSince = performance.now();
+		failures += 1;
+	};
 	for (;;) {
 		const run = readRun(db, id);
 		const started = performance.now();
@@ -91,7 +96,7 @@ export async function supervise(
 			if (failures >= MAX_FAILURES && seen.agent !== 'alive') {
 				// Nothing can be lost where nothing has run, so that is no reason to give up.
 				if (['absent', 'unprepared'].includes(seen.place)) seen.wait = 'no_vm';
-				else if (performance.now() - lastSuccess > giveUpMs) seen.place = 'unusable';
+				else if (performance.now() - failingSince > giveUpMs) seen.place = 'unusable';
 			}
 			action = decide(run, seen);
 			if (action.do !== 'none') step = beginStep(db, run, action, seen);
@@ -102,7 +107,6 @@ export async function supervise(
 					// The one who called tries again when the reason may be gone, see `driver.ts`.
 					if (action.for !== 'agent') return run;
 					failures = 0;
-					lastSuccess = performance.now();
 					await pause(pollMs);
 					continue;
 				case 'open_place':
@@ -160,8 +164,8 @@ export async function supervise(
 					await place.close();
 					break;
 			}
-			failures = ['start_place', 'resize_place'].includes(action.do) ? failures + 1 : 0;
-			if (failures === 0) lastSuccess = performance.now();
+			if (['start_place', 'resize_place'].includes(action.do)) countFailure();
+			else failures = 0;
 			endStep(db, run, step, null, parts);
 		} catch (error) {
 			if (step > 0) endStep(db, run, step, String(error), parts);
@@ -169,7 +173,7 @@ export async function supervise(
 			if (error instanceof StaleRunError) continue;
 			if (step === 0) recordError(db, run, 'observe', String(error));
 			if (action.do === 'checkpoint') place.postponeCheckpoint();
-			else failures += 1;
+			else countFailure();
 			onStep(action.do, performance.now() - started, run, String(error));
 			await pause(Math.min(500 * failures, longPauseMs));
 			continue;

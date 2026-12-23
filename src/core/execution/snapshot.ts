@@ -1,6 +1,6 @@
 /** Carries work between a folder on this computer and the runs, as git commits. */
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -36,7 +36,14 @@ export async function snapshot(folder: string): Promise<Snapshot> {
 	const temp = mkdtempSync(join(tmpdir(), 'agent-hub-index-'));
 	try {
 		const env = { ...agentGitEnv(top), GIT_INDEX_FILE: join(temp, 'index') };
-		if (head !== null) await git(top, ['read-tree', head], env);
+		const index = await git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+		if (existsSync(index)) {
+			// It says which files did not change since git last read them, so git need not read them all again.
+			const { atime, mtimeMs } = statSync(index);
+			copyFileSync(index, env.GIT_INDEX_FILE);
+			// Git reads a file again when it is not older than the index. A newer copy would hide such a change.
+			utimesSync(env.GIT_INDEX_FILE, atime, Math.floor(mtimeMs / 1000));
+		} else if (head !== null) await git(top, ['read-tree', head], env);
 		const links = hubCreatedHeavySymlinks(top).map((name) => `:(exclude)${name}`);
 		await git(top, ['add', '-A', '--', '.', ...links], env);
 		const tree = await git(top, ['write-tree'], env);

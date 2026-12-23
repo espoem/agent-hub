@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { AGY_RESERVE, agentCommand, attemptPrompt } from './launch';
 import { findObstacle } from './obstacle';
-import type { Observation, Run } from './run';
+import { MEMORY_SIZES, type Observation, type Run } from './run';
 import type { Saved } from './schema';
 import type { Measure, Place } from './supervisor';
 import { type DevvmHome, IMAGE } from './image';
@@ -41,7 +41,20 @@ export type Settings = z.infer<typeof SettingsSchema>;
 const OWN_TRAFFIC =
 	/^(antigravity-cli-auto-updater-\d+\.us-central1\.run\.app|play\.googleapis\.com|cafe\.github\.com|(exp|telemetry)\.individual\.githubcopilot\.com)$/;
 
+/**
+ * In the memory of the VM, so both are gone after a crash. The index lets git skip files that did not change:
+ * without it every checkpoint reads the whole project.
+ */
+const CHECKED = '/dev/shm/save-checked';
+const INDEX = '/dev/shm/save.index';
+
 const refOf = (run: Run) => `refs/agent-hub/runs/${run.id}`;
+
+/**
+ * As much as the largest VM has. Node takes about half of a small VM as its limit and gives up there, so the
+ * kernel never runs out and the run would not get more memory.
+ */
+const NODE_HEAP = `NODE_OPTIONS=--max-old-space-size=${1024 * Math.max(...MEMORY_SIZES)}`;
 
 /** Bytes of an interrupted command that the agent is shown. */
 const NOTE_LIMIT = 4000;
@@ -283,10 +296,10 @@ export class DevvmPlace implements Place {
 		const quoted = agentCommand({ ...run, prompt, sessionId }, resume).map(
 			(a) => `'${a.replaceAll("'", `'\\''`)}'`,
 		);
-		const launch = `/opt/agent-hub/launch.sh ${run.id} ${run.attempt} ${this.#o.timeoutSeconds} -- env TRACEPARENT=${trace} AGENT_HUB_RUN_ID=${run.id} ${quoted.join(' ')}`;
+		const launch = `/opt/agent-hub/launch.sh ${run.id} ${run.attempt} ${this.#o.timeoutSeconds} -- env ${NODE_HEAP} TRACEPARENT=${trace} AGENT_HUB_RUN_ID=${run.id} ${quoted.join(' ')}`;
 		const script =
 			// The lock covers a hub that died after sending this: its successor waits until the start is over.
-			`set -e; exec 9>~/run.lock; flock 9; if [ ! -d ~/run/${run.id}/${run.attempt} ]; then ${resume ? '' : `rm -f ~/.claude/projects/*/${run.sessionId}.jsonl;`} mkdir -p ~/work; cd ~/work; rm -rf .git; git init -q; git fetch -q ~/save.git start; git checkout -q -f -B work FETCH_HEAD; fi; ${launch}`;
+			`set -e; exec 9>~/run.lock; flock 9; if [ ! -d ~/run/${run.id}/${run.attempt} ]; then ${resume ? '' : `rm -f ~/.claude/projects/*/${run.sessionId}.jsonl;`} mkdir -p ~/work; cd ~/work; rm -rf .git; git init -q; git fetch -q ~/save.git start; git checkout -q -f -B work FETCH_HEAD; cp -p .git/index ${INDEX}; fi; ${launch}`;
 		await measure('launch', () => this.ssh(script));
 	}
 
@@ -319,7 +332,7 @@ export class DevvmPlace implements Place {
 		// Own repository and index, so neither the agent's git settings nor a broken `.git` matter.
 		// The note is read right after the snapshot: a command whose work is in the snapshot is still running then.
 		const printed = await this.ssh(
-			`set -e; export GIT_DIR=~/save.git GIT_WORK_TREE=~/work GIT_INDEX_FILE=~/save.index; cd ~/work; git read-tree parent; git add -A; tree=$(git write-tree); if [ "$tree" = "$(git rev-parse parent^{tree})" ]; then git rev-parse parent; else git -c user.name=agent-hub -c user.email=agent-hub@localhost commit-tree -p parent -m 'agent work, attempt ${run.attempt}' $tree; fi | tee ~/save.commit; git update-ref refs/heads/saved $(cat ~/save.commit); cd ~/run/${run.id}/${run.attempt}/notes 2>/dev/null || exit 0; echo known; case "$(cat ../exit 2>/dev/null)" in success*|exit-code*) ;; *) cat * 2>/dev/null | head -c ${NOTE_LIMIT};; esac`,
+			`set -e; export GIT_DIR=~/save.git GIT_WORK_TREE=~/work GIT_INDEX_FILE=${INDEX}; cd ~/work; [ -e ${INDEX} ] || git read-tree parent; git add -A; tree=$(git write-tree); if [ "$tree" = "$(git rev-parse parent^{tree})" ]; then git rev-parse parent; else git -c user.name=agent-hub -c user.email=agent-hub@localhost commit-tree -p parent -m 'agent work, attempt ${run.attempt}' $tree; fi | tee ~/save.commit; git update-ref refs/heads/saved $(cat ~/save.commit); cd ~/run/${run.id}/${run.attempt}/notes 2>/dev/null || exit 0; echo known; case "$(cat ../exit 2>/dev/null)" in success*|exit-code*) ;; *) cat * 2>/dev/null | head -c ${NOTE_LIMIT};; esac`,
 		);
 		const [commit, known, ...note] = printed.split('\n');
 		// On the host before the work, so that work is never there without the command that made it. A new VM
@@ -424,9 +437,10 @@ export class DevvmPlace implements Place {
 		return (await exec('git', ['-C', repo, ...args], { env, timeout: 60_000 })).stdout;
 	}
 	async #pushToVm(run: Run, commit: string, branch: string): Promise<void> {
-		// Unreadable after a killed VM? It holds nothing that the host does not have.
+		// Unreadable after a killed VM? It holds nothing that the host does not have. Once per start of the VM,
+		// because a large repository takes seconds.
 		await this.ssh(
-			'git --git-dir ~/save.git fsck --connectivity-only >/dev/null 2>&1 || { rm -rf ~/save.git ~/save.index; git init -q --bare ~/save.git; }',
+			`[ -e ${CHECKED} ] || { git --git-dir ~/save.git fsck --connectivity-only >/dev/null 2>&1 || { rm -rf ~/save.git; git init -q --bare ~/save.git; }; touch ${CHECKED}; }`,
 		);
 		await this.#hostGit(run, [
 			'push',

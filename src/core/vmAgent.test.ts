@@ -158,6 +158,16 @@ test('a snapshot holds what is in the folder now and changes nothing of the user
 	assert.equal((await snapshot(repo)).commit, git(repo, 'rev-parse', 'HEAD'));
 });
 
+test('a snapshot keeps the files that a sparse checkout leaves out', async () => {
+	const repo = repository('sparse');
+	git(repo, 'sparse-checkout', 'set', '--no-cone', '/sub/');
+	assert.equal(existsSync(join(repo, 'a.txt')), false);
+	mkdirSync(join(repo, 'sub'), { recursive: true });
+	writeFileSync(join(repo, 'sub', 'new.txt'), 'n\n');
+	const { commit } = await snapshot(repo);
+	assert.equal(git(repo, 'diff', '--name-only', 'HEAD', commit), 'sub/new.txt');
+});
+
 test('work of a run replaces what an earlier run left in the worktree', async () => {
 	const repo = repository('bring');
 	const first = await snapshot(repo);
