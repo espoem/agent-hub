@@ -32,7 +32,7 @@ export const SettingsSchema = z.strictObject({
 	verifySeconds: z.int().min(1),
 	/** Name of a secret kept by devvm. The VM sees a placeholder, its proxy puts the value into requests. */
 	secret: z.string().min(1).nullable(),
-	/** Addresses the VM may reach besides those of the package registries that devvm always allows. */
+	/** Addresses the VM may reach besides those of Linux packages, node, and GitHub, which devvm always allows. */
 	hosts: z.array(z.string().min(1)),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -158,16 +158,16 @@ export class DevvmPlace implements Place {
 			wait: null,
 		};
 		const { stdout } = await this.#devvm(['ls', '--json']);
-		const vm = (JSON.parse(stdout).vms as { name: string; status: string; folder: string }[]).find(
-			(v) => v.folder === this.#slot,
-		);
+		type Vm = { name: string; status: string; folder: string; net: string };
+		const vm = (JSON.parse(stdout).vms as Vm[]).find((v) => v.folder === this.#slot);
 		if (!vm) return seen;
 		this.#name = vm.name;
 		// Made in advance, or by a hub that died before the VM was set up for this run.
 		if (!existsSync(this.#opened) || readFileSync(this.#opened, 'utf8') !== run.id) {
 			return { ...seen, place: 'unprepared' };
 		}
-		if (vm.status !== 'Running') return { ...seen, place: 'stopped' };
+		// A start that was cut off leaves a VM that runs without its network limits. The next start ends it.
+		if (vm.status !== 'Running' || vm.net !== 'allowlist') return { ...seen, place: 'stopped' };
 		const dir = `run/${run.id}/${run.attempt}`;
 		let answer: string;
 		try {
@@ -248,8 +248,12 @@ export class DevvmPlace implements Place {
 		renameSync(`${file}.tmp`, file);
 	}
 
+	/**
+	 * Takes 5 s. After a hard kill Lima's helper in the VM sometimes does not come up, and Lima waits for it for
+	 * minutes although the VM works. The next look at the VM decides then, not this command.
+	 */
 	start(): Promise<unknown> {
-		return this.#devvm(['--here', '--no-input'], 60_000);
+		return this.#devvm(['--here', '--no-input'], 25_000);
 	}
 
 	/**

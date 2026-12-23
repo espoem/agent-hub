@@ -7,6 +7,7 @@ An agent that nobody watches needs a stronger border than a sandbox on the user'
 - **Pinned tools**: `mise.toml` pins devvm and Lima. The hub starts exactly these and never another version from the `PATH`. Lima has to be 2.3.1, because devvm 0.2.1 cannot build an image layer with 2.2.1.
 - **One image for all CLIs**: `config/devvm/` describes a layer with node and the five agent CLIs. mise installs them, and `mise.lock` holds their checksums. A project that pins its own tools does not change which agent runs.
 - **Nothing is left to a default**: a request names every setting, and the hub passes every option to devvm. This matters: without `--ports none` devvm opens all ports of the virtual machine on the user's computer.
+- **No work without network limits**: a start that was cut off can leave a virtual machine that runs unconfined. The hub sees this in devvm's list and starts it again before it does anything in it.
 - **A home of its own**: `~/.agent-hub/vm` (or `AGENT_HUB_VM_HOME`) holds devvm's data, the virtual machines, and the saved sessions. The user's own devvm is not touched.
 - **The host never runs what an agent wrote**: work leaves the virtual machine as git objects into `refs/agent-hub/runs/<run>`. The user's branches and working tree do not change. The checks run in a clean checkout inside the virtual machine.
 - **Small and prepared**: a virtual machine starts with 1 GiB and compressed memory, and grows only after the kernel ran out. One stopped virtual machine waits for the next run, whichever CLI it uses. It takes disk space but no memory.

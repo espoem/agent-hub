@@ -159,12 +159,12 @@ Install the pinned tools with `mise install` in the hub's folder. Then describe 
 		"verify": "node --test",
 		"verifySeconds": 300,
 		"secret": null,
-		"hosts": []
+		"hosts": ["api.anthropic.com"]
 	}
 }
 ```
 
-`npm run hub -- --run-unattended request.json` prints the id of the run and each step. The work ends up in `refs/agent-hub/runs/<run>` of your repository; look at it with `git log refs/agent-hub/runs/<run>`. If the command is stopped, give it the id of the run instead of the file and it goes on. Start one such command at a time: at its start it removes virtual machines that a stopped one did not finish. `secret` names a secret that you saved with devvm; the agent sees only a placeholder.
+`npm run hub -- --run-unattended request.json` prints the id of the run and each step. The work ends up in `refs/agent-hub/runs/<run>` of your repository; look at it with `git log refs/agent-hub/runs/<run>`. If the command is stopped, give it the id of the run instead of the file and it goes on. Start one such command at a time: at its start it removes virtual machines that a stopped one did not finish. `hosts` lists what the agent and the project have to reach: the address of the model, and for example `registry.npmjs.org`. Linux packages, node, and GitHub are always allowed. `secret` names a secret that you saved with devvm; the agent sees only a placeholder.
 
 ## 8. Useful CLI Commands Reference
 

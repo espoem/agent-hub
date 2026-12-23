@@ -198,3 +198,20 @@ test('the image takes the tools only from the lock file, and its script is valid
 	assert.match(script, /MISE_LOCKED=1 mise install/);
 	assert.ok(existsSync('config/devvm/mise.lock'));
 });
+
+test('a VM without network limits counts as stopped, so nothing is done in it', async () => {
+	const { db, home } = setup('net');
+	const id = createRun(db, home, request);
+	const place = placeOf(db, home, id);
+	const folder = join(home.slots, readdirSync(home.slots)[0]);
+	writeFileSync(`${folder}.run`, id);
+	const vm = { name: 'x', folder, status: 'Running', net: 'unenforced' };
+	home.devvm = async () => ({ stdout: JSON.stringify({ vms: [vm] }) });
+	const touched = join(root, 'touched');
+	writeFileSync(home.sshConfig, `Host x\n\tProxyCommand touch ${touched}\n`);
+	assert.equal((await place.observe(readRun(db, id))).place, 'stopped');
+	assert.ok(!existsSync(touched), 'the hub connected to it');
+	vm.net = 'allowlist';
+	await place.observe(readRun(db, id));
+	assert.ok(existsSync(touched));
+});

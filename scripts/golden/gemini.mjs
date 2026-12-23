@@ -1,14 +1,11 @@
-// logs and answers Gemini API calls: generateContent / streamGenerateContent
+// Answers Gemini API calls: generateContent / streamGenerateContent
 import http from 'node:http';
-import fs from 'node:fs';
-const port = Number(process.argv[2] ?? 4600),
-	log = process.argv[3] ?? 'gem.log';
+const port = Number(process.argv[2] ?? 4600);
 http
 	.createServer((q, s) => {
 		let b = '';
 		q.on('data', (d) => (b += d));
 		q.on('end', () => {
-			fs.appendFileSync(log, `${q.method} ${q.url} ${b.length}\n${b.slice(0, 200000)}\n---\n`);
 			s.setHeader('content-type', 'application/json');
 			if (!/enerateContent/.test(q.url)) return s.end(JSON.stringify({ models: [] }));
 			let r = {};
@@ -25,14 +22,14 @@ http
 			let part;
 			if (run && sh && !isRes && !flat.includes('functionResponse')) {
 				const p = sh.parameters?.properties ?? sh.parametersJsonSchema?.properties ?? {};
-				const a = {};
-				for (const k of Object.keys(p)) {
-					if (/command/i.test(k) && !/id|status/i.test(k)) a[k] = run[1].replace(/\\\\/g, '\\');
-					else if (/cwd/i.test(k)) a[k] = process.env.CWD ?? '/tmp';
-					else if (/wait|timeout|ms$/i.test(k)) a[k] = 5000;
-					else if (/summary|action/i.test(k)) a[k] = 'run command';
-				}
-				part = { functionCall: { name: sh.name, args: a } };
+				const valueOf = (k) => {
+					if (/command/i.test(k) && !/id|status/i.test(k)) return run[1].replace(/\\\\/g, '\\');
+					if (/cwd/i.test(k)) return process.env.CWD ?? '/tmp';
+					if (/(wait|timeout|ms$)/i.test(k)) return 5000;
+					return /summary|action/i.test(k) ? 'run command' : undefined;
+				};
+				const args = Object.fromEntries(Object.keys(p).map((k) => [k, valueOf(k)]));
+				part = { functionCall: { name: sh.name, args } };
 			} else
 				part = {
 					text: isRes
