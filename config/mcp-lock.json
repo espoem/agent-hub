@@ -62,6 +62,9 @@
 		"routing_policy_evaluate": {
 			"definitionSha256": "d797d24372879e03176bf155c9b3d647d1d65a05de0abe80f9019d7991638c66"
 		},
+		"run_trace": {
+			"definitionSha256": "b710dd902ce9e123c0e31eb91017b621b4242d01e0189eb8e103210c5d6d52e4"
+		},
 		"sandbox_config_get": {
 			"definitionSha256": "b7a56957f323b3c5a7398e2c9a28c16d9ee4cb8fdb57addf1babbf78008836ea"
 		},

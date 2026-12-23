@@ -166,6 +166,8 @@ The optional `~/.agent-hub/supervised.json` opens paths for reading and local po
 | `agent-hub --mcp` (`npm run hub -- --mcp`) | Thin `stdio` bridge forwarding JSON-RPC to the central HTTP daemon (auto-starts it and shares one FIFO queue). |
 | `agent-hub --http --port 3000` | Start a standalone MCP + A2A HTTP server without the UI (protected by the same singleton lockfile). |
 | `agent-hub --acp` | Thin ACP JSON-RPC bridge for Zed/JetBrains connected to the central HTTP daemon. |
+| `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id. |
+| `npm run hub -- --trace <run>` | Print the steps of an unattended run, how long they took, and whether it needs you. Agents use the MCP tool `run_trace`. |
 | `npm run hub -- --stats` | Print a summary of telemetry, circuit breakers, and quotas. |
 | `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |
 | `npm run hub -- --sync-instructions --write` | Update managed blocks in `AGENTS.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` from canonical `AGENTS.md` + `.agents/` + hub memory. |

@@ -257,11 +257,11 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 	{
 		id: 'data-model',
 		number: '06',
-		title: 'SQLite WAL Data Model (data/agent-hub.sqlite, user_version = 4)',
+		title: 'SQLite WAL Data Model (data/agent-hub.sqlite, user_version = 5)',
 		subtitle:
 			'Persistence for Coordinator Context, cryptographic event log, FTS5 memory, DAG, and federation',
 		description:
-			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode (user_version = 4) for concurrent reads from Web UI, MCP, A2A, and CLI.',
+			'Relational schema managed by Node.js 26 built-in node:sqlite in WAL (Write-Ahead Logging) mode (user_version = 5) for concurrent reads from Web UI, MCP, A2A, and CLI.',
 		mermaid: `erDiagram
   TASKS {
     text id PK

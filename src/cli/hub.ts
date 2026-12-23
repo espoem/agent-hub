@@ -15,6 +15,9 @@ import {
 	stopDaemon,
 } from '../core/daemon';
 import { toErrorMessage } from '../core/errors';
+import { importJournal } from '../core/execution/journal';
+import { listRuns } from '../core/execution/overview';
+import { traceText } from '../core/execution/trace';
 import { buildOtlpTraceExport } from '../core/finops';
 import { listHarnessConfigs } from '../core/harnesses';
 import { loadMcpToolLock } from '../core/mcpToolLock';
@@ -63,6 +66,8 @@ type CliMode =
 	| 'daemon-stop'
 	| 'daemon-status'
 	| 'stats'
+	| 'runs'
+	| 'trace'
 	| 'export-harness'
 	| 'sync-harnesses'
 	| 'sync-instructions'
@@ -83,6 +88,7 @@ interface CliOpts {
 	resetBreaker: string | null;
 	exportHarness: string | null;
 	runJobId: string | null;
+	traceRunId: string | null;
 	checkpointContextId: string | null;
 	write: boolean;
 	ids?: string[];
@@ -95,6 +101,8 @@ const CLI_MODE_PRIORITY: ReadonlyArray<Exclude<CliMode, 'mcp'>> = [
 	'http',
 	'acp',
 	'stats',
+	'runs',
+	'trace',
 	'sync-harnesses',
 	'sync-instructions',
 	'verify-chain',
@@ -123,6 +131,8 @@ function parseCliOpts(args: string[]): CliOpts {
 			acp: { type: 'boolean' },
 			mcp: { type: 'boolean' },
 			stats: { type: 'boolean' },
+			runs: { type: 'boolean' },
+			trace: { type: 'string' },
 			'sync-harnesses': { type: 'boolean' },
 			'sync-instructions': { type: 'boolean' },
 			'verify-chain': { type: 'boolean' },
@@ -169,6 +179,7 @@ function parseCliOpts(args: string[]): CliOpts {
 		resetBreaker: typeof values['reset-breaker'] === 'string' ? values['reset-breaker'] : null,
 		exportHarness: typeof values['export-harness'] === 'string' ? values['export-harness'] : null,
 		runJobId: typeof values['run-job'] === 'string' ? values['run-job'] : null,
+		traceRunId: typeof values.trace === 'string' ? values.trace : null,
 		checkpointContextId:
 			typeof values['create-checkpoint'] === 'string' ? values['create-checkpoint'] : null,
 		write: Boolean(values.write),
@@ -236,6 +247,17 @@ async function main(): Promise<void> {
 		}
 		case 'stats': {
 			process.stdout.write(`${store.formatStatus(loadConfig())}\n`);
+			return shutdown(0);
+		}
+		case 'runs': {
+			const unreadable = importJournal(store.db, hubPaths.supervisedRunsPath);
+			process.stdout.write(
+				`${JSON.stringify({ ...listRuns(store.db, 20), unreadable }, null, 2)}\n`,
+			);
+			return shutdown(0);
+		}
+		case 'trace': {
+			process.stdout.write(`${traceText(store.db, opts.traceRunId ?? '')}\n`);
 			return shutdown(0);
 		}
 		case 'verify-chain': {

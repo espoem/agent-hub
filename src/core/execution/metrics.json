@@ -1,0 +1,198 @@
+[
+	{
+		"id": "outside_writes",
+		"means": "Files written outside the project when the wanted sandbox is missing or broken",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "host_code_from_agent",
+		"means": "Planted git hooks or programs from an agent's folder that ran on the host",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "isolation_switches",
+		"means": "Source lines outside tests that let a caller turn isolation on or off",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "live_runs_failed_by_second_process",
+		"means": "Running tasks marked failed when a second process opens the database",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "survivors_after_timeout",
+		"means": "Processes of the run still alive after the time limit was handled",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "double_starts",
+		"means": "Runs whose agent worked twice in one attempt",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "sessions_lost_after_fault",
+		"means": "Runs without a stored session after a fault in the agent, VM or hub",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "work_lost_after_fault",
+		"means": "Files saved before the fault that are missing from the run's commit",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "test_rows_in_production_db",
+		"means": "Tasks in the production database written by the test suite",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "model_mutants_survived",
+		"means": "Deliberate bugs in the state machine that the model check does not notice",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "model_mutants_tried",
+		"means": "Deliberate bugs tried",
+		"unit": "count",
+		"limit": {
+			"min": 22
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "golden_scenarios_passed",
+		"means": "Scenarios on real VMs that ended in the expected state",
+		"unit": "count",
+		"limit": {
+			"min": 37
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "golden_scenarios_failed",
+		"means": "Scenarios on real VMs that ended in another state",
+		"unit": "count",
+		"limit": {
+			"max": 0
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "dag_of_eight_finished",
+		"means": "Independent tasks out of eight that finished in one parallel plan",
+		"unit": "count",
+		"limit": {
+			"min": 8
+		},
+		"basis": "invariant"
+	},
+	{
+		"id": "start_agent_seconds",
+		"means": "From a ready VM to a running agent",
+		"unit": "seconds",
+		"limit": {
+			"max": 0.6
+		},
+		"basis": "measured",
+		"minSamples": 5
+	},
+	{
+		"id": "open_vm_seconds",
+		"means": "New VM with tools, work folder and settings. Paid in the background once slots are prepared",
+		"unit": "seconds",
+		"limit": {
+			"max": 29.8
+		},
+		"basis": "measured",
+		"minSamples": 5
+	},
+	{
+		"id": "save_seconds",
+		"means": "Work and session copied to the host",
+		"unit": "seconds",
+		"limit": {
+			"max": 1.9
+		},
+		"basis": "measured",
+		"minSamples": 5
+	},
+	{
+		"id": "close_vm_seconds",
+		"means": "VM removed",
+		"unit": "seconds",
+		"limit": {
+			"max": 3.6
+		},
+		"basis": "measured",
+		"minSamples": 5
+	},
+	{
+		"id": "recovery_seconds",
+		"means": "From killing the agent, hub or VM to the settled run, with an agent that itself takes about 6 s",
+		"unit": "seconds",
+		"limit": {
+			"max": 54.8
+		},
+		"basis": "measured",
+		"minSamples": 5
+	},
+	{
+		"id": "cplt_overhead_seconds",
+		"means": "Launcher with probe and cplt, minus the bare command",
+		"unit": "seconds",
+		"limit": {
+			"max": 1.1
+		},
+		"basis": "measured",
+		"minSamples": 20
+	},
+	{
+		"id": "srt_overhead_seconds",
+		"means": "Launcher with failed cplt probe and srt, minus the bare command",
+		"unit": "seconds",
+		"limit": {
+			"max": 0.4
+		},
+		"basis": "measured",
+		"minSamples": 20
+	}
+]

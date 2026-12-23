@@ -1,0 +1,649 @@
+{
+	"run": {
+		"id": "11111111-2222-4333-8444-555555555555",
+		"taskId": "t",
+		"cli": "opencode",
+		"state": "active",
+		"prompt": "P",
+		"baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"sessionId": "S",
+		"attempt": 1,
+		"maxAttempts": 2,
+		"stop": null,
+		"savedAttempt": 0,
+		"exitCode": null,
+		"undecidedBlocks": 0,
+		"verifiedAttempt": 0,
+		"verifyPassed": null,
+		"failure": null,
+		"repo": "/r",
+		"outOfMemory": false,
+		"memoryGiB": 1,
+		"obstacle": null,
+		"model": "p/m-1",
+		"effort": "low"
+	},
+	"seen": {
+		"place": "ready",
+		"agent": "alive",
+		"sessionPresent": true,
+		"exportAvailable": false,
+		"checkpointDue": false,
+		"tooSmall": false,
+		"wait": null
+	},
+	"decisions": [
+		{
+			"when": "new run has no VM",
+			"run": {
+				"state": "queued"
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started"
+			},
+			"then": {
+				"do": "open_place"
+			}
+		},
+		{
+			"when": "new run in a prepared VM",
+			"run": {
+				"state": "queued"
+			},
+			"seen": {
+				"agent": "not_started",
+				"sessionPresent": false
+			},
+			"then": {
+				"do": "start_agent",
+				"resume": false
+			}
+		},
+		{
+			"when": "sandbox cannot be used",
+			"run": {
+				"state": "queued"
+			},
+			"seen": {
+				"place": "unusable",
+				"agent": "not_started"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "place_unavailable"
+			}
+		},
+		{
+			"when": "hub restarted, agent still works",
+			"then": {
+				"do": "wait",
+				"for": "agent"
+			}
+		},
+		{
+			"when": "copy of a long run is due",
+			"seen": {
+				"checkpointDue": true
+			},
+			"then": {
+				"do": "checkpoint"
+			}
+		},
+		{
+			"when": "VM was killed",
+			"seen": {
+				"place": "stopped",
+				"agent": "lost"
+			},
+			"then": {
+				"do": "start_place"
+			}
+		},
+		{
+			"when": "VM is back, agent died without exit code",
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "save"
+			}
+		},
+		{
+			"when": "dead agent is saved, one attempt left",
+			"run": {
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "next_attempt"
+			}
+		},
+		{
+			"when": "dead agent is saved, no attempt left",
+			"run": {
+				"attempt": 2,
+				"savedAttempt": 2
+			},
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "attempts_exhausted"
+			}
+		},
+		{
+			"when": "second attempt continues the session in the same VM",
+			"run": {
+				"state": "queued",
+				"attempt": 2,
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "not_started",
+				"exportAvailable": true
+			},
+			"then": {
+				"do": "start_agent",
+				"resume": true
+			}
+		},
+		{
+			"when": "second attempt in a new VM gets the session first",
+			"run": {
+				"state": "queued",
+				"attempt": 2,
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "not_started",
+				"sessionPresent": false,
+				"exportAvailable": true
+			},
+			"then": {
+				"do": "import_session"
+			}
+		},
+		{
+			"when": "VM was deleted under a running agent",
+			"seen": {
+				"place": "absent",
+				"agent": "not_started",
+				"sessionPresent": false
+			},
+			"then": {
+				"do": "next_attempt"
+			}
+		},
+		{
+			"when": "user cancels a working agent",
+			"run": {
+				"stop": "cancel"
+			},
+			"then": {
+				"do": "stop_agent"
+			}
+		},
+		{
+			"when": "canceled agent is saved before anything else",
+			"run": {
+				"stop": "cancel"
+			},
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "save"
+			}
+		},
+		{
+			"when": "canceled and saved",
+			"run": {
+				"stop": "cancel",
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "settle",
+				"state": "canceled"
+			}
+		},
+		{
+			"when": "timed out and saved",
+			"run": {
+				"stop": "timeout",
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "lost"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "timeout"
+			}
+		},
+		{
+			"when": "agent ended, nothing saved yet",
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "save"
+			}
+		},
+		{
+			"when": "agent ended well",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "verify"
+			}
+		},
+		{
+			"when": "checks passed",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0,
+				"verifiedAttempt": 1,
+				"verifyPassed": true
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "settle",
+				"state": "completed"
+			}
+		},
+		{
+			"when": "checks failed",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0,
+				"verifiedAttempt": 1,
+				"verifyPassed": false
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "verify_failed"
+			}
+		},
+		{
+			"when": "agent failed",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 7
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "agent_error"
+			}
+		},
+		{
+			"when": "agent failed after a blocked host",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 7,
+				"undecidedBlocks": 1
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "ask"
+			}
+		},
+		{
+			"when": "blocked host did not matter, checks passed",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0,
+				"undecidedBlocks": 1,
+				"verifiedAttempt": 1,
+				"verifyPassed": true
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "settle",
+				"state": "completed"
+			}
+		},
+		{
+			"when": "agent gave up on a blocked host but exited with 0",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0,
+				"undecidedBlocks": 1,
+				"verifiedAttempt": 1,
+				"verifyPassed": false
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "ask"
+			}
+		},
+		{
+			"when": "question asked, VM is given back",
+			"run": {
+				"state": "needs_input",
+				"savedAttempt": 1,
+				"exitCode": 7,
+				"undecidedBlocks": 1
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "close_place"
+			}
+		},
+		{
+			"when": "waiting for the user without a VM",
+			"run": {
+				"state": "needs_input",
+				"savedAttempt": 1,
+				"exitCode": 7,
+				"undecidedBlocks": 1
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started"
+			},
+			"then": {
+				"do": "wait",
+				"for": "answer"
+			}
+		},
+		{
+			"when": "settled run still holds a VM",
+			"run": {
+				"state": "canceled",
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "close_place"
+			}
+		},
+		{
+			"when": "settled run without a VM",
+			"run": {
+				"state": "canceled",
+				"savedAttempt": 1
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started"
+			},
+			"then": {
+				"do": "none"
+			}
+		},
+		{
+			"when": "VM of a settled run cannot be removed, stop trying",
+			"run": {
+				"state": "canceled",
+				"stop": "cancel"
+			},
+			"seen": {
+				"place": "unusable"
+			},
+			"then": {
+				"do": "none"
+			}
+		},
+		{
+			"when": "VM of a waiting run cannot be removed, stop trying",
+			"run": {
+				"state": "needs_input",
+				"savedAttempt": 1,
+				"exitCode": 7,
+				"undecidedBlocks": 1
+			},
+			"seen": {
+				"place": "unusable"
+			},
+			"then": {
+				"do": "wait",
+				"for": "answer"
+			}
+		},
+		{
+			"when": "everything saved and judged, VM vanished: no new VM only to settle",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 7
+			},
+			"seen": {
+				"place": "absent"
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "agent_error"
+			}
+		},
+		{
+			"when": "saved but not checked, VM vanished: check in a new VM",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 0
+			},
+			"seen": {
+				"place": "absent"
+			},
+			"then": {
+				"do": "open_place"
+			}
+		},
+		{
+			"when": "hub died while preparing the VM",
+			"run": {
+				"state": "queued"
+			},
+			"seen": {
+				"place": "unprepared"
+			},
+			"then": {
+				"do": "open_place"
+			}
+		},
+		{
+			"when": "half prepared VM of a canceled run",
+			"run": {
+				"state": "canceled",
+				"stop": "cancel"
+			},
+			"seen": {
+				"place": "unprepared"
+			},
+			"then": {
+				"do": "close_place"
+			}
+		},
+		{
+			"when": "no free memory yet",
+			"run": {
+				"state": "queued"
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started",
+				"wait": "memory"
+			},
+			"then": {
+				"do": "wait",
+				"for": "memory"
+			}
+		},
+		{
+			"when": "account may not run unattended yet",
+			"run": {
+				"state": "queued",
+				"cli": "copilot"
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started",
+				"wait": "consent"
+			},
+			"then": {
+				"do": "wait",
+				"for": "consent"
+			}
+		},
+		{
+			"when": "canceled while waiting",
+			"run": {
+				"state": "queued",
+				"stop": "cancel"
+			},
+			"seen": {
+				"place": "absent",
+				"agent": "not_started",
+				"wait": "login"
+			},
+			"then": {
+				"do": "settle",
+				"state": "canceled"
+			}
+		},
+		{
+			"when": "agy has no session id yet",
+			"run": {
+				"state": "queued",
+				"cli": "agy",
+				"sessionId": null
+			},
+			"seen": {
+				"agent": "not_started",
+				"sessionPresent": false
+			},
+			"then": {
+				"do": "reserve_session"
+			}
+		},
+		{
+			"when": "next attempt needs a larger VM",
+			"run": {
+				"state": "queued",
+				"attempt": 2,
+				"savedAttempt": 1,
+				"memoryGiB": 2
+			},
+			"seen": {
+				"agent": "not_started",
+				"tooSmall": true
+			},
+			"then": {
+				"do": "resize_place"
+			}
+		},
+		{
+			"when": "killed for lack of memory",
+			"run": {
+				"savedAttempt": 1,
+				"outOfMemory": true
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "next_attempt"
+			}
+		},
+		{
+			"when": "quota ran out before the agent worked",
+			"run": {
+				"savedAttempt": 1,
+				"exitCode": 1,
+				"obstacle": "quota",
+				"attempt": 1,
+				"maxAttempts": 1
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "next_attempt"
+			}
+		},
+		{
+			"when": "waiting for memory gives the small VM back",
+			"run": {
+				"state": "queued",
+				"attempt": 2,
+				"savedAttempt": 1,
+				"memoryGiB": 2
+			},
+			"seen": {
+				"agent": "not_started",
+				"tooSmall": true,
+				"wait": "memory"
+			},
+			"then": {
+				"do": "close_place"
+			}
+		},
+		{
+			"when": "agy session is nowhere",
+			"run": {
+				"state": "queued",
+				"cli": "agy",
+				"attempt": 2,
+				"savedAttempt": 1
+			},
+			"seen": {
+				"agent": "not_started",
+				"sessionPresent": false
+			},
+			"then": {
+				"do": "settle",
+				"state": "failed",
+				"failure": "session_lost"
+			}
+		},
+		{
+			"when": "blocked host in the last attempt is still asked",
+			"run": {
+				"attempt": 2,
+				"savedAttempt": 2,
+				"exitCode": 7,
+				"undecidedBlocks": 1
+			},
+			"seen": {
+				"agent": "exited"
+			},
+			"then": {
+				"do": "ask"
+			}
+		}
+	]
+}

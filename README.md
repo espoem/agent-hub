@@ -52,6 +52,8 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 | `npm run hub -- --health-probe` | Probe configured agent binaries and circuit breakers |
 | `safe-claude`, `safe-opencode`, `safe-pi`, `safe-copilot`, `safe-agy` | Run the CLI in your terminal inside a tested sandbox (`npm run build && npm link`, see the [user guide](docs/USER_GUIDE.md)) |
 | `npx tsx scripts/sandbox-smoke.ts` | Verify OS sandbox probes and live `srt` execution when installed |
+| `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id |
+| `npm run hub -- --trace <run>` | Print what the hub did with an unattended run and why |
 | `npm run hub -- --stats` | Print telemetry, breaker, and quota summary |
 
 ## CI/CD and Security Automation

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { debuglog } from 'node:util';
 import { resolveHubPaths } from './daemon';
+import { EXECUTION_DDL } from './execution/schema';
 import {
 	compactHandoffContext,
 	DEFAULT_QUOTA_BANDS,
@@ -770,6 +771,7 @@ export class HubStore {
 		this.#migrateLegacyNames(db);
 		this.#migrateToCoordinatorContextV3(db);
 		this.#migrateToGuardLedgerV4(db, versionAtOpen);
+		this.#migrateToExecutionV5(db, versionAtOpen);
 		// Connection-local TEMP triggers track same-connection raw SQL mutations without touching sqlite_master or user_version
 		db.exec(`
       CREATE TEMP TABLE IF NOT EXISTS _ahub_mut_epoch (
@@ -998,20 +1000,7 @@ export class HubStore {
 		const currentVersion = Number(row?.user_version ?? 0);
 		if (currentVersion >= 4) return;
 
-		// back up only a database that existed before this open, once per open
-		if (
-			versionAtOpen > 0
-			&& !this.#lastMigrationBackupPath
-			&& this.#resolvedDbPath
-			&& this.#resolvedDbPath !== ':memory:'
-		) {
-			const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-			const backupPath = `${this.#resolvedDbPath}.pre-v4-${stamp}-${randomUUID().slice(0, 6)}.bak`;
-			db.prepare('VACUUM INTO ?').run(backupPath);
-			this.#lastMigrationBackupPath = backupPath;
-			debugLog('Created pre-v4 SQLite backup: %s', backupPath);
-		}
-
+		this.#backUpBefore(4, db, versionAtOpen);
 		db.exec('BEGIN IMMEDIATE');
 		try {
 			db.exec(GUARD_LEDGER_V4_DDL);
@@ -1021,6 +1010,46 @@ export class HubStore {
 			db.exec('ROLLBACK');
 			throw err;
 		}
+	}
+
+	/**
+	 * Migrates SQLite storage to user_version = 5 with the tables of the execution core (ADR 0011). They stand
+	 * next to the old ones, so a v5 database still opens with a v4 build.
+	 */
+	#migrateToExecutionV5(db: DatabaseSync, versionAtOpen: number): void {
+		const version = () =>
+			Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+		if (version() >= 5) return;
+		this.#backUpBefore(5, db, versionAtOpen);
+		db.exec('BEGIN IMMEDIATE');
+		try {
+			// Another process may have migrated while this one waited for the lock.
+			if (version() < 5) {
+				db.exec(EXECUTION_DDL);
+				db.exec('PRAGMA user_version = 5');
+			}
+			db.exec('COMMIT');
+		} catch (err) {
+			db.exec('ROLLBACK');
+			throw err;
+		}
+	}
+
+	/** Backs up only a database that existed before this open, once per open. */
+	#backUpBefore(version: number, db: DatabaseSync, versionAtOpen: number): void {
+		if (
+			versionAtOpen === 0
+			|| this.#lastMigrationBackupPath
+			|| !this.#resolvedDbPath
+			|| this.#resolvedDbPath === ':memory:'
+		) {
+			return;
+		}
+		const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+		const backupPath = `${this.#resolvedDbPath}.pre-v${version}-${stamp}-${randomUUID().slice(0, 6)}.bak`;
+		db.prepare('VACUUM INTO ?').run(backupPath);
+		this.#lastMigrationBackupPath = backupPath;
+		debugLog('Created pre-v%d SQLite backup: %s', version, backupPath);
 	}
 
 	#hasLegacyNames(db: DatabaseSync): boolean {

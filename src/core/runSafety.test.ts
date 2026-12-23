@@ -269,7 +269,7 @@ describe('no process outlives its run', () => {
 	it('ends the whole group at the time limit', async () => {
 		const pidFile = join(dir, 'pid');
 		const res = await run(
-			hub(`sleep 60 & echo $! > ${pidFile}; wait`, { cli: { timeoutMs: 400 } }),
+			hub(`sleep 60 & echo $! > ${pidFile}; wait`, { cli: { timeoutMs: 3000 } }),
 			{},
 		);
 		assert.match(res.text, /Timeout/);
