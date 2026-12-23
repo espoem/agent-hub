@@ -12,6 +12,10 @@ _Avoid_: Harness alias, `pi-agent`, `github-copilot`
 A concrete runnable adapter inside a **Runtime**, holding CLI flags, stream format, endpoint URL, warm daemon settings, and quota or cooldown limits.
 _Avoid_: Agent, worker profile, role
 
+**Unattended Run**:
+A run that nobody watches. It works in a virtual machine of its own, and its work, session, and trace stay on the host.
+_Avoid_: Background job, sandbox run
+
 **Role Profile**:
 A logical cognitive assignment defining a `role_type`, capability flags, routing mode, ownership, read-only rules, and preferred models across multiple **Runtimes**.
 _Avoid_: Agent, `coder`, `council`

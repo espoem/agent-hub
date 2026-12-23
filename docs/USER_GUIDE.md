@@ -136,6 +136,36 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 
 ---
 
+### Unattended runs in a virtual machine
+
+Install the pinned tools with `mise install` in the hub's folder. Then describe the run in a file. Every field is required:
+
+```json
+{
+	"taskId": "fix-median",
+	"repo": "/Users/me/project",
+	"baseCommit": "<full commit id>",
+	"cli": "claude",
+	"model": "<full model id>",
+	"effort": "low",
+	"prompt": "Fix median.mjs so that node --test passes.",
+	"maxAttempts": 2,
+	"memoryGiB": 1,
+	"settings": {
+		"cpus": 2,
+		"timeoutSeconds": 1800,
+		"checkpointSeconds": 60,
+		"setup": "true",
+		"verify": "node --test",
+		"verifySeconds": 300,
+		"secret": null,
+		"hosts": []
+	}
+}
+```
+
+`npm run hub -- --run-unattended request.json` prints the id of the run and each step. The work ends up in `refs/agent-hub/runs/<run>` of your repository; look at it with `git log refs/agent-hub/runs/<run>`. If the command is stopped, give it the id of the run instead of the file and it goes on. Start one such command at a time: at its start it removes virtual machines that a stopped one did not finish. `secret` names a secret that you saved with devvm; the agent sees only a placeholder.
+
 ## 8. Useful CLI Commands Reference
 
 | Command | Description |
@@ -145,6 +175,7 @@ In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over ch
 | `agent-hub --http --port 3000` | Start a standalone MCP + A2A HTTP server without the UI (protected by the same singleton lockfile). |
 | `agent-hub --acp` | Thin ACP JSON-RPC bridge for Zed/JetBrains connected to the central HTTP daemon. |
 | `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id. |
+| `npm run hub -- --run-unattended <request.json or run>` | Run an agent in a virtual machine of its own, or go on with a run that was stopped. |
 | `npm run hub -- --trace <run>` | Print the steps of an unattended run, how long they took, and whether it needs you. Agents use the MCP tool `run_trace`. |
 | `npm run hub -- --stats` | Print a summary of telemetry, circuit breakers, and quotas. |
 | `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |

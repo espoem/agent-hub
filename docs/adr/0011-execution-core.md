@@ -1,6 +1,6 @@
 # One function decides what happens to an unattended run
 
-Today the state of a run is spread over the runner, the task service, and the process that started it. After a crash of the hub nobody can say what was going on, and a session can be lost. Unattended runs in virtual machines last longer and fail in more ways, so they get a core of their own in `src/core/execution/`. This change brings the core and its tables. Nothing starts a run in it yet; that comes with the devvm backend.
+Today the state of a run is spread over the runner, the task service, and the process that started it. After a crash of the hub nobody can say what was going on, and a session can be lost. Unattended runs in virtual machines last longer and fail in more ways, so they get a core of their own in `src/core/execution/`. This change brings the core and its tables. The devvm backend that runs in it is [ADR-0012](0012-unattended-runs-in-devvm.md).
 
 ## Decisions
 

@@ -35,6 +35,8 @@ export interface ResolvedHubPaths {
 	lockPath: string;
 	/** Journal of runs started with `safe-<cli>`. */
 	supervisedRunsPath: string;
+	/** devvm's folders for unattended runs, their sessions and their output. */
+	vmHome: string;
 }
 
 export interface AcquiredDaemonLock {
@@ -169,7 +171,10 @@ export function resolveHubPaths(
 		'supervised-runs.jsonl',
 	);
 
-	return { homeDir, packageRoot, configPath, dbPath, lockPath, supervisedRunsPath };
+	// Not below homeDir: the path of a socket in it has to stay short.
+	const vmHome = env.AGENT_HUB_VM_HOME?.trim() || join(userHome, '.agent-hub', 'vm');
+
+	return { homeDir, packageRoot, configPath, dbPath, lockPath, supervisedRunsPath, vmHome };
 }
 
 export function isPidAlive(pid: number): boolean {
