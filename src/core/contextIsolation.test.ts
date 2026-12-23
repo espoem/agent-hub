@@ -51,6 +51,7 @@ const SIMULATOR_CFG: HubConfig = {
 	backends: {
 		'claude-sub': {
 			type: 'cli',
+			place: { read: 'host', write: 'host' },
 			harness: 'claude-code',
 			layer: 'subscription',
 			description: 'Simulated primary CLI backend',
@@ -120,7 +121,7 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 
 		const store = new HubStore(dbPath);
 		const versionRow = store.db.prepare('PRAGMA user_version').get() as { user_version: number };
-		assert.equal(versionRow.user_version, 5);
+		assert.equal(versionRow.user_version, 6);
 		assert.ok(
 			store.lastMigrationBackupPath
 				&& store.lastMigrationBackupPath.includes('.pre-v3-')
@@ -141,7 +142,7 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 		const afterTxVersion = store.db.prepare('PRAGMA user_version').get() as {
 			user_version: number;
 		};
-		assert.equal(afterTxVersion.user_version, 5);
+		assert.equal(afterTxVersion.user_version, 6);
 
 		// Verify DLP redaction & 256 KB head+tail cap on worker_runs
 		const secretToken = 'sk-proj-secret1234567890abcdef123456';

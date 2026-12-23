@@ -445,7 +445,26 @@ export async function dispatchAndPersistTask(
 		simulateLimitAgents,
 	};
 
-	let result = await runTaskWithIsolation(cfg, reqObj, hooks, hubStore);
+	/** Written while a run waits or works, so the task is known after a crash and to whoever asks meanwhile. */
+	const onRun: ExecutionHooks['onRun'] = (status) => {
+		if (!hooks.signal?.aborted)
+			hubStore.saveTask({
+				id: taskId,
+				contextId,
+				state: 'working',
+				role: roleName ?? input.agent ?? null,
+				sourceHarness: input.sourceHarness,
+				handledBy: null,
+				outputText: '',
+				diffText: '',
+				statusText: `Run ${status.id}: ${status.text}`,
+				pending: null,
+				history: [{ messageId: randomUUID(), role: 'user', text: input.prompt }],
+				updatedAt: new Date().toISOString(),
+			});
+		hooks.onRun?.(status);
+	};
+	let result = await runTaskWithIsolation(cfg, reqObj, { ...hooks, onRun }, hubStore);
 	let cleanOutputText = stripProvenanceBanners(result.text);
 	const nowIso = new Date().toISOString();
 	const effectiveRequireApproval = roleCfg?.readOnly
@@ -548,7 +567,7 @@ export async function dispatchAndPersistTask(
 						contextMode: 'independent_review',
 						allowSimulator: input.allowSimulator,
 					},
-					{},
+					{ signal: hooks.signal, onRun: hooks.onRun && ((s) => hooks.onRun?.({ ...s, taskId })) },
 					hubStore,
 				);
 				hubStore.appendEvent({
@@ -599,7 +618,7 @@ export async function dispatchAndPersistTask(
 						targetFiles: result.changedFiles,
 						allowSimulator: input.allowSimulator,
 					},
-					{ signal: hooks.signal },
+					{ signal: hooks.signal, onRun: hooks.onRun && ((s) => hooks.onRun?.({ ...s, taskId })) },
 					hubStore,
 				);
 				pattern5Verdict = stripProvenanceBanners(reviewRes.text).slice(0, 500);
@@ -1069,6 +1088,7 @@ export async function coordinateTask(
 	rawInput: CoordinateInput,
 	cfg: HubConfig,
 	hubStore: HubStore,
+	hooks: ExecutionHooks = {},
 ): Promise<CoordinateResult> {
 	const input = CoordinateInputSchema.parse(rawInput);
 	const contextId = input.contextId ?? `coord-${randomUUID().slice(0, 8)}`;
@@ -1111,16 +1131,21 @@ export async function coordinateTask(
 		if (!input.evalCmd) {
 			throw new HttpError(400, 'evalCmd is required when mode is "best_of_n".');
 		}
-		const bon = await runBestOfN(hubStore, cfg, {
-			prompt: input.prompt,
-			role: input.role ?? 'implementer',
-			n: input.n ?? 3,
-			evalCmd: input.evalCmd,
-			cwd,
-			contextId,
-			sourceHarness: input.sourceHarness,
-			requireApproval: input.requireApproval ?? true,
-		});
+		const bon = await runBestOfN(
+			hubStore,
+			cfg,
+			{
+				prompt: input.prompt,
+				role: input.role ?? 'implementer',
+				n: input.n ?? 3,
+				evalCmd: input.evalCmd,
+				cwd,
+				contextId,
+				sourceHarness: input.sourceHarness,
+				requireApproval: input.requireApproval ?? true,
+			},
+			{ hooks },
+		);
 		return {
 			ok: bon.result.ok,
 			resolvedMode: 'best_of_n',
@@ -1141,7 +1166,7 @@ export async function coordinateTask(
 				nodes,
 				abortOnFailure: input.abortOnFailure,
 			},
-			(nodeReq) => runTaskWithIsolation(cfg, nodeReq, {}, hubStore),
+			(nodeReq) => runTaskWithIsolation(cfg, nodeReq, hooks, hubStore),
 		);
 		return {
 			ok: run.status === 'completed',
@@ -1165,20 +1190,25 @@ export async function coordinateTask(
 				?? policyEval.effectiveRole
 				?? (input.isolate || (input.owns && input.owns.length > 0) ? 'implementer' : 'scout'));
 
-	const dispatched = await dispatchAndPersistTask(hubStore, cfg, {
-		role: resolvedRole,
-		prompt: input.prompt,
-		cwd,
-		contextId,
-		sourceHarness: input.sourceHarness,
-		contextMode: 'minimal_handoff',
-		isolate: input.isolate,
-		requireApproval: input.requireApproval,
-		autoVerify: input.autoVerify,
-		tier: input.tier,
-		domain: input.domain,
-		targetFiles: input.targetFiles ?? input.owns,
-	});
+	const dispatched = await dispatchAndPersistTask(
+		hubStore,
+		cfg,
+		{
+			role: resolvedRole,
+			prompt: input.prompt,
+			cwd,
+			contextId,
+			sourceHarness: input.sourceHarness,
+			contextMode: 'minimal_handoff',
+			isolate: input.isolate,
+			requireApproval: input.requireApproval,
+			autoVerify: input.autoVerify,
+			tier: input.tier,
+			domain: input.domain,
+			targetFiles: input.targetFiles ?? input.owns,
+		},
+		hooks,
+	);
 
 	return {
 		ok: dispatched.result.ok,

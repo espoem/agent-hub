@@ -75,11 +75,11 @@ describe('journal of supervised runs', () => {
 
 const version = (db: DatabaseSync) => db.prepare('PRAGMA user_version').get()?.user_version;
 
-describe('v5 migration', () => {
+describe('v5 and v6 migration', () => {
 	it('backs up a v4 database, keeps its rows, and works when two processes open it', () => {
 		const path = join(root, 'hub.sqlite');
 		const v4 = new HubStore(path);
-		for (const table of ['steps', 'saves', 'approvals', 'slots', 'obstacles']) {
+		for (const table of ['steps', 'saves', 'approvals', 'slots', 'obstacles', 'consents']) {
 			v4.db.exec(`DROP TABLE ${table}`);
 		}
 		v4.db.exec('DROP TABLE supervised_runs; DROP TABLE runs; PRAGMA user_version = 4');
@@ -88,9 +88,9 @@ describe('v5 migration', () => {
 		const before = events();
 
 		const first = new HubStore(path);
-		assert.equal(version(first.db), 5);
+		assert.equal(version(first.db), 6);
 		const second = new HubStore(path);
-		assert.equal(version(second.db), 5);
+		assert.equal(version(second.db), 6);
 		assert.equal(second.lastMigrationBackupPath, null);
 		assert.equal(events(), before);
 		assert.equal(first.verifyEventChain().valid, true);

@@ -194,6 +194,7 @@ test('health probe degrades on open breaker and missing live catalog models', as
 		backends: {
 			'fake-cli': {
 				type: 'cli',
+				place: { read: 'host', write: 'host' },
 				harness: 'opencode',
 				// `node` exists in every environment this suite runs in; a real
 				// agent CLI binary may be absent in CI, which would (correctly)

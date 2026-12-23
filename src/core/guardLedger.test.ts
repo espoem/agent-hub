@@ -380,6 +380,7 @@ describe('v4 migration', () => {
 			'approvals',
 			'slots',
 			'obstacles',
+			'consents',
 			'supervised_runs',
 			'runs',
 		]) {
@@ -396,7 +397,7 @@ describe('v4 migration', () => {
 		const s = new HubStore(dbPath);
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			5,
+			6,
 		);
 		const backup = s.lastMigrationBackupPath;
 		assert.ok(backup?.includes('.pre-v4-') && existsSync(backup), 'a .pre-v4 backup exists');
@@ -435,7 +436,7 @@ describe('v4 migration', () => {
 		const s = new HubStore(dbPath);
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			5,
+			6,
 		);
 		assert.equal(s.lastMigrationBackupPath, null);
 	});
@@ -445,7 +446,7 @@ describe('v4 migration', () => {
 		const s = new HubStore(join(root, 'hub.sqlite'));
 		assert.equal(
 			(s.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-			5,
+			6,
 		);
 		assert.equal(s.lastMigrationBackupPath, null);
 	});

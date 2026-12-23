@@ -33,7 +33,7 @@ function pinned(name: string): string {
 }
 
 /** The VMs of the hub are not mixed with those the user makes: they have their own devvm folders. */
-export function openDevvmHome(root: string): DevvmHome {
+function devvmIn(root: string) {
 	const bin = pinned('devvm');
 	const env = {
 		...process.env,
@@ -46,6 +46,11 @@ export function openDevvmHome(root: string): DevvmHome {
 		DEVVM_NO_TOOL_CHECK: '1',
 		DEVVM_NO_RELEASE_CHECK: '1',
 	};
+	return { bin, env };
+}
+
+export function openDevvmHome(root: string): DevvmHome {
+	const { bin, env } = devvmIn(root);
 	const slots = join(root, 's');
 	mkdirSync(slots, { recursive: true, mode: 0o700 });
 	return {
@@ -92,4 +97,41 @@ export async function buildImage(home: DevvmHome, root: string): Promise<void> {
 	writeFileSync(join(layers, `${IMAGE}.sh`), layerScript());
 	writeFileSync(join(layers, `${IMAGE}.policy`), '');
 	await home.devvm(root, ['build', IMAGE, '--no-input'], 1_200_000);
+}
+
+/** Names of the keys that the user saved with devvm. The hub never sees their values. */
+export async function savedSecrets(home: DevvmHome): Promise<Set<string>> {
+	const { stdout } = await home.devvm(home.slots, ['secret', '--json']);
+	const { secrets } = JSON.parse(stdout) as { secrets: { name: string; saved: boolean }[] };
+	return new Set(secrets.filter((s) => s.saved).map((s) => s.name));
+}
+
+export type Key = {
+	name: string;
+	/** Null for a key that devvm knows by itself. */
+	define: { hosts: string[]; env: string; header: string; prefix: string } | null;
+};
+
+/** devvm asks for the key in the terminal and keeps it. It goes neither through the hub nor into a log. */
+export function askForKey(root: string, { name, define }: Key): boolean {
+	const { bin, env } = devvmIn(root);
+	mkdirSync(root, { recursive: true, mode: 0o700 });
+	const flags = define
+		? [
+				'--host',
+				define.hosts.join(','),
+				'--env',
+				define.env,
+				'--header',
+				define.header,
+				'--prefix',
+				define.prefix,
+			]
+		: [];
+	const { status } = spawnSync(bin, ['secret', 'set', name, ...flags], {
+		cwd: root,
+		env,
+		stdio: 'inherit',
+	});
+	return status === 0;
 }

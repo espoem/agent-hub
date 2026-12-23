@@ -4,6 +4,8 @@ import { buildDagRootEnvelope, stripProvenanceBanners } from './contextFirewall'
 import { auditLaneWorktree, evaluateStopCheck, isWriteDagNode, planDagLanes } from './laneCheck';
 import { evaluateHighRiskTriggers } from './policies';
 import { resolveRoutingDecision } from './routingDecision';
+import { toErrorMessage } from './errors';
+import { keep } from './execution/snapshot';
 import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
 import type { HubStore } from './store';
 import type {
@@ -212,6 +214,40 @@ export function validateAndPlanDag(
 
 export type DagNodeRunner = (req: ExecutionRequest) => Promise<ExecutionResult>;
 
+type NodeOutcome = {
+	spec: DagNodeSpec;
+	ok: boolean;
+	result: DagNodeResult;
+	fullText: string;
+	diff: string;
+};
+
+const folderOf = ({ workspace }: ExecutionResult): Pick<DagNodeResult, 'workDir'> =>
+	workspace && workspace.mode !== 'virtual' ? { workDir: workspace.workDir } : {};
+
+/** Moves the changes of the nodes to refs and removes their folders. A folder whose changes cannot be saved stays. */
+async function storeWork(
+	runId: string,
+	results: DagNodeResult[],
+	workspaces: WorkspaceHandle[],
+): Promise<void> {
+	for (const ws of workspaces) {
+		const node = results.find((r) => r.workDir === ws.workDir);
+		if (node && node.changedFiles.length > 0) {
+			const ref = `refs/agent-hub/dag/${runId}/${node.nodeId}`;
+			try {
+				await keep(ws, ref);
+			} catch (err) {
+				node.error = `The changes stay in ${ws.workDir}, they could not be saved: ${toErrorMessage(err)}`;
+				continue;
+			}
+			node.ref = ref;
+		}
+		if (node) delete node.workDir;
+		cleanupWorkspace(ws);
+	}
+}
+
 /**
  * Executes a validated DAG in parallel waves with shared contextId,
  * unified memory handoff between waves, ToS-aware execution origins, and
@@ -315,7 +351,7 @@ export async function executeDagPlan(
 
 		const isParallelWave = waveIds.length > 1;
 		const waveOutcomes = await Promise.all(
-			waveIds.map(async (nodeId) => {
+			waveIds.map(async (nodeId): Promise<NodeOutcome> => {
 				const spec = nodeMap.get(nodeId);
 				if (!spec) {
 					throw new Error(`Missing definition for node "${nodeId}".`);
@@ -405,6 +441,7 @@ export async function executeDagPlan(
 								durationMs,
 								outputPreview: res.text.slice(0, 320),
 								changedFiles: res.changedFiles ?? [],
+								...folderOf(res),
 								...(spec.owns?.length ? { owns: spec.owns } : {}),
 								...(res.escalationReason ? { escalationReason: res.escalationReason } : {}),
 								error: res.text.slice(0, 240),
@@ -455,6 +492,7 @@ export async function executeDagPlan(
 									durationMs,
 									outputPreview: msg,
 									changedFiles: res.changedFiles ?? [],
+									...folderOf(res),
 									owns: spec.owns,
 									laneViolations: audit.violations,
 									escalationReason: 'lane_ownership_violation' as const,
@@ -481,9 +519,7 @@ export async function executeDagPlan(
 							outputPreview: res.text.slice(0, 320),
 							changedFiles: res.changedFiles ?? [],
 							...(spec.owns?.length ? { owns: spec.owns } : {}),
-							...(res.workspace && res.workspace.mode !== 'virtual'
-								? { workDir: res.workspace.workDir }
-								: {}),
+							...folderOf(res),
 						},
 						fullText: res.text,
 						diff: res.diff ?? '',
@@ -572,7 +608,8 @@ export async function executeDagPlan(
 	const integratorText = plan.integratorNodeId
 		? completedOutputs.get(plan.integratorNodeId)
 		: undefined;
-	const unapplied = nodeResults.filter((r) => r.workDir && r.changedFiles.length > 0);
+	if (!aborted) await storeWork(runId, nodeResults, createdWorkspaces);
+	const unapplied = nodeResults.filter((r) => r.ref ?? r.workDir);
 	const synthesizedOutput = [
 		integratorText
 			|| nodeResults
@@ -582,7 +619,7 @@ export async function executeDagPlan(
 			|| 'DAG did not complete without errors.',
 		...(unapplied.length > 0
 			? [
-					`Changes are not applied yet: ${unapplied.map((r) => `${r.nodeId} in ${r.workDir}`).join(', ')}`,
+					`Changes are not applied yet: ${unapplied.map((r) => `${r.nodeId} in ${r.ref ?? r.workDir}`).join(', ')}`,
 				]
 			: []),
 	].join('\n\n');

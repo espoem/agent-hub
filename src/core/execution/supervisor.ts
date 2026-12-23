@@ -1,4 +1,7 @@
-/** Repeats observe, decide, act until the run is settled and its VM is gone. Safe to stop and start at any point. */
+/**
+ * Repeats observe, decide, act until the run is settled and its VM is gone, or until it has to wait for anything
+ * but its agent. Safe to stop and start at any point.
+ */
 import type { DatabaseSync } from 'node:sqlite';
 import { type Action, decide, nextAttempt, type Observation, type Run, type Wait } from './run';
 import {
@@ -51,7 +54,7 @@ export type StepListener = (
 const MAX_FAILURES = 5;
 /** A VM short of memory can be silent for a while and still finish its work. */
 const GIVE_UP_MS = 120_000;
-/** Pause of a run that waits for anything but its agent. */
+/** Longest pause after a failed step. */
 const LONG_PAUSE_MS = 10_000;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -96,10 +99,11 @@ export async function supervise(
 				case 'none':
 					return run;
 				case 'wait':
-					if (action.for === 'answer') return run;
+					// The one who called tries again when the reason may be gone, see `driver.ts`.
+					if (action.for !== 'agent') return run;
 					failures = 0;
 					lastSuccess = performance.now();
-					await pause(action.for === 'agent' ? pollMs : longPauseMs);
+					await pause(pollMs);
 					continue;
 				case 'open_place':
 					await place.open(run, measure);

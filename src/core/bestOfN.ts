@@ -8,6 +8,7 @@ import { resolveDirectBackendCandidate } from './dispatchPlanner';
 import { countUnifiedDiffLines } from './laneCheck';
 import { executeAgent } from './runner';
 import {
+	applyWorkspacePatch,
 	cleanupWorkspace,
 	collectWorkspaceDiff,
 	prepareWorkspace,
@@ -835,7 +836,11 @@ export async function runBestOfN(
 					resolvedCandidate: resolvedCand ?? undefined,
 					allowSimulator: allowSim,
 				},
-				deps.hooks ?? {},
+				{
+					...deps.hooks,
+					// The user knows the whole contest by this id, not its single attempts.
+					onRun: (status) => deps.hooks?.onRun?.({ ...status, taskId }),
+				},
 				hubStore,
 			);
 		}
@@ -901,9 +906,15 @@ export async function runBestOfN(
 	);
 	const winner = ranked.find((c) => c.passed) ?? null;
 
-	// Clean up all losing worktrees immediately; keep winner worktree ONLY if staging for review_patch
-	const requireApproval = rawInput.requireApproval !== false;
 	const winnerRaw = winner ? (scoredRaw.find((s) => s.score.id === winner.id) ?? null) : null;
+	// Without approval the winner is applied here. One that does not apply still waits for the user.
+	const applied =
+		winnerRaw && rawInput.requireApproval === false
+			? applyWorkspacePatch(repoDir, winnerRaw.diff, winnerRaw.item.ws.mode)
+			: null;
+	const requireApproval = !applied?.ok;
+
+	// Clean up all losing worktrees immediately; keep winner worktree ONLY if staging for review_patch
 
 	for (const entry of scoredRaw) {
 		const keepForReview = Boolean(
@@ -952,7 +963,7 @@ export async function runBestOfN(
 			handledBy: winner.agentId,
 			outputText: summary,
 			diffText: winnerRaw.diff,
-			statusText: `Best-of-${validated.n} winner (${winner.id}) awaiting review_patch approval.`,
+			statusText: `Best-of-${validated.n} winner (${winner.id}) awaiting review_patch approval.${applied ? ` It was not applied: ${applied.message}` : ''}`,
 			pending,
 			history: [
 				{ messageId: randomUUID(), role: 'user', text: rawInput.prompt },
@@ -984,7 +995,9 @@ export async function runBestOfN(
 		handledBy: winner?.agentId ?? null,
 		outputText: summary,
 		diffText: winnerRaw?.diff ?? '',
-		statusText: winner ? `Best-of-${validated.n} completed` : 'Best-of-N without winner',
+		statusText: winner
+			? `Best-of-${validated.n} winner (${winner.id}) applied.`
+			: 'Best-of-N without winner',
 		pending: null,
 		history: [
 			{ messageId: randomUUID(), role: 'user', text: rawInput.prompt },

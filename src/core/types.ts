@@ -1,4 +1,6 @@
+import type { RunStatus } from './execution/submit';
 import type { QuotaBandThresholds } from './finops';
+import type { BackendPlaces, UnattendedConfig, VmBackendConfig } from './vmAgent';
 
 export type StrategyType = 'fallback' | 'race' | 'council';
 
@@ -304,7 +306,9 @@ export interface DagNodeResult {
 	laneViolations?: string[];
 	escalationReason?: EscalationReason;
 	error?: string;
-	/** Folder with this node's changes. The hub does not apply them. */
+	/** Git ref with this node's changes. The hub does not apply them. */
+	ref?: string;
+	/** Folder with the changes, only when they could not be saved under a ref. */
 	workDir?: string;
 }
 
@@ -405,6 +409,10 @@ export interface ExecutorBackendConfig {
 	/** Must place `{effort}`, unless `modelArgs` does. */
 	effortArgs?: string[];
 	modelPrefix?: string;
+	/** Where the CLI works when it only reads and when it writes. Required for `type: 'cli'`. */
+	place?: BackendPlaces;
+	/** Required when `place` names a VM. */
+	vm?: VmBackendConfig;
 	/** What a run that must not change anything may do. */
 	readOnlyArgs?: string[];
 	readOnlyEnv?: Record<string, string>;
@@ -524,6 +532,8 @@ export interface HubDefaults {
 	autoRetryOnGateFail?: boolean;
 	sandboxConfig?: SandboxRuntimeConfig;
 	allowedRoots?: string[];
+	/** Limits of all runs in VMs. Required when a CLI works in one. */
+	unattended?: UnattendedConfig;
 }
 
 export interface HubConfig {
@@ -979,6 +989,8 @@ export interface ExecutionRequest {
 	attemptHop?: number;
 	attemptFallbackChain?: string[];
 	executionOrigin?: ExecutionOrigin;
+	/** Another candidate can do the work, so do not wait for a login, a consent or a quota. */
+	skipIfBlocked?: boolean;
 	prompt: string;
 	cwd?: string;
 	contextId: string;
@@ -1022,6 +1034,8 @@ export interface ExecutionHooks {
 	signal?: AbortSignal;
 	onProgress?: (evt: ProgressEvent) => void;
 	onChunk?: (text: string, meta?: { agent?: string; model?: string }) => void;
+	/** Each change of what a run in a VM does or waits for. */
+	onRun?: (status: RunStatus & { taskId: string; dagRunId: string | null }) => void;
 }
 
 export type WorkerRunStatus = 'running' | 'completed' | 'failed' | 'canceled' | 'skipped';
@@ -1106,7 +1120,8 @@ interface ExecutionResultBase {
 export type ExecutionResult =
 	| (ExecutionResultBase & { ok: true; canceled?: false; skipped?: false })
 	| (ExecutionResultBase & { ok: false; canceled: true; skipped?: false })
-	| (ExecutionResultBase & { ok: false; skipped: true; canceled?: false })
+	/** `blocked`: only the user or time can remove the reason, see `skipIfBlocked`. */
+	| (ExecutionResultBase & { ok: false; skipped: true; blocked?: true; canceled?: false })
 	| (ExecutionResultBase & { ok: false; canceled?: false; skipped?: false });
 
 export interface WorkerRunRecord {
@@ -1265,7 +1280,8 @@ export interface CompactResultEnvelope {
 	taskId: string;
 	contextId: string;
 	dagRunId?: string | null;
-	status: 'completed' | 'failed' | 'canceled';
+	/** `working`: the call ended before the work. */
+	status: 'completed' | 'failed' | 'canceled' | 'working';
 	route: ExecutionRoute;
 	roleType: string | null;
 	summary: string;

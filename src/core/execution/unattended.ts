@@ -25,10 +25,15 @@ export const RequestSchema = z.strictObject({
 });
 export type Request = z.infer<typeof RequestSchema>;
 
-const settingsPath = (home: DevvmHome, id: string) => join(home.saves, `${id}.settings.json`);
+const settingsPath = (home: Pick<DevvmHome, 'saves'>, id: string) =>
+	join(home.saves, `${id}.settings.json`);
 
 /** Writes the run down. From here on it survives a crash of the hub. */
-export function createRun(db: DatabaseSync, home: DevvmHome, request: Request): string {
+export function createRun(
+	db: DatabaseSync,
+	home: Pick<DevvmHome, 'saves'>,
+	request: Request,
+): string {
 	const { settings, ...asked } = RequestSchema.parse(request);
 	const id = randomUUID();
 	const run: Run = {
@@ -90,14 +95,13 @@ function claimSlot(db: DatabaseSync, run: string): string {
 	return id;
 }
 
-export function placeOf(db: DatabaseSync, home: DevvmHome, id: string): DevvmPlace {
-	const settings: Settings = SettingsSchema.parse(
-		JSON.parse(readFileSync(settingsPath(home, id), 'utf8')),
-	);
-	return new DevvmPlace(home, join(home.slots, claimSlot(db, id)), settings);
-}
+export const settingsOf = (home: DevvmHome, id: string): Settings =>
+	SettingsSchema.parse(JSON.parse(readFileSync(settingsPath(home, id), 'utf8')));
 
-/** Works on the run until it is settled or needs an answer. Also continues a run that a dead hub left behind. */
+export const placeOf = (db: DatabaseSync, home: DevvmHome, id: string): DevvmPlace =>
+	new DevvmPlace(home, join(home.slots, claimSlot(db, id)), settingsOf(home, id));
+
+/** Works on the run until it is settled or has to wait. Also continues a run that a dead hub left behind. */
 export async function continueRun(
 	db: DatabaseSync,
 	home: DevvmHome,
@@ -107,6 +111,9 @@ export async function continueRun(
 ): Promise<Run> {
 	const place = placeOf(db, home, id);
 	const run = await supervise(db, place, id, undefined, onStep, limits);
+	// A run that waits holds no VM, not even one that is only half made.
+	if (!isTerminal(run.state) && run.state !== 'needs_input')
+		if ((await place.observe(run)).place !== 'absent') await place.close();
 	// The VM is gone, unless it stopped answering and may hold work. Then the row keeps track of it.
 	if (run.failure !== 'place_unavailable') forgetSlot(db, home, claimSlot(db, id));
 	return run;

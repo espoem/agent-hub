@@ -6,7 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { debuglog } from 'node:util';
 import { resolveHubPaths } from './daemon';
-import { EXECUTION_DDL } from './execution/schema';
+import { checkPlaces } from './vmAgent';
+import { CONSENT_DDL, EXECUTION_DDL } from './execution/schema';
 import {
 	compactHandoffContext,
 	DEFAULT_QUOTA_BANDS,
@@ -242,6 +243,7 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 		roleProfiles,
 		backends,
 	};
+	checkPlaces(config);
 	// Fail closed on unordered quota band thresholds instead of reporting misleading bands.
 	const bandOverrides: unknown = parsed.defaults?.quotaBands ?? {};
 	if (
@@ -771,7 +773,10 @@ export class HubStore {
 		this.#migrateLegacyNames(db);
 		this.#migrateToCoordinatorContextV3(db);
 		this.#migrateToGuardLedgerV4(db, versionAtOpen);
-		this.#migrateToExecutionV5(db, versionAtOpen);
+		// The execution core (ADR 0011) and the user's consents (ADR 0013). The new tables stand next to the old
+		// ones, so an older build still opens the database.
+		this.#migrateTo(5, EXECUTION_DDL, db, versionAtOpen);
+		this.#migrateTo(6, CONSENT_DDL, db, versionAtOpen);
 		// Connection-local TEMP triggers track same-connection raw SQL mutations without touching sqlite_master or user_version
 		db.exec(`
       CREATE TEMP TABLE IF NOT EXISTS _ahub_mut_epoch (
@@ -1012,22 +1017,15 @@ export class HubStore {
 		}
 	}
 
-	/**
-	 * Migrates SQLite storage to user_version = 5 with the tables of the execution core (ADR 0011). They stand
-	 * next to the old ones, so a v5 database still opens with a v4 build.
-	 */
-	#migrateToExecutionV5(db: DatabaseSync, versionAtOpen: number): void {
+	#migrateTo(target: number, ddl: string, db: DatabaseSync, versionAtOpen: number): void {
 		const version = () =>
 			Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-		if (version() >= 5) return;
-		this.#backUpBefore(5, db, versionAtOpen);
+		if (version() >= target) return;
+		this.#backUpBefore(target, db, versionAtOpen);
 		db.exec('BEGIN IMMEDIATE');
 		try {
 			// Another process may have migrated while this one waited for the lock.
-			if (version() < 5) {
-				db.exec(EXECUTION_DDL);
-				db.exec('PRAGMA user_version = 5');
-			}
+			if (version() < target) db.exec(`${ddl}; PRAGMA user_version = ${target}`);
 			db.exec('COMMIT');
 		} catch (err) {
 			db.exec('ROLLBACK');

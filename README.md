@@ -54,6 +54,10 @@ Optional `.env` settings include `AGENT_HUB_TOKEN` (Bearer token for `/api/*` ou
 | `npx tsx scripts/sandbox-smoke.ts` | Verify OS sandbox probes and live `srt` execution when installed |
 | `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id |
 | `npm run hub -- --run-unattended <request.json>` | Run an agent in a virtual machine of its own and save its work to `refs/agent-hub/runs/<run>` |
+| `npm run hub -- --allow-unattended <cli>` | Allow a CLI (`claude`, `opencode`, `pi`, `copilot`, `agy`) to work unattended with your account. `--forbid-unattended <cli>` takes it back |
+| `npm run hub -- --save-key <backend>` | Let devvm ask for the key of a backend and keep it. Agents see a placeholder |
+| `npm run hub -- --allow-hosts <run>` | Allow the addresses that a run was refused, and try again. `--deny-hosts <run>` ends the run |
+| `npm run hub -- --cancel-run <run>` | Stop an unattended run. Its saved work stays |
 | `npm run hub -- --trace <run>` | Print what the hub did with an unattended run and why |
 | `npm run hub -- --stats` | Print telemetry, breaker, and quota summary |
 

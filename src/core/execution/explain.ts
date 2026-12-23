@@ -15,6 +15,10 @@ const WAITING: Record<Wait | 'agent' | 'answer', Explanation> = {
 		needsUser: true,
 	},
 	login: { now: 'Waits for a login or an API key of its harness.', needsUser: true },
+	preparing: {
+		now: 'Waits until the image for its VM is ready. The first time takes minutes.',
+		needsUser: false,
+	},
 	no_vm: { now: 'A VM cannot be made here. The hub keeps trying.', needsUser: true },
 	credit: { now: 'Waits for credit on the account of its harness.', needsUser: true },
 	quota: { now: 'Waits until the quota of its harness returns.', needsUser: false },
@@ -22,6 +26,18 @@ const WAITING: Record<Wait | 'agent' | 'answer', Explanation> = {
 	consent: { now: 'Waits for permission to use this account unattended.', needsUser: true },
 	agent: { now: 'The agent is working.', needsUser: false },
 	answer: { now: 'Waits for an answer about a blocked host. Nothing is running.', needsUser: true },
+};
+
+/** What the user types to let the run go on. The hub cannot do it for them. */
+const COMMANDS: Partial<Record<Wait | 'agent' | 'answer', (run: Run) => string>> = {
+	consent: (run) => `--allow-unattended ${run.cli}`,
+	login: (run) => `--save-key ${run.cli}`,
+	answer: (run) => `--allow-hosts ${run.id}" or "npm run hub -- --deny-hosts ${run.id}`,
+};
+const waiting = (run: Run, reason: Wait | 'agent' | 'answer'): Explanation => {
+	const { now, needsUser } = WAITING[reason];
+	const command = COMMANDS[reason]?.(run);
+	return { now: command ? `${now} Run "npm run hub -- ${command}".` : now, needsUser };
 };
 
 const DOING: Record<Exclude<Action['do'], 'wait' | 'none' | 'settle'>, string> = {
@@ -60,11 +76,11 @@ export function explain(run: Run, action: Action | null): Explanation {
 	if (run.state === 'completed') return { now: 'Done and checked.', needsUser: false };
 	if (run.state === 'canceled') return { now: 'Canceled.', needsUser: false };
 	// Whatever the hub last did, this state has one meaning.
-	if (run.state === 'needs_input') return WAITING.answer;
+	if (run.state === 'needs_input') return waiting(run, 'answer');
 	if (action === null) return { now: 'The hub decides what comes next.', needsUser: false };
 	switch (action.do) {
 		case 'wait':
-			return WAITING[action.for];
+			return waiting(run, action.for);
 		case 'settle':
 			return { now: `Ends as ${action.state}.`, needsUser: false };
 		case 'none':

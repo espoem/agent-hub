@@ -1,3 +1,4 @@
+import type { RunStatus } from './execution/submit';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { ExecutionRouteSchema } from './orchestrationConfig';
@@ -717,7 +718,7 @@ export const CompactResultEnvelopeSchema = z.object({
 	taskId: z.string(),
 	contextId: z.string(),
 	dagRunId: z.string().nullable().optional(),
-	status: z.enum(['completed', 'failed', 'canceled']),
+	status: z.enum(['completed', 'failed', 'canceled', 'working']),
 	route: ExecutionRouteSchema,
 	roleType: z.string().nullable(),
 	summary: z.string(),
@@ -757,7 +758,7 @@ export const RootTaskEnvelopeMcpOutputSchema = z.object({
 	taskId: z.string(),
 	contextId: z.string(),
 	dagRunId: z.string().nullable().optional(),
-	status: z.enum(['completed', 'failed', 'canceled', 'input-required']),
+	status: z.enum(['completed', 'failed', 'canceled', 'input-required', 'working']),
 	route: ExecutionRouteSchema,
 	roleType: z.string().nullable(),
 	summary: z.string(),
@@ -837,6 +838,31 @@ export function buildCompactResultEnvelope(params: {
 			? buildVerificationSummary(params.result)
 			: { status: 'skipped', checks: [] },
 		artifactRefs: buildTaskArtifactRefs(params.task, params.result),
+	};
+}
+
+/** For a caller that cannot wait as long as the run does. The work goes on. */
+export function buildWorkingEnvelope(
+	{ id, taskId, dagRunId, text }: RunStatus & { taskId: string; dagRunId: string | null },
+	contextId: string,
+): CompactResultEnvelope {
+	const later = dagRunId
+		? `task_inspect with dag_run_id "${dagRunId}" after its last node`
+		: `task_inspect with task_id "${taskId}"`;
+	return {
+		kind: 'compact_result',
+		schemaVersion: ROOT_ENVELOPE_SCHEMA_VERSION,
+		taskId,
+		contextId,
+		...(dagRunId ? { dagRunId } : {}),
+		status: 'working',
+		route: 'durable',
+		roleType: null,
+		summary: `The work goes on without this call. Run ${id}: ${text} See its steps with run_trace, and the result with ${later}. Do not start the task again.`,
+		truncated: false,
+		changedFiles: [],
+		verification: { status: 'skipped', checks: [] },
+		artifactRefs: [],
 	};
 }
 

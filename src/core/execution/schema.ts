@@ -164,6 +164,14 @@ CREATE TABLE approvals (
 ) STRICT, WITHOUT ROWID;
 `;
 
+/** Harnesses that the user allowed to work unattended. */
+export const CONSENT_DDL = `
+CREATE TABLE consents (
+  cli        TEXT PRIMARY KEY ${oneOf('cli', AGENT_CLIS)},
+  granted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT, WITHOUT ROWID;
+`;
+
 const COLUMNS = {
 	id: 'id',
 	taskId: 'task_id',

@@ -286,7 +286,7 @@ test('Multi-harness config/agents.json passes ToS audit in cross-harness-officia
 	}
 });
 
-test('Runtime cron execution skips consumer subscription harnesses with tos.blocked audit events and falls back safely', async () => {
+test('A cron job never starts a CLI on this computer: in a VM it needs consent, elsewhere the ToS guard stops it', async () => {
 	resetTosRuntimeTrackers();
 	const s = new HubStore(':memory:');
 	const prevKeys = {
@@ -308,19 +308,37 @@ test('Runtime cron execution skips consumer subscription harnesses with tos.bloc
 			...cfg.roleProfiles.architect,
 			backends: ['antigravity', 'claude-sub', 'pi', 'opencode-go', 'copilot', 'local-simulator'],
 		};
-		const res = await runTaskWithIsolation(
-			cfg,
-			{
-				role: 'architect',
-				prompt: 'Nightly architecture review',
-				contextId: 'ctx-cron-tos',
-				sourceHarness: 'ui',
-				executionOrigin: 'cron',
-			},
-			{},
-			s,
-		);
+		const nightly = (contextId: string) =>
+			runTaskWithIsolation(
+				cfg,
+				{
+					role: 'architect',
+					prompt: 'Nightly architecture review',
+					contextId,
+					sourceHarness: 'ui',
+					executionOrigin: 'cron',
+					readOnly: true,
+				},
+				{},
+				s,
+			);
+		const inVm = await nightly('ctx-cron-vm');
+		assert.equal(inVm.handledBy, 'local-simulator');
+		assert.equal(inVm.fallbackTrace?.length, 5);
+		for (const why of inVm.fallbackTrace ?? []) assert.match(why, /not allowed to work unattended/);
 
+		s.setTosCoordinationMode('strict-api-only');
+		const strict = await nightly('ctx-cron-strict');
+		assert.equal(strict.handledBy, 'local-simulator');
+		assert.ok(strict.fallbackTrace?.some((why) => /claude-sub.*unattended cron/.test(why)));
+		s.setTosCoordinationMode('cross-harness-official-cli');
+
+		for (const backend of Object.values(cfg.backends)) {
+			if (backend.type !== 'cli') continue;
+			backend.place = { read: 'host', write: 'host' };
+			delete backend.vm;
+		}
+		const res = await nightly('ctx-cron-tos');
 		assert.equal(res.ok, true);
 		assert.equal(res.handledBy, 'local-simulator');
 

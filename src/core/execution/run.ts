@@ -35,6 +35,7 @@ const WAITS = [
 	'harness_busy',
 	'harness_missing',
 	'consent',
+	'preparing',
 	'no_vm',
 	...OBSTACLES,
 ] as const;

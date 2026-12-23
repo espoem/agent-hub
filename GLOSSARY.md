@@ -16,6 +16,10 @@ _Avoid_: Agent, worker profile, role
 A run that nobody watches. It works in a virtual machine of its own, and its work, session, and trace stay on the host.
 _Avoid_: Background job, sandbox run
 
+**Consent**:
+The permission of the user that one CLI may work unattended with their account. Given and taken back only on the command line.
+_Avoid_: Approval (that is for changes), login
+
 **Role Profile**:
 A logical cognitive assignment defining a `role_type`, capability flags, routing mode, ownership, read-only rules, and preferred models across multiple **Runtimes**.
 _Avoid_: Agent, `coder`, `council`

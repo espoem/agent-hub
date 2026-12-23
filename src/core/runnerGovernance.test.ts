@@ -395,6 +395,7 @@ test('Two-layer read_only Working-Tree Invariance detects dirty git edits withou
 			"const fs=require('node:fs'); fs.writeFileSync('dirty.txt','mutated'); console.log('ran');";
 		cfg.backends['mock-dirty-verifier'] = {
 			type: 'cli',
+			place: { read: 'host', write: 'host' },
 			harness: 'opencode',
 			layer: 'test',
 			description: 'Mock verifier that dirties workspace',

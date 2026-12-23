@@ -160,7 +160,19 @@ The optional `~/.agent-hub/supervised.json` opens paths for reading and local po
 
 ### Unattended runs in a virtual machine
 
-Install the pinned tools with `mise install` in the hub's folder. Then describe the run in a file. Every field is required:
+The hub starts every CLI in a virtual machine of its own when its backend in `config/agents.json` has `"place": { "read": "vm", "write": "vm" }`. Do this once before the first use:
+
+1. Install the pinned tools with `mise install` in the hub's folder.
+2. Allow each CLI you want to use: `npm run hub -- --allow-unattended claude`. This covers cron jobs and git hooks too. On a subscription the provider may forbid automation, so decide for each account.
+3. Save the key of each backend: `npm run hub -- --save-key claude-sub`. devvm asks for it in the terminal.
+
+The first run builds the image of the virtual machines, which takes a few minutes. The folder of a task has to be in a git repository. Files that git ignores, such as `.env`, do not get into the virtual machine.
+
+Work that cannot start waits. The status of its task says why, and which command you have to run if it waits for you. An MCP tool answers with the status `working` in that case, or after `defaults.unattended.replyAfterSeconds`, and `task_inspect` has the result later. At most as many virtual machines work at once as fit into `defaults.unattended.memoryBudgetGiB`.
+
+Antigravity on a subscription reads on your computer when you start it. It writes and works unattended only in a virtual machine, with a Gemini API key.
+
+To start one run without a task, describe it in a file. Every field is required:
 
 ```json
 {
@@ -186,7 +198,7 @@ Install the pinned tools with `mise install` in the hub's folder. Then describe 
 }
 ```
 
-`npm run hub -- --run-unattended request.json` prints the id of the run and each step. The work ends up in `refs/agent-hub/runs/<run>` of your repository; look at it with `git log refs/agent-hub/runs/<run>`. If the command is stopped, give it the id of the run instead of the file and it goes on. Start one such command at a time: at its start it removes virtual machines that a stopped one did not finish. `hosts` lists what the agent and the project have to reach: the address of the model, and for example `registry.npmjs.org`. Linux packages, node, and GitHub are always allowed. `secret` names a secret that you saved with devvm; the agent sees only a placeholder.
+`npm run hub -- --run-unattended request.json` prints the id of the run and each step. The work ends up in `refs/agent-hub/runs/<run>` of your repository; look at it with `git log refs/agent-hub/runs/<run>`. If the command is stopped, give it the id of the run instead of the file and it goes on. It can run next to the hub: they share one queue. `hosts` lists what the agent and the project have to reach: the address of the model, and for example `registry.npmjs.org`. Linux packages, node, and GitHub are always allowed. `secret` names a secret that you saved with devvm; the agent sees only a placeholder.
 
 ## 8. Useful CLI Commands Reference
 
@@ -198,6 +210,10 @@ Install the pinned tools with `mise install` in the hub's folder. Then describe 
 | `agent-hub --acp` | Thin ACP JSON-RPC bridge for Zed/JetBrains connected to the central HTTP daemon. |
 | `npm run hub -- --runs` | List unattended runs and runs started with `safe-<cli>`, with harness and session id. |
 | `npm run hub -- --run-unattended <request.json or run>` | Run an agent in a virtual machine of its own, or go on with a run that was stopped. |
+| `npm run hub -- --allow-unattended <cli>` | Allow a CLI (`claude`, `opencode`, `pi`, `copilot`, `agy`) to work unattended with your account. `--forbid-unattended <cli>` takes it back. |
+| `npm run hub -- --save-key <backend>` | Let devvm ask for the key of a backend and keep it. Agents see a placeholder. |
+| `npm run hub -- --allow-hosts <run>` | Allow the addresses that a run was refused, and try again. `--deny-hosts <run>` ends the run. |
+| `npm run hub -- --cancel-run <run>` | Stop an unattended run. Its saved work stays. |
 | `npm run hub -- --trace <run>` | Print the steps of an unattended run, how long they took, and whether it needs you. Agents use the MCP tool `run_trace`. |
 | `npm run hub -- --stats` | Print a summary of telemetry, circuit breakers, and quotas. |
 | `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |

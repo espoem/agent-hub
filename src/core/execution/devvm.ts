@@ -125,9 +125,12 @@ async function createVm(home: DevvmHome, slot: string, cpus: number, memoryGiB: 
 	);
 }
 
+/** Memory of a VM while it is made in advance. */
+export const PREPARED_GIB = 1;
+
 /** A VM for the next run, whichever CLI it uses. It is stopped, so it takes disk but no memory. */
 export async function prepareVm(home: DevvmHome, slot: string): Promise<void> {
-	await createVm(home, slot, 2, 1);
+	await createVm(home, slot, 2, PREPARED_GIB);
 	await home.devvm(slot, ['stop', '--here'], 60_000);
 }
 

@@ -291,6 +291,16 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
   3. A virtual machine that stopped answering ends its run with `place_unavailable` and stays. Its work since the last checkpoint is only on its disk. Copy what you need before you delete it.
   4. If devvm or Lima is missing, run `mise install` in the hub's folder.
 
+### [P2] A Task Stays in `working`
+
+- **Symptoms**: The status of a task does not change, for example `Waits for permission to use this account unattended.`
+- **Diagnostics**: The status text names the run and the reason. `npm run hub -- --trace <run>` prints its steps and errors.
+- **Remediation**:
+  1. Run the command from the status text: `--allow-unattended`, `--save-key`, or `--allow-hosts`. The run goes on by itself.
+  2. `A VM cannot be made here` means that devvm or Lima does not work. The trace has the error, and the hub tries again every minute.
+  3. Stop work you no longer want with `npm run hub -- --cancel-run <run>`.
+- **After a crash**: The hub finishes these tasks at its next start. Changes wait for approval. If they cannot be prepared, the task fails and names the ref in which the work is.
+
 ### [P3] Unreachable Federated A2A Peer or Auth Failure (401 / Timeout)
 - **Symptoms**: Peer probe (`POST /api/federation/peers/:id/probe`) reports `unreachable` or HTTP 401; federated tasks fall back to local execution.
 - **Diagnostics**: Verify `curl -sS https://<peer>/.well-known/agent-card.json` succeeds, confirm the server environment variable named in `authEnvVar` is set, and ensure the peer URL uses HTTPS (plain HTTP is intentionally blocked outside `localhost`/`127.0.0.1`).
@@ -321,7 +331,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 
 Before migrating legacy database records (`coder`, `council`, `pi-agent`, `github-copilot`) or upgrading SQLite to **Coordinator Context** schema `user_version = 3` (`worker_runs`, `provenance_ledger`, `review_rounds`), `HubStore` automatically creates an atomic `VACUUM INTO` snapshot at `data/agent-hub.sqlite.pre-canonical-<timestamp>-<id>.bak` (canonical record migration) or `data/agent-hub.sqlite.pre-v3-<timestamp>-<id>.bak` (v3 schema migration). Upgrading an existing v3 database to `user_version = 4` (`guard_events`, `guard_ledger_cursors`) writes `data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak` first. The v4 tables are additive, so a v3 build still opens a v4 database; restoring the `.pre-v4` snapshot is needed only to remove them.
 
-Upgrading a v4 database to `user_version = 5` (the tables of `src/core/execution/`, see [ADR-0011](adr/0011-execution-core.md)) writes `data/agent-hub.sqlite.pre-v5-<timestamp>-<id>.bak` first. These tables are additive too, so a v4 build still opens a v5 database.
+Upgrading a v4 database to `user_version = 5` (the tables of `src/core/execution/`, see [ADR-0011](adr/0011-execution-core.md)) writes `data/agent-hub.sqlite.pre-v5-<timestamp>-<id>.bak` first. These tables are additive too, so a v4 build still opens a v5 database. `user_version = 6` adds the table `consents` in the same way, with the snapshot `.pre-v6` (see [ADR-0013](adr/0013-every-entry-uses-the-execution-core.md)).
 
 ### Safe Rollback Procedure
 
@@ -333,7 +343,7 @@ Upgrading a v4 database to `user_version = 5` (the tables of `src/core/execution
    ```bash
    git revert <commit-sha>
    ```
-3. Restore the database from the pre-migration snapshot (`.pre-v5-...bak`, `.pre-v4-...bak`, `.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
+3. Restore the database from the pre-migration snapshot (`.pre-v6-...bak`, `.pre-v5-...bak`, `.pre-v4-...bak`, `.pre-v3-...bak` or `.pre-canonical-...bak`) and remove any WAL files from the newer version:
    ```bash
    rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
    cp data/agent-hub.sqlite.pre-v4-<timestamp>-<id>.bak data/agent-hub.sqlite  # or the .pre-v3 / .pre-canonical snapshot that matches the revision you revert to

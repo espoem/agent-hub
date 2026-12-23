@@ -66,6 +66,8 @@ import {
 	RoutingPolicyRuleSchema,
 	SandboxNetworkPolicySchema,
 } from './src/core/policies';
+import { recoverTasks } from './src/core/taskRecovery';
+import { ensureDriver, stopDriver } from './src/core/vmAgent';
 import { buildHubDocumentationBundle } from './src/core/docsData';
 import { COUNCIL_MEMBERS, ROADMAP_IDEAS } from './src/core/roadmapData';
 import { PROD_COUNCIL_MEMBERS, THINK_TANK_ROUND_2_IDEAS } from './src/core/thinkTankRound2Data';
@@ -370,6 +372,10 @@ async function startServer() {
 	}
 
 	store.recoverStaleRunningWorkerRuns();
+	ensureDriver(store, loadConfig);
+	void recoverTasks(store, loadConfig()).catch((err: unknown) => {
+		process.stderr.write(`[agent-hub] Tasks of the last hub: ${toErrorMessage(err)}\n`);
+	});
 	// Initialize SQLite WAL store & seed deterministic demo data if empty
 	store.seedInitialDataIfEmpty();
 
@@ -1736,6 +1742,7 @@ async function startServer() {
 		cleanup: () => {
 			scheduler.stop();
 			warmPool.shutdownAll();
+			stopDriver(store);
 			store.close();
 			daemonLock.release();
 		},

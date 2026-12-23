@@ -51,6 +51,15 @@
 				"readOnlyRootFs": true,
 				"dropAllCapabilities": true
 			}
+		},
+		"unattended": {
+			"memoryBudgetGiB": 2,
+			"memoryGiB": 1,
+			"cpus": 2,
+			"maxAttempts": 3,
+			"timeoutSeconds": 1800,
+			"checkpointSeconds": 60,
+			"replyAfterSeconds": 240
 		}
 	},
 	"backends": {
@@ -93,7 +102,21 @@
 			},
 			"timeoutMs": 240000,
 			"baseCooldownMs": 300000,
-			"maxCooldownMs": 1800000
+			"maxCooldownMs": 1800000,
+			"place": {
+				"read": "vm",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "",
+				"key": {
+					"name": "claude",
+					"define": null
+				},
+				"hosts": [],
+				"setup": "mkdir -p ~/.claude; echo '{\"env\":{\"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\":\"1\"}}' > ~/.claude/settings.json",
+				"maxOpen": 1
+			}
 		},
 		"antigravity": {
 			"type": "cli",
@@ -138,7 +161,26 @@
 			},
 			"timeoutMs": 240000,
 			"baseCooldownMs": 180000,
-			"maxCooldownMs": 1800000
+			"maxCooldownMs": 1800000,
+			"place": {
+				"read": "host",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "",
+				"key": {
+					"name": "hub-gemini",
+					"define": {
+						"hosts": ["generativelanguage.googleapis.com"],
+						"env": "GEMINI_API_KEY",
+						"header": "x-goog-api-key",
+						"prefix": "AIza"
+					}
+				},
+				"hosts": [],
+				"setup": "mkdir -p ~/.gemini/antigravity-cli; echo '{\"modelProvider\":\"gemini\"}' > ~/.gemini/antigravity-cli/settings.json",
+				"maxOpen": 1
+			}
 		},
 		"opencode-go": {
 			"type": "cli",
@@ -179,7 +221,26 @@
 				"windowMinutes": 300
 			},
 			"timeoutMs": 180000,
-			"baseCooldownMs": 90000
+			"baseCooldownMs": 90000,
+			"place": {
+				"read": "vm",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "opencode-go/",
+				"key": {
+					"name": "hub-opencode-go",
+					"define": {
+						"hosts": ["opencode.ai"],
+						"env": "OPENCODE_API_KEY",
+						"header": "Authorization",
+						"prefix": "sk-"
+					}
+				},
+				"hosts": ["models.dev"],
+				"setup": "mkdir -p ~/.config/opencode; echo '{\"permission\":\"allow\"}' > ~/.config/opencode/opencode.json",
+				"maxOpen": 1
+			}
 		},
 		"pi": {
 			"type": "cli",
@@ -213,7 +274,26 @@
 				"windowMinutes": 60
 			},
 			"timeoutMs": 180000,
-			"baseCooldownMs": 60000
+			"baseCooldownMs": 60000,
+			"place": {
+				"read": "vm",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "opencode-go/",
+				"key": {
+					"name": "hub-opencode-go",
+					"define": {
+						"hosts": ["opencode.ai"],
+						"env": "OPENCODE_API_KEY",
+						"header": "Authorization",
+						"prefix": "sk-"
+					}
+				},
+				"hosts": [],
+				"setup": "true",
+				"maxOpen": 1
+			}
 		},
 		"copilot": {
 			"type": "cli",
@@ -244,7 +324,30 @@
 			},
 			"timeoutMs": 180000,
 			"baseCooldownMs": 180000,
-			"maxCooldownMs": 1800000
+			"maxCooldownMs": 1800000,
+			"place": {
+				"read": "vm",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "",
+				"key": {
+					"name": "hub-copilot",
+					"define": {
+						"hosts": [
+							"api.github.com",
+							"api.githubcopilot.com",
+							"api.individual.githubcopilot.com"
+						],
+						"env": "COPILOT_GITHUB_TOKEN",
+						"header": "Authorization",
+						"prefix": "github_pat_"
+					}
+				},
+				"hosts": [],
+				"setup": "true",
+				"maxOpen": 1
+			}
 		},
 		"opencode-openrouter-free": {
 			"type": "cli",
@@ -286,7 +389,26 @@
 			},
 			"timeoutMs": 120000,
 			"baseCooldownMs": 120000,
-			"maxCooldownMs": 900000
+			"maxCooldownMs": 900000,
+			"place": {
+				"read": "vm",
+				"write": "vm"
+			},
+			"vm": {
+				"modelPrefix": "openrouter/",
+				"key": {
+					"name": "hub-openrouter",
+					"define": {
+						"hosts": ["openrouter.ai"],
+						"env": "OPENROUTER_API_KEY",
+						"header": "Authorization",
+						"prefix": "sk-or-"
+					}
+				},
+				"hosts": ["models.dev"],
+				"setup": "mkdir -p ~/.config/opencode; echo '{\"permission\":\"allow\"}' > ~/.config/opencode/opencode.json",
+				"maxOpen": 1
+			}
 		},
 		"openrouter-free": {
 			"type": "openrouter",
