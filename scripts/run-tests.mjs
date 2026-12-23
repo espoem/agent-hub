@@ -16,7 +16,7 @@ const requested = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const testFiles =
 	requested.length > 0
 		? requested.map((f) => resolve(root, f))
-		: readdirSync(testDir)
+		: readdirSync(testDir, { recursive: true })
 				.filter((name) => name.endsWith('.test.ts'))
 				.toSorted()
 				.map((name) => join(testDir, name));
@@ -27,6 +27,7 @@ mkdirSync(outDir, { recursive: true });
 await build({
 	entryPoints: testFiles,
 	outdir: outDir,
+	outbase: testDir,
 	outExtension: { '.js': '.mjs' },
 	bundle: true,
 	platform: 'node',
@@ -39,7 +40,7 @@ await build({
 	},
 });
 
-const builtFiles = readdirSync(outDir)
+const builtFiles = readdirSync(outDir, { recursive: true })
 	.filter((name) => name.endsWith('.test.mjs'))
 	.toSorted()
 	.map((name) => join(outDir, name));
