@@ -37,7 +37,7 @@ import {
 	selectCrossFamilyCandidates,
 	selectDisjointFamilyJurors,
 } from './reviewPanel';
-import { executeAgent, runRole, runTaskWithIsolation } from './runner';
+import { executeAgent, runRole, runTask } from './runner';
 import { HubStore, loadConfig } from './store';
 import { dispatchAndPersistTask } from './taskService';
 import type { ExecutionRoute, HubConfig } from './types';
@@ -189,7 +189,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 			validateDispatchInvariants({
 				roleName: 'verifier',
 				roleCfg: cfg.roleProfiles.verifier,
-				req: { isolate: true },
+				req: { requireApproval: true },
 			}),
 		(err: unknown) =>
 			err instanceof DispatchInvariantError && err.code === 'read_only_write_conflict',
@@ -238,7 +238,7 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 	const commandOf = (
 		backendId: string,
 		model: string,
-		opts: { readOnly: boolean; canNest?: boolean; start?: CliSession['start'] },
+		opts: { canNest?: boolean; start?: CliSession['start'] } = {},
 	) =>
 		buildBackendCliArgs({
 			backendId,
@@ -246,7 +246,6 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 			prompt: '-- $& do it',
 			candidate: { model, runtimeEffort: 'low' },
 			session: { id: 'S', start: opts.start ?? 'new', previousId: 'P' },
-			readOnly: opts.readOnly,
 			canNest: opts.canNest ?? false,
 		});
 	const golden = JSON.parse(
@@ -262,18 +261,15 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		}).map(([id, model]) => [
 			id,
 			{
-				read: commandOf(id, model, { readOnly: true }),
-				write: commandOf(id, model, { readOnly: false }),
-				resume: commandOf(id, model, { readOnly: false, start: 'resume' }),
-				move: commandOf(id, model, { readOnly: false, start: 'move' }),
+				new: commandOf(id, model),
+				resume: commandOf(id, model, { start: 'resume' }),
+				move: commandOf(id, model, { start: 'move' }),
 			},
 		]),
 	);
 	assert.deepEqual(commands, golden);
 	assert.equal(
-		commandOf('claude-sub', 'claude-haiku-5-5', { readOnly: false, canNest: true }).includes(
-			'--strict-mcp-config',
-		),
+		commandOf('claude-sub', 'claude-haiku-5-5', { canNest: true }).includes('--strict-mcp-config'),
 		false,
 	);
 
@@ -291,12 +287,12 @@ test('Pre-dispatch invariant checks, declarative CLI flags, and thinking-gated A
 		{},
 	);
 
-	// 4. runTaskWithIsolation rejects read_only + isolate without spawning or creating worktree
+	// 4. runTask rejects read_only + approval without spawning or creating worktree
 	const s = new HubStore(':memory:');
 	try {
-		const isoDenied = await runTaskWithIsolation(
+		const isoDenied = await runTask(
 			cfg,
-			{ role: 'verifier', prompt: 'run tests', contextId: 'ctx-iso-ro', isolate: true },
+			{ role: 'verifier', prompt: 'run tests', contextId: 'ctx-ro', requireApproval: true },
 			{},
 			s,
 		);
@@ -395,7 +391,7 @@ test('Two-layer read_only Working-Tree Invariance detects dirty git edits withou
 			"const fs=require('node:fs'); fs.writeFileSync('dirty.txt','mutated'); console.log('ran');";
 		cfg.backends['mock-dirty-verifier'] = {
 			type: 'cli',
-			place: { read: 'host', write: 'host' },
+			place: { read: 'host', write: 'vm' },
 			harness: 'opencode',
 			layer: 'test',
 			description: 'Mock verifier that dirties workspace',
@@ -404,7 +400,6 @@ test('Two-layer read_only Working-Tree Invariance detects dirty git edits withou
 			modelArgs: ['{model}'],
 			effortArgs: ['{effort}'],
 			readOnlyArgs: ['read'],
-			writeArgs: ['write'],
 			sessionArgs: ['{sessionId}'],
 			models: ['muse-ember-1.1'],
 		};

@@ -39,8 +39,8 @@ import { assertCanNest, defaultLeaseRegistry, type VerifiedLease } from '../core
 import { ContextModeSchema, ExecutionRouteSchema } from '../core/orchestrationConfig';
 import { parseUnifiedDiffHunks } from '../core/patchReview';
 import { evaluateRoutingPolicy } from '../core/policies';
-import { runTaskWithIsolation } from '../core/runner';
-import { allowedWorkingRoots, confinePath, probeSandboxBackends } from '../core/sandbox';
+import { runTask } from '../core/runner';
+import { allowedWorkingRoots, confinePath } from '../core/workspace';
 import { importJournal } from '../core/execution/journal';
 import { listRuns } from '../core/execution/overview';
 import { traceJson } from '../core/execution/trace';
@@ -520,7 +520,7 @@ export function createAgentHubMcpServer(
 		'patches://agent-hub/pending',
 		{
 			title: 'Pending Patches for Approval',
-			description: 'List of isolated diffs awaiting hunk-level review (supports MCP subscribe).',
+			description: 'List of diffs awaiting hunk-level review (supports MCP subscribe).',
 			mimeType: 'application/json',
 		},
 		async () => ({
@@ -586,12 +586,6 @@ export function createAgentHubMcpServer(
 				role: z.string().optional().describe('Optional role profile override.'),
 				context_id: z.string().optional().describe('Shared context/thread identifier.'),
 				cwd: z.string().optional().describe('Target workspace directory.'),
-				isolate: z
-					.boolean()
-					.optional()
-					.describe(
-						'Work in an isolated git worktree and sandbox. Writing roles always do; false is refused for them.',
-					),
 				require_approval: z.boolean().optional().describe('Require human patch approval.'),
 				auto_verify: z
 					.boolean()
@@ -647,7 +641,6 @@ export function createAgentHubMcpServer(
 							contextId,
 							cwd: args.cwd,
 							sourceHarness: 'mcp',
-							isolate: args.isolate,
 							requireApproval: args.require_approval,
 							autoVerify: args.auto_verify ?? true,
 							owns: args.owns,
@@ -752,12 +745,6 @@ export function createAgentHubMcpServer(
 					.array(z.string())
 					.optional()
 					.describe('Memory decision IDs passed in decision_context mode'),
-				isolate: z
-					.boolean()
-					.optional()
-					.describe(
-						'Work in an isolated git worktree and sandbox. Writing roles always do; false is refused for them.',
-					),
 				require_approval: z
 					.boolean()
 					.optional()
@@ -849,7 +836,6 @@ export function createAgentHubMcpServer(
 						deliverable: args.deliverable,
 						decisionIds: args.decision_ids,
 						highRiskTriggers: args.high_risk_triggers,
-						isolate: args.isolate,
 						requireApproval: args.require_approval,
 						excludeAgents: args.exclude_agents,
 					},
@@ -873,6 +859,9 @@ export function createAgentHubMcpServer(
 				'Calls a specific backend agent directly and returns a structured CompactResultEnvelope or EscalationPayload.',
 			inputSchema: {
 				agent: z.string(),
+				role: z
+					.string()
+					.describe('Role profile ID. It decides whether the agent may change files.'),
 				prompt: z.string().min(1),
 				cwd: z.string().optional(),
 				session_id: z.string().optional(),
@@ -885,7 +874,6 @@ export function createAgentHubMcpServer(
 				domain: z
 					.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
 					.optional(),
-				isolate: z.boolean().optional(),
 				force: z.boolean().optional(),
 			},
 			outputSchema: RootTaskEnvelopeMcpOutputSchema,
@@ -917,6 +905,7 @@ export function createAgentHubMcpServer(
 					cfgDoc,
 					{
 						agent: args.agent,
+						role: args.role,
 						prompt: args.prompt,
 						cwd: safeCwd,
 						contextId,
@@ -928,7 +917,6 @@ export function createAgentHubMcpServer(
 						constraints: args.constraints,
 						targetFiles: args.target_files,
 						deliverable: args.deliverable,
-						isolate: args.isolate,
 						force: Boolean(args.force),
 					},
 					hooks,
@@ -947,7 +935,7 @@ export function createAgentHubMcpServer(
 		{
 			title: 'Approve, Reject, or Revise Patch (Including Hunk-Level Selection)',
 			description:
-				'Resolves a paused isolated task (TASK_STATE_INPUT_REQUIRED), optionally for selected hunks only, and returns a structured outcome without inline diffs.',
+				'Resolves a paused task (TASK_STATE_INPUT_REQUIRED), optionally for selected hunks only, and returns a structured outcome without inline diffs.',
 			inputSchema: {
 				task_id: z.string(),
 				action: z.enum(['approve', 'reject', 'revise']),
@@ -1554,7 +1542,7 @@ export function createAgentHubMcpServer(
 						role: 'user',
 						content: {
 							type: 'text',
-							text: `${capsule.promptEnvelope}\n\nContinue the task without losing context and keep every file edit inside an isolated worktree.`,
+							text: `${capsule.promptEnvelope}\n\nContinue the task without losing context and keep every file edit inside this worktree.`,
 						},
 					},
 				],
@@ -1592,30 +1580,7 @@ export function createAgentHubMcpServer(
 		);
 	}
 
-	// Sandbox, DAG Orchestrator, Best-of-N, and A2A Federation MCP Tools
-	server.registerTool(
-		'sandbox_config_get',
-		{
-			title: 'Sandbox Backend Configuration (srt / microsandbox / container)',
-			description:
-				'Returns the active sandbox configuration (srt, microsandbox, docker, podman, seatbelt, bwrap) and host binary availability probes.',
-			inputSchema: {},
-		},
-		async () => {
-			const cfgDoc = loadConfig();
-			const sandboxConfig = store.getSandboxConfig(cfgDoc.defaults.sandboxConfig);
-			const probes = probeSandboxBackends(sandboxConfig);
-			return {
-				content: [
-					{
-						type: 'text',
-						text: JSON.stringify({ sandboxConfig, probes }, null, 2),
-					},
-				],
-			};
-		},
-	);
-
+	// DAG Orchestrator, Best-of-N, and A2A Federation MCP Tools
 	server.registerTool(
 		'dag_execute',
 		{
@@ -1668,7 +1633,7 @@ export function createAgentHubMcpServer(
 							nodes,
 						},
 						(nodeReq) =>
-							runTaskWithIsolation(
+							runTask(
 								cfgDoc,
 								{
 									...nodeReq,
@@ -1696,9 +1661,9 @@ export function createAgentHubMcpServer(
 	server.registerTool(
 		'best_of_n',
 		{
-			title: 'Run Best-of-N in isolated worktrees',
+			title: 'Run Best-of-N',
 			description:
-				'Runs N isolated attempts (default 3, max 5 without allow_large) against a deterministic sandboxed --eval command, cleans up losing worktrees, and stages the winner for review_patch approval.',
+				'Runs N attempts, each in its own worktree and virtual machine (default 3, max 5 without allow_large) against a deterministic --eval command, cleans up losing worktrees, and stages the winner for review_patch approval.',
 			inputSchema: {
 				prompt: z.string().trim().min(3).max(4000),
 				eval_cmd: z.string().trim().min(1).max(1000),

@@ -6,7 +6,7 @@ import { evaluateHighRiskTriggers } from './policies';
 import { resolveRoutingDecision } from './routingDecision';
 import { toErrorMessage } from './errors';
 import { keep } from './execution/snapshot';
-import { cleanupWorkspace, SandboxModeSchema } from './sandbox';
+import { cleanupWorkspace } from './workspace';
 import type { HubStore } from './store';
 import type {
 	DagNodeResult,
@@ -48,9 +48,7 @@ export const DagNodeSpecSchema = z.object({
 	domain: z
 		.enum(['security', 'ui', 'data-migration', 'backend-api', 'research-docs', 'testing'])
 		.optional(),
-	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
-	sandbox: SandboxModeSchema.optional(),
 	isIntegrator: z.boolean().optional(),
 });
 
@@ -77,7 +75,6 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			role: 'architect',
 			prompt: `Decompose the objective into concrete independent subtasks, identify risks, and define acceptance criteria for: ${cleanObjective}`,
 			dependsOn: [],
-			isolate: false,
 		},
 		{
 			id: 'scout-audit',
@@ -85,7 +82,6 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			role: 'scout',
 			prompt: `Map relevant files, interfaces, and potential edge cases for: ${cleanObjective}`,
 			dependsOn: ['plan'],
-			isolate: false,
 		},
 		{
 			id: 'impl-worker',
@@ -93,7 +89,6 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			role: 'implementer',
 			prompt: `Design and prepare a safe change (including tests and without implicit state) for: ${cleanObjective}`,
 			dependsOn: ['plan'],
-			isolate: true,
 			requireApproval: false,
 		},
 		{
@@ -102,7 +97,6 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			role: 'verifier',
 			prompt: `Verify the implementation worker's changes against the objective and report pass or fail with evidence for: ${cleanObjective}`,
 			dependsOn: ['impl-worker'],
-			isolate: false,
 		},
 		{
 			id: 'integrator',
@@ -110,7 +104,6 @@ export function buildDefaultDagTemplate(objective: string): DagNodeSpec[] {
 			role: 'architect',
 			prompt: `Merge outputs from previous waves (plan, audit, implementation, verification), verify consistency, and write the final integration verdict for: ${cleanObjective}`,
 			dependsOn: ['scout-audit', 'impl-worker', 'verify'],
-			isolate: false,
 			isIntegrator: true,
 		},
 	];
@@ -373,7 +366,7 @@ export async function executeDagPlan(
 
 				const validRole = cfg.roleProfiles[spec.role] ? spec.role : cfg.defaults.defaultRole;
 				const roleCfg = cfg.roleProfiles[validRole];
-				const nodeIsWrite = isWriteDagNode(spec, roleCfg);
+				const nodeIsWrite = isWriteDagNode(roleCfg);
 				const executionOrigin =
 					spec.isIntegrator || spec.id === plan.integratorNodeId
 						? 'dag-integrator'
@@ -388,7 +381,7 @@ export async function executeDagPlan(
 					tier: spec.tier,
 					domain: spec.domain,
 					owns: spec.owns,
-					isolate: spec.isolate ?? false,
+					writes: nodeIsWrite,
 				});
 				store.appendEvent({
 					traceId: runId,
@@ -417,9 +410,7 @@ export async function executeDagPlan(
 						tier: nodeRouting.tier ?? undefined,
 						domain: nodeRouting.domain ?? undefined,
 						routingDecision: nodeRouting,
-						isolate: spec.isolate,
 						requireApproval: spec.requireApproval ?? false,
-						sandbox: spec.sandbox,
 					});
 					if (res.workspace) {
 						createdWorkspaces.push(res.workspace);
@@ -591,7 +582,7 @@ export async function executeDagPlan(
 				harness: 'ui',
 				eventType: 'dag.rollback',
 				severity: 'warn',
-				message: `DAG ${runId} aborted after wave #${waveIndex + 1} failed; cleaned up ${createdWorkspaces.length} isolated worktrees.`,
+				message: `DAG ${runId} aborted after wave #${waveIndex + 1} failed; cleaned up ${createdWorkspaces.length} worktrees.`,
 				metadata: { runId, waveIndex, cleanedWorkspaces: createdWorkspaces.length },
 			});
 		}

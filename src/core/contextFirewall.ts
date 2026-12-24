@@ -782,8 +782,8 @@ function buildVerificationSummary(result: ExecutionResult): EnvelopeVerification
 		status: result.gateReport.passed ? 'passed' : 'failed',
 		checks: result.gateReport.checks.map((c) => ({
 			name: c.name,
-			passed: c.ok,
-			exitCode: c.ok ? 0 : 1,
+			passed: c.outcome === 'passed',
+			exitCode: { passed: 0, failed: 1, not_run: null }[c.outcome],
 		})),
 	};
 }
@@ -897,7 +897,7 @@ export function buildEscalationPayload(params: {
 		params.reason === 'patch_approval'
 			? [
 					{ action: 'approve', label: 'Approve and apply patch', recommended: true },
-					{ action: 'revise', label: 'Request revision in isolated worktree' },
+					{ action: 'revise', label: 'Request a revision in the same worktree' },
 					{ action: 'reject', label: 'Reject patch and clean up worktree' },
 				]
 			: params.reason === 'high_risk_gate'
@@ -956,12 +956,10 @@ export function buildEscalationPayload(params: {
 							? 'The PoLL jury did not reach consensus after 2 rounds; inspect review_rounds via task_inspect.'
 							: params.reason === 'lane_ownership_violation'
 								? 'Worker modified files outside declared lane ownership (`owns`); inspect the reported paths.'
-								: params.reason === 'eval_sandbox_unavailable'
-									? 'No OS sandbox is available on this host for safe `--eval` execution.'
-									: 'Inspect details via task_inspect and choose the next step.'),
+								: 'Inspect details via task_inspect and choose the next step.'),
 		rollbackNote:
 			params.rollbackNote
-			?? 'The isolated worktree is kept separate; choosing reject safely cleans it up without touching the working tree.',
+			?? 'The worktree of the task is kept separate; choosing reject safely cleans it up without touching the working tree.',
 		conflictSummary,
 		gateSummary,
 		artifactRefs: buildTaskArtifactRefs(params.task, params.result),
@@ -1136,7 +1134,7 @@ export const HubStatusPayloadSchema = z.object({
 			name: z.string(),
 			strategy: z.string(),
 			targets: z.array(z.string()),
-			isolate: z.boolean(),
+			writes: z.boolean(),
 			requireApproval: z.boolean(),
 		}),
 	),

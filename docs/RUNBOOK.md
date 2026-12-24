@@ -9,9 +9,8 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | Component | Minimum Requirement | Notes |
 | :--- | :--- | :--- |
 | **Node.js** | `>= 26.0.0` | Requires built-in `node:sqlite`, `process.loadEnvFile`, and `node:test`. |
-| **Git** | `>= 2.30` | Required for isolated `git worktree` sandboxes and hunk-level patch review. |
-| **Supervised runs (`safe-<cli>`)** | `cplt` and `srt` from `mise install` | Without a sandbox that passes its test the CLI does not start |
-| **Sandbox (optional)** | `srt`, `msb` (Microsandbox), `docker`/`podman`, `bwrap`, or macOS `sandbox-exec` | In `auto` mode, the hub automatically picks the first available backend in `autoPreference`. |
+| **Git** | `>= 2.30` | Required for the `git worktree` of each writing task and hunk-level patch review. |
+| **Supervised runs (`safe-<cli>`)** | `cplt` and `srt` from `mise install` | Without a sandbox that passes its test the CLI does not start. The same holds for a CLI that the hub lets read on this computer. |
 | **Local LLM (optional)** | Ollama / LM Studio (`http://127.0.0.1:11434/v1`) | Offline last-resort fallback with zero API cost and 100% local privacy. |
 
 ### Key Environment Variables (`.env`)
@@ -29,7 +28,6 @@ This runbook supports operators and SRE engineers in deploying, monitoring, back
 | `AGENT_HUB_VM_HOME` | `~/.agent-hub/vm` | Virtual machines of unattended runs, their image, saved sessions, and output. Keep the path short: sockets below it may have at most 104 characters. |
 | `AGENT_HUB_TOKEN` | *(empty)* | Recommended for production — requires `Authorization: Bearer <token>` on `/mcp`, `/a2a`, and all `/api/*` routes (except lightweight `/api/health`). |
 | `OPENROUTER_API_KEY` | *(empty)* | API key for the ToS-safe `openrouter-free` tier. |
-| `OPENCODE_PASSWORD` | *(empty)* | Only for a backend with a `warm` section, which the bundled config no longer has. Shared password for the `opencode` warm daemon on `127.0.0.1:4096` (`OPENCODE_SERVER_PASSWORD` is the legacy alias). `opencode serve` always requires one: without it, the server generates a random password that the hub cannot relay (it spawns the daemon with ignored stdio), so sandboxed clients fail with `requires a password`. Set any strong random value (e.g. `openssl rand -hex 32`) for such a backend, then restart the daemon. |
 | `AGENT_HUB_SELF` | *(empty)* | Self-agent ID to prevent recursive self-delegation. |
 | `AGENT_HUB_DEBUG` | `0` | Set to `1` for verbose diagnostics on `stderr`. |
 
@@ -162,7 +160,7 @@ node dist-server/cli.mjs --status
 # 2. Full cryptographic SHA-256 hash-chain audit
 npm run hub -- --verify-chain
 
-# 3. Active health probe across CLI binaries, warm daemons, and HALF-OPEN breakers
+# 3. Active health probe across CLI binaries and HALF-OPEN breakers
 npm run hub -- --health-probe
 
 # 4. Telemetry summary and OpenTelemetry (OTLP/JSON) export
@@ -171,14 +169,11 @@ npm run hub -- --export-otlp > /tmp/agent-hub-otlp.json
 
 # 5. Verify harness configuration compliance against provider Terms of Service
 curl -sS http://localhost:3000/api/tos/audit
-
-# 6. Verify OS sandbox backend probes (pass --require-ci-backends when srt + msb are installed)
-npx tsx scripts/sandbox-smoke.ts
 ```
 
 ### CI/CD, Security & Dependency Operations
 
-- **Tooling, Hooks & Workflows**: [`mise.toml`](../mise.toml) and [`mise.lock`](../mise.lock) pin `node`, `bun`, `hk`, `pkl`, `actionlint`, `shellcheck`, `zizmor`, `gitleaks`, `trivy`, and `srt`. [`hk.pkl`](../hk.pkl) configures `pre-commit` (`oxfmt`, `oxlint`, `tsc --noEmit`, `actionlint`, `zizmor`, `gitleaks git --staged`); activate locally with `mise install && mise exec -- hk install --mise`. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`) and `verify` (`npm run lint && npm test && npm run build`, a built-artifact `dist-server/server.mjs` `/api/health` and `dist-server/cli.mjs --stats` / `--verify-chain` smoke check, plus conditional `srt`, OS native `bwrap`/`seatbelt` write-boundary tests, and SHA-256-verified `microsandbox` checks on `ubuntu-latest` + `macos-latest`). [`.github/workflows/security.yml`](../.github/workflows/security.yml) runs CodeQL, PR `dependency-review`, `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)), and Trivy (`HIGH,CRITICAL`).
+- **Tooling, Hooks & Workflows**: [`mise.toml`](../mise.toml) and [`mise.lock`](../mise.lock) pin `node`, `bun`, `hk`, `pkl`, `actionlint`, `shellcheck`, `zizmor`, `gitleaks`, `trivy`, `srt`, `cplt`, and `devvm`. [`hk.pkl`](../hk.pkl) configures `pre-commit` (`oxfmt`, `oxlint`, `tsc --noEmit`, `actionlint`, `zizmor`, `gitleaks git --staged`); activate locally with `mise install && mise exec -- hk install --mise`. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `workflow-lint` (`actionlint`, `shellcheck`, `zizmor`, `hk validate`) and `verify` (`npm run lint && npm test && npm run build`, a built-artifact `dist-server/server.mjs` `/api/health` and `dist-server/cli.mjs --stats` / `--verify-chain` smoke check on `ubuntu-latest` + `macos-latest`). [`.github/workflows/security.yml`](../.github/workflows/security.yml) runs CodeQL, PR `dependency-review`, `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)), and Trivy (`HIGH,CRITICAL`).
 - **Dependency & pin automation**: [`renovate.json5`](../renovate.json5) drives the Mend Renovate GitHub App (no PAT secret required) covering `bun.lock`, `mise.toml`/`mise.lock`, `hk.pkl`, pinned 40-char GitHub Action SHAs, `MSB_VERSION`, and `trivy`.
 - **Branch protection**: Enable required status checks (`Workflow lint`, `Verify (ubuntu-latest)`, `Verify (macos-latest)`) on `main` manually in GitHub repository settings after the first green CI run.
 
@@ -200,7 +195,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 ### Rotating `AGENT_HUB_TOKEN` (Zero Data Loss)
 1. Generate a new random 32-byte hex token: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 2. Update `AGENT_HUB_TOKEN` in `.env` (or your secret manager).
-3. Restart the server (`SIGTERM` drains in-flight requests for up to 3s, then closes remaining connections and exits 0; `CronScheduler` and `warmPool` are stopped as part of cleanup).
+3. Restart the server (`SIGTERM` drains in-flight requests for up to 3s, then closes remaining connections and exits 0; `CronScheduler` is stopped as part of cleanup).
 4. Run `npm run hub -- --sync-harnesses --write` and verify connected A2A peers with `POST /api/federation/peers/:id/probe`.
 
 ---
@@ -236,22 +231,22 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
   4. Never duplicate two agents under the same consumer subscription in one role; use API keys or local tiers (`local-llm`, `openrouter-free`) for unattended `cron` and `git-hook` runs.
 - **Prevention**: After editing `config/agents.json`, run `npm test` and confirm `/api/tos/audit` reports zero critical findings.
 
-### [P1] Sandbox Backend Failure (srt / microsandbox / docker / bwrap Unavailable)
+### [P1] An Agent Does Not Start (Virtual Machine or Sandbox Unavailable)
 - **Symptoms**:
-  - Running the `implementer` role fails because the selected binary is missing or outbound network access is blocked inside the sandbox.
-  - The sandbox probe reports the selected backend as unavailable.
-  - A task ends with `isolation_unavailable` before the agent starts.
-- **Diagnostics**:
-  ```bash
-  curl -sS -X POST http://localhost:3000/api/sandbox/probe
-  ```
-  In the UI, open **Agents & Fallbacks -> Sandbox Configurator** and run **Preview srt** / **Preview microsandbox** (`POST /api/sandbox/preview`).
+  - A task stays `working` and says what it waits for, for example a consent, a sign-in, or free memory.
+  - A task ends with `workspace_unavailable`: its worktree could not be created, for example in a repository without a commit.
+  - Antigravity ends with `was not started`: neither cplt nor srt passed its test.
+- **Diagnostics**: `npm run hub -- --runs` lists the runs and `npm run hub -- --trace <run>` shows each step of one. `mise which devvm cplt srt` shows whether the pinned tools are installed.
 - **Remediation**:
-  1. Switch `defaultMode` to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.
-  2. If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., `registry.npmjs.org`) instead of disabling the sandbox.
-  3. Go or Security-framework TLS clients (`agy`, `copilot`) reject srt's MITM CA with a TLS/x509 error unless the backend sets `enableWeakerNetworkIsolation: true` (already set for both). srt documents the trustd exfiltration trade-off in [ADR-0002](adr/0002-srt-mitm-trust-for-go-and-native-tls-clis.md); prefer dropping the CLI from isolated chains over enabling it globally.
-  4. `isolation_unavailable` means that no enabled sandbox was found or the worktree could not be created (for example in a repository without a commit). The hub does not fall back to an unprotected run. A `srt` installed through mise is resolved from the hub's own `mise.toml`, so run `mise install` in the hub folder.
-- **Prevention**: Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) binary availability (`which srt`, `which msb`, `which bwrap`) in CI/production provisioning scripts.
+  1. Run `mise install` in the hub folder.
+  2. Allow a CLI to work unattended with `npm run hub -- --allow-unattended <cli>`.
+  3. If a project needs a host other than `registry.npmjs.org` to install its packages, add it to `defaults.unattended.hosts` in `config/agents.json`.
+- **Prevention**: Run one small task per CLI after an update of the hub.
+
+### [P2] Lint and Test Did Not Run
+- **Symptoms**: The report of a task says `not_run`, and the agent did not get a repair attempt.
+- **Diagnostics**: The report quotes the reason. The usual ones are no or several lock files, a script missing in `package.json`, and a failed installation.
+- **Remediation**: Commit exactly one lock file and define the scripts `lint` and `test`. For checks that take longer raise `defaults.unattended.checkSeconds`.
 
 ### [P1] Broken SHA-256 Audit Hash-Chain or Unexpected DLP Detection
 - **Symptoms**:
@@ -307,12 +302,11 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 - **Remediation**: Add the missing environment variable to `.env` (e.g., `REMOTE_HUB_TOKEN=...`), restart the server, and re-run the A2A probe. Keep `fallbackToLocal: true` enabled during outages.
 - **Prevention**: Probe peer health routinely before distributed runs and rotate shared tokens on a scheduled window.
 
-### [P3] Exceeded FinOps Budget or Stuck Warm Daemon (opencode serve)
-- **Symptoms**: FinOps panel reports a hard cap hit and switches to free/local tier, or `opencode` returns a connection error on `127.0.0.1:4096`.
-- **Diagnostics**: Inspect `GET /api/finops/budgets` and `warmPool` status in `/api/overview`.
+### [P3] Exceeded FinOps Budget
+- **Symptoms**: FinOps panel reports a hard cap hit and switches to free/local tier.
+- **Diagnostics**: Inspect `GET /api/finops/budgets`.
 - **Remediation**:
   1. To raise a limit temporarily, adjust the daily/weekly cap in **Agents & Fallbacks -> FinOps Budgets**.
-  2. A clean server restart (`SIGINT`/`SIGTERM`) terminates stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).
 - **Prevention**: Configure a conservative `softWarnRatio` (`0.8`) and keep `hardFallbackToFree` enabled so budgets never overrun unexpectedly.
 
 ---
@@ -322,7 +316,7 @@ rm -f data/agent-hub.sqlite-wal data/agent-hub.sqlite-shm
 1. Create an online backup of `data/agent-hub.sqlite`.
 2. Pull the updated source code and run `bun install`.
 3. Verify the automated **Parity Exit Gate** (`npm run format && npm run lint && npm test && npm run build`) per [ORCHESTRATING_CUTOVER.md](ORCHESTRATING_CUTOVER.md).
-4. Check `/api/tos/audit` and `/api/sandbox/probe` after restarting.
+4. Check `/api/tos/audit` after restarting.
 5. Verify `npm run hub -- --verify-chain` returns `valid: true`.
 
 ---

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { resolveHubPaths } from './daemon';
 import { answerOf } from './execution/answer';
+import { type Check, type CheckResult, checkScript, readChecks } from './execution/check';
 import { isAllowed } from './execution/consent';
 import { type Driver, startDriver } from './execution/driver';
 import { explain } from './execution/explain';
@@ -22,7 +23,7 @@ import type {
 } from './types';
 import type { HubStore } from './store';
 
-/** Where a CLI works. `host` is this computer, in the sandboxes from before ADR 0013. */
+/** Where a CLI works. `host` is this computer, with nothing but the flags of the CLI to keep it from writing. */
 const PlaceSchema = z.enum(['vm', 'host']);
 
 /** What a CLI needs in a VM. Everything is stated, so neither devvm nor the CLI decides. */
@@ -65,10 +66,14 @@ const UnattendedSchema = z.strictObject({
 	checkpointSeconds: z.int().min(1),
 	/** An MCP call answers after this time that the work goes on, because its client stops waiting. */
 	replyAfterSeconds: z.int().min(1),
+	/** The checks of the work, together with installing what the project needs. */
+	checkSeconds: z.int().min(1),
+	/** Addresses that every run may reach, such as package registries. */
+	hosts: z.array(z.string().min(1)),
 });
 export type UnattendedConfig = z.infer<typeof UnattendedSchema>;
 
-const PlacesSchema = z.strictObject({ read: PlaceSchema, write: PlaceSchema });
+const PlacesSchema = z.strictObject({ read: PlaceSchema, write: z.literal('vm') });
 export type BackendPlaces = z.infer<typeof PlacesSchema>;
 
 function check(schema: z.ZodType, value: unknown, name: string): void {
@@ -81,7 +86,6 @@ export function checkPlaces({ backends, defaults }: HubConfig): void {
 	for (const [id, cfg] of Object.entries(backends)) {
 		if (cfg.type !== 'cli') continue;
 		check(PlacesSchema, cfg.place, `backends.${id}.place`);
-		if (!Object.values(cfg.place ?? {}).includes('vm')) continue;
 		check(z.enum(AGENT_CLIS), cfg.cmd, `backends.${id}.cmd`);
 		check(VmBackendSchema, cfg.vm, `backends.${id}.vm`);
 		check(UnattendedSchema, defaults.unattended, 'defaults.unattended');
@@ -99,7 +103,7 @@ export function worksInVm(
 	if (!cfg.place)
 		throw new Error(`The backend "${cfg.cmd}" does not say where it works ("place").`);
 	if (ALONE.has(origin) && cfg.vm) return true;
-	return cfg.place[readOnly ? 'read' : 'write'] === 'vm';
+	return !readOnly || cfg.place.read === 'vm';
 }
 
 const drivers = new WeakMap<HubStore, Driver>();
@@ -177,10 +181,10 @@ function promptFor(store: HubStore, req: ExecutionRequest, readOnly: boolean, in
 		.join('\n\n');
 }
 
-const readLog = (id: string, attempt: number): string => {
+const readLog = (id: string, attempt: number, kind = ''): string => {
 	const { vmHome } = resolveHubPaths({ env: process.env });
 	try {
-		return readFileSync(join(vmHome, 'saves', `${id}.${attempt}.log`), 'utf8');
+		return readFileSync(join(vmHome, 'saves', `${id}.${attempt}${kind}.log`), 'utf8');
 	} catch {
 		return '';
 	}
@@ -209,7 +213,9 @@ export async function runInVm(
 	const { vm } = cfg;
 	const cli = z.enum(AGENT_CLIS).parse(cfg.cmd);
 	if (!vm) throw new Error(`The backend "${agentId}" does not say what it needs in a VM ("vm").`);
-	const { memoryBudgetGiB: _, replyAfterSeconds: __, ...size } = unattended(cfgDoc.defaults);
+	const { memoryGiB, maxAttempts, cpus, timeoutSeconds, checkpointSeconds, checkSeconds, hosts } =
+		unattended(cfgDoc.defaults);
+	const checks = readOnly ? [] : (req.checks ?? []);
 	const blocked = (why: string): ExecutionResult => ({
 		ok: false,
 		skipped: true,
@@ -224,7 +230,6 @@ export async function runInVm(
 
 	const folder = req.cwd ?? process.cwd();
 	const from = await snapshot(folder);
-	const { memoryGiB, maxAttempts, cpus, timeoutSeconds, checkpointSeconds } = size;
 	const { vmHome } = resolveHubPaths({ env: process.env });
 	const id = createRun(
 		db,
@@ -247,11 +252,10 @@ export async function runInVm(
 				timeoutSeconds,
 				checkpointSeconds,
 				setup: vm.setup,
-				// The hub checks the changes itself, see `runVerificationGate`.
-				verify: 'true',
-				verifySeconds: 10,
+				verify: checks.length > 0 ? checkScript(checks, from.commit) : 'true',
+				verifySeconds: checkSeconds,
 				secret: vm.key?.name ?? null,
-				hosts: vm.hosts,
+				hosts: [...vm.hosts, ...hosts],
 			},
 		},
 	);
@@ -291,6 +295,7 @@ export async function runInVm(
 
 	const durationMs = Date.now() - startedAt;
 	const { ok, text } = resultOf(run);
+	const checked = checksOf(run, checks);
 	const canceled = run.state === 'canceled';
 	store.recordTelemetry({
 		taskId: req.taskId,
@@ -307,6 +312,7 @@ export async function runInVm(
 	const ended = {
 		text,
 		durationMs,
+		...(checked.length > 0 ? { checks: checked } : {}),
 		...(run.exitCode === null ? {} : { exitCode: run.exitCode }),
 	};
 	return ok ? { ...ended, ok, handledBy: agentId, handledHarness: cfg.harness } : { ...ended, ok };
@@ -315,13 +321,20 @@ export async function runInVm(
 export const savedCommit = (store: HubStore, run: Run) =>
 	finalCommit(store.db, { ...run, attempt: run.savedAttempt });
 
-/** The answer of the agent, or why there is none. */
+/** Nothing for a run that changed nothing, or that ended before its checks. */
+function checksOf(run: Run, checks: readonly Check[]): CheckResult[] {
+	if (checks.length === 0 || run.verifiedAttempt === 0) return [];
+	const log = readLog(run.id, run.verifiedAttempt, '.verify');
+	return run.verifyPassed && log === '' ? [] : readChecks(checks, log);
+}
+
+/** The answer of the agent, or why there is none. Work that failed its checks has an answer too. */
 export function resultOf(run: Run): { ok: boolean; text: string } {
 	const log = readLog(run.id, run.savedAttempt);
 	const answer = answerOf(run.cli, log);
-	if (run.state === 'completed' && answer) return { ok: true, text: answer };
-	const why =
-		run.state === 'completed' ? 'The agent ended without an answer.' : explain(run, null).now;
+	const worked = run.state === 'completed' || run.failure === 'verify_failed';
+	if (worked && answer) return { ok: true, text: answer };
+	const why = worked ? 'The agent ended without an answer.' : explain(run, null).now;
 	const said = log.trim().slice(-500);
 	return { ok: false, text: `Run ${run.id}: ${why}${said && ` It said last: ${said}`}` };
 }

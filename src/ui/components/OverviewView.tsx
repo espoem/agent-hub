@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { isWritingRole } from '../../core/roles';
 import type {
 	DomainLabel,
 	HarnessId,
@@ -56,7 +57,7 @@ export function OverviewView(props: OverviewViewProps) {
 	const [selectedTemplateId, setSelectedTemplateId] = createSignal('');
 	const [prompt, setPrompt] = createSignal('');
 	const [targetFilesRaw, setTargetFilesRaw] = createSignal('');
-	const [isolate, setIsolate] = createSignal(true);
+	const writes = () => isWritingRole(props.data.roleProfiles[role()]);
 	const [requireApproval, setRequireApproval] = createSignal(true);
 	const [runGate, setRunGate] = createSignal(true);
 	const [simulateLimitPrimary, setSimulateLimitPrimary] = createSignal(false);
@@ -140,7 +141,6 @@ export function OverviewView(props: OverviewViewProps) {
 		setRole(nextRole);
 		const cfg = props.data.roleProfiles[nextRole];
 		if (cfg) {
-			setIsolate(Boolean(cfg.isolate));
 			setRequireApproval(Boolean(cfg.requireApproval));
 			if (nextRole === 'scout') {
 				setSimulateLimitPrimary(false);
@@ -203,7 +203,6 @@ export function OverviewView(props: OverviewViewProps) {
 				prompt: prompt().trim(),
 				contextId: contextId().trim() || undefined,
 				sourceHarness: sourceHarness(),
-				isolate: isolate(),
 				requireApproval: requireApproval(),
 				runGate: runGate(),
 				targetFiles: targetFiles.length > 0 ? targetFiles : undefined,
@@ -322,7 +321,7 @@ export function OverviewView(props: OverviewViewProps) {
 							{props.data.pendingApprovals.length > 0 ? 'needs review' : 'clean queue'}
 						</span>
 					</div>
-					<div class="mt-1 text-xs text-slate-500">git worktree · OS sandbox</div>
+					<div class="mt-1 text-xs text-slate-500">git worktree · virtual machine</div>
 				</div>
 
 				<div class="bg-white border border-slate-200 rounded-lg p-5">
@@ -534,21 +533,6 @@ export function OverviewView(props: OverviewViewProps) {
 							<label class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
 								<input
 									type="checkbox"
-									checked={isolate()}
-									onChange={(e) => setIsolate(e.currentTarget.checked)}
-									class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-								/>
-								<span>
-									Isolated git worktree + OS sandbox
-									<span class="block text-xs text-slate-500">
-										Writes never modify the main branch directly.
-									</span>
-								</span>
-							</label>
-
-							<label class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
-								<input
-									type="checkbox"
 									checked={requireApproval()}
 									onChange={(e) => setRequireApproval(e.currentTarget.checked)}
 									class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
@@ -556,7 +540,7 @@ export function OverviewView(props: OverviewViewProps) {
 								<span>Require human diff approval (INPUT_REQUIRED)</span>
 							</label>
 
-							<Show when={isolate()}>
+							<Show when={writes()}>
 								<label class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
 									<input
 										type="checkbox"
@@ -567,7 +551,8 @@ export function OverviewView(props: OverviewViewProps) {
 									<span>
 										Automatic Test &amp; Lint Gate before review
 										<span class="block text-xs text-slate-500">
-											Runs lint/test inside the isolated worktree (1 auto-fix retry on failure).
+											Runs lint/test in the virtual machine of the agent (1 auto-fix retry on
+											failure).
 										</span>
 									</span>
 								</label>
@@ -625,8 +610,7 @@ export function OverviewView(props: OverviewViewProps) {
 								<Show when={lastPolicyDecision()}>
 									{(pd) => (
 										<div class="font-mono text-[11px] text-emerald-900">
-											Policy: {pd().matchedRuleName ?? 'default'} · role={pd().effectiveRole} · net=
-											{pd().networkPolicy.mode}
+											Policy: {pd().matchedRuleName ?? 'default'} · role={pd().effectiveRole}
 										</div>
 									)}
 								</Show>
@@ -663,7 +647,7 @@ export function OverviewView(props: OverviewViewProps) {
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">Task Detail &amp; Patch Review</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Human approval of isolated diff (A2A TASK_STATE_INPUT_REQUIRED / MCP review_patch)
+								Human approval of the diff (A2A TASK_STATE_INPUT_REQUIRED / MCP review_patch)
 							</p>
 						</div>
 						<Show when={activeTask()}>
@@ -770,16 +754,14 @@ export function OverviewView(props: OverviewViewProps) {
 													<strong class="font-mono">{gate().passed ? 'PASS' : 'FAIL'}</strong>
 													<Show when={gate().retried}> · after auto-fix retry</Show>
 												</span>
-												<Show when={task().pending?.networkPolicy}>
-													{(np) => <span class="font-mono text-[11px]">Net: {np().mode}</span>}
-												</Show>
 											</div>
 											<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[11px]">
 												<For each={gate().checks}>
 													{(chk) => (
 														<div class="flex items-center justify-between gap-2 bg-white/80 px-2.5 py-1 rounded border border-slate-200/70">
 															<span>
-																{chk.ok ? 'OK' : 'FAIL'} · {chk.name}
+																{{ passed: 'OK', failed: 'FAIL', not_run: 'NOT RUN' }[chk.outcome]}{' '}
+																· {chk.name}
 															</span>
 															<span class="text-slate-500 tabular-nums">{chk.durationMs} ms</span>
 														</div>

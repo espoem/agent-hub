@@ -58,15 +58,12 @@ export class DispatchInvariantError extends Error {
 export interface ValidateDispatchInvariantsInput {
 	roleName?: string;
 	roleCfg?: RoleProfileConfig | null;
-	req: Pick<
-		ExecutionRequest,
-		'effort' | 'route' | 'isolate' | 'isolationMode' | 'requireApproval' | 'readOnly'
-	>;
+	req: Pick<ExecutionRequest, 'effort' | 'route' | 'requireApproval' | 'readOnly'>;
 }
 
 /**
  * Validates dispatch invariants before any process spawn or worktree allocation.
- * Fails closed on invalid effort overrides, disallowed routes, and write options on readOnly roles.
+ * Fails closed on invalid effort overrides, disallowed routes, and approval on readOnly roles.
  */
 export function validateDispatchInvariants(input: ValidateDispatchInvariantsInput): {
 	readOnly: boolean;
@@ -94,12 +91,6 @@ export function validateDispatchInvariants(input: ValidateDispatchInvariantsInpu
 			throw new DispatchInvariantError(
 				'read_only_write_conflict',
 				`readOnly role "${roleName ?? 'unknown'}" cannot enable requireApproval.`,
-			);
-		}
-		if (req.isolate === true || req.isolationMode === 'worktree' || req.isolationMode === 'cow') {
-			throw new DispatchInvariantError(
-				'read_only_write_conflict',
-				`readOnly role "${roleName ?? 'unknown'}" cannot request write isolation (${String(req.isolationMode ?? 'isolate')}).`,
 			);
 		}
 	}
@@ -137,7 +128,6 @@ export function validateBackendFlagTemplates(backendId: string, cfg: ExecutorBac
 			? []
 			: ['effortArgs with {effort}']),
 		...(cfg.readOnlyArgs?.length ? [] : ['readOnlyArgs']),
-		...(cfg.writeArgs?.length ? [] : ['writeArgs']),
 		...(places(cfg.sessionArgs, '{sessionId}') ? [] : ['sessionArgs with {sessionId}']),
 	];
 	if (missing.length > 0) {
@@ -167,13 +157,12 @@ export interface BuildBackendCliArgsInput {
 	prompt: string;
 	candidate: Pick<ResolvedDispatchCandidate, 'model' | 'runtimeEffort'>;
 	session: CliSession;
-	readOnly: boolean;
 	canNest: boolean;
 }
 
-/** The whole command line of a run: model, effort, permissions and session are always stated. */
+/** The whole command line of a run that reads on this computer: model, effort, permissions and session are always stated. */
 export function buildBackendCliArgs(input: BuildBackendCliArgsInput): string[] {
-	const { backendId, cfg, prompt, candidate, session, readOnly, canNest } = input;
+	const { backendId, cfg, prompt, candidate, session, canNest } = input;
 	validateBackendFlagTemplates(backendId, cfg);
 	if (!MODEL_ID.test(candidate.model)) {
 		throw new DispatchInvariantError(
@@ -187,7 +176,7 @@ export function buildBackendCliArgs(input: BuildBackendCliArgsInput): string[] {
 	const flags = [
 		...(cfg.modelArgs ?? []),
 		...(cfg.effortArgs ?? []),
-		...((readOnly ? cfg.readOnlyArgs : cfg.writeArgs) ?? []),
+		...(cfg.readOnlyArgs ?? []),
 		...(canNest ? [] : (cfg.disableMcpArgs ?? [])),
 		...((session.start === 'move' ? cfg.moveSessionArgs : undefined)
 			?? (session.start === 'new' ? undefined : cfg.resumeArgs)

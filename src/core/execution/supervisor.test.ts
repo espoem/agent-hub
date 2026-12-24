@@ -77,7 +77,7 @@ function fakePlace(failures: Partial<Record<keyof Place, number>>) {
 			return measure('fetch', save);
 		},
 		postponeCheckpoint: () => {},
-		verify: step('verify', {}, true),
+		verify: step('verify', {}, 'passed'),
 		close: step('close', { place: 'absent' }, undefined),
 	};
 	return place;

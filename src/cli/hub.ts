@@ -38,7 +38,7 @@ import {
 	parseAllowedOrigins,
 } from '../core/perimeter';
 import { discoverPlugins } from '../core/plugins';
-import { runTaskWithIsolation, warmPool } from '../core/runner';
+import { runScheduledJob } from '../core/runner';
 import { CronScheduler } from '../core/scheduler';
 import { loadConfig, store } from '../core/store';
 import {
@@ -232,7 +232,6 @@ function parseCliOpts(args: string[]): CliOpts {
 let releaseLock: (() => void) | null = null;
 
 function shutdown(exitCode?: number): never {
-	warmPool.shutdownAll();
 	stopDriver(store);
 	store.close();
 	releaseLock?.();
@@ -463,18 +462,7 @@ async function main(): Promise<void> {
 				return shutdown(1);
 			}
 			const scheduler = new CronScheduler(store, async (j) => {
-				const cfg = loadConfig();
-				// In place only a read-only role may run; a writing one ends with the reason.
-				const res = await runTaskWithIsolation(cfg, {
-					role: j.role,
-					prompt: j.prompt,
-					contextId: `job-${j.id}`,
-					sourceHarness: 'mcp',
-					executionOrigin: j.triggerType === 'git-hook' ? 'git-hook' : 'cron',
-					isolate: false,
-					requireApproval: false,
-				});
-				return { ok: res.ok, text: res.text };
+				return runScheduledJob(loadConfig(), j, 'mcp');
 			});
 			const run = await scheduler.executeJob(job);
 			process.stdout.write(`${JSON.stringify(run, null, 2)}\n`);
@@ -627,7 +615,7 @@ async function main(): Promise<void> {
 				return;
 			}
 			// Default thin stdio-to-HTTP bridge: guarantees every stdio MCP client shares the single
-			// central HTTP daemon (one FIFO queue, one WarmPool, one CronScheduler, one Web UI).
+			// central HTTP daemon (one FIFO queue, one CronScheduler, one Web UI).
 			const daemon = await ensureDaemonRunning({
 				port: opts.port,
 				host: opts.host,

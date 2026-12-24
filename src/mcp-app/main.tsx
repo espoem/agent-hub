@@ -297,8 +297,8 @@ function McpAppSurface() {
 								when={ov().pendingApprovals.length > 0}
 								fallback={
 									<div class="p-3 text-xs text-slate-500 border border-slate-200 rounded-md">
-										No patches awaiting approval. Run an isolated task in the implementer role for
-										hunk review.
+										No patches awaiting approval. Run a task in the implementer role for hunk
+										review.
 									</div>
 								}
 							>
@@ -330,9 +330,6 @@ function McpAppSurface() {
 																		Gate: {g().passed ? 'PASS' : 'FAIL'}
 																	</span>
 																)}
-															</Show>
-															<Show when={task.pending?.networkPolicy}>
-																{(np) => <span class="text-slate-500">Network: {np().mode}</span>}
 															</Show>
 															<span class="text-slate-500">{task.contextId}</span>
 														</div>

@@ -31,7 +31,7 @@ Antigravity and Copilot are not tested with a real model. Antigravity needs a Ge
 ## Known limits
 
 - **Dependencies are installed again in every run.** For this repository that took 2 to 3 minutes, limited by the internet connection.
-- **The check after a run works on the user's computer**, in a sandbox and in the task's worktree. Without installed dependencies it always fails, and the hub then pays for a second run. The trial turns this repair off. The check belongs in the virtual machine, and moves there when the old sandboxes are removed.
+- **The check after a run works on the user's computer**, in a sandbox and in the task's worktree. Without installed dependencies it always fails, and the hub then pays for a second run. The trial turns this repair off. [ADR-0015](0015-one-isolation-decided-by-the-hub.md) moved the check into the virtual machine.
 - **A lost virtual machine and a lack of memory share one count of attempts.** One run of the trial needed all three.
 - **Sleep was imitated.** The hub, the virtual machine, and their helpers were stopped for five minutes and then went on. The computer itself did not sleep.
 

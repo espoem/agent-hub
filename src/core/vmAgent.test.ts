@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 	utimesSync,
 } from 'node:fs';
@@ -17,12 +18,13 @@ import { replyInTime } from '../transports/mcpServer';
 import { runBestOfN } from './bestOfN';
 import { executeDagPlan } from './dag';
 import { allowUnattended } from './execution/consent';
+import type { CheckResult } from './execution/check';
 import type { Driver } from './execution/driver';
 import { isTerminal, type Run } from './execution/run';
 import { readRun, recordSave, updateRun } from './execution/schema';
 import { bring, snapshot } from './execution/snapshot';
 import { beginStep } from './execution/trace';
-import { runTaskWithIsolation } from './runner';
+import { runTask } from './runner';
 import { HubStore, loadConfig } from './store';
 import { recoverTasks } from './taskRecovery';
 import { dispatchAndPersistTask } from './taskService';
@@ -53,12 +55,25 @@ function repository(name: string): string {
 }
 
 type Agent = (run: Run, folder: string) => string | null;
+/** What the checks of a run found, by name. */
+type Outcomes = Record<string, CheckResult['outcome']>;
+
+const judged = (outcomes: [string, string][]) =>
+	outcomes.every(([, outcome]) => outcome === 'passed')
+		? ({ state: 'completed', verifyPassed: true } as const)
+		: ({ state: 'failed', failure: 'verify_failed', verifyPassed: false } as const);
+
+const verifyOf = (run: Run): string =>
+	JSON.parse(readFileSync(join(saves, `${run.id}.settings.json`), 'utf8')).verify;
 
 /** Does the work of the VMs in folders of this test. The agent returns its answer, or null for a failure. */
-function setup(agent: Agent, allowed: Run['cli'][]) {
+function setup(
+	agent: Agent,
+	allowed: Run['cli'][],
+	verdict: (run: Run, folder: string) => Outcomes = () => ({}),
+) {
 	const store = new HubStore(':memory:');
 	const cfg: HubConfig = structuredClone(loadConfig());
-	cfg.defaults.autoRetryOnGateFail = false;
 	cfg.roleProfiles.implementer = {
 		...cfg.roleProfiles.implementer,
 		backends: ['claude-sub', 'copilot'],
@@ -74,11 +89,16 @@ function setup(agent: Agent, allowed: Run['cli'][]) {
 		git(folder, 'commit', '-q', '--allow-empty', '-m', 'work');
 		const commit = git(folder, 'rev-parse', 'HEAD');
 		git(folder, 'update-ref', `refs/agent-hub/runs/${run.id}`, commit);
+		const outcomes = Object.entries(verdict(run, folder));
 		git(run.repo, 'worktree', 'remove', '--force', folder);
 		mkdirSync(saves, { recursive: true });
 		const event = { type: 'assistant.message', data: { content: answer } };
 		const out = run.cli === 'copilot' ? JSON.stringify(event) : answer;
 		writeFileSync(join(saves, `${run.id}.1.log`), `==> out <==\n${out ?? ''}\n==> err <==\n`);
+		const report = outcomes.map(
+			([name, outcome]) => `agent-hub-check ${name} ${outcome} 7 ${btoa(`${name} said so`)}\n`,
+		);
+		writeFileSync(join(saves, `${run.id}.1.verify.log`), report.join(''));
 		updateRun(db, run, { ...run, state: 'active' });
 		recordSave(db, readRun(db, run.id), {
 			commit,
@@ -96,7 +116,7 @@ function setup(agent: Agent, allowed: Run['cli'][]) {
 			saved,
 			answer === null
 				? { ...saved, state: 'failed', failure: 'agent_error' }
-				: { ...saved, state: 'completed', verifiedAttempt: 1, verifyPassed: true },
+				: { ...saved, ...judged(outcomes), verifiedAttempt: 1 },
 		);
 	};
 	const timer = setInterval(() => {
@@ -176,6 +196,14 @@ test('a snapshot keeps the files that a sparse checkout leaves out', async () =>
 	assert.equal(git(repo, 'diff', '--name-only', 'HEAD', commit), 'sub/new.txt');
 });
 
+test('a link to installed packages stays on the computer of the user', async () => {
+	const repo = repository('linked');
+	writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+	git(repo, 'commit', '-qam', 'ignore');
+	symlinkSync(root, join(repo, 'node_modules'));
+	assert.equal((await snapshot(repo)).commit, git(repo, 'rev-parse', 'HEAD'));
+});
+
 test('a snapshot sees a change that git could mistake for an unchanged file', async () => {
 	const repo = repository('same-time');
 	const file = join(repo, 'a.txt');
@@ -220,10 +248,27 @@ test('a writing task comes back as a patch, and the next request knows what was 
 	stopDriver(store);
 });
 
+test('the role decides whether a CLI may write, also when the caller names the CLI', async () => {
+	const repo = repository('named');
+	const { store, cfg, runs } = setup(edit, ['claude']);
+	const ask = async (role: string) => {
+		const input = { ...base, agent: 'claude-sub', role, prompt: 'Change a.txt', cwd: repo };
+		const { task } = await dispatchAndPersistTask(store, cfg, input);
+		return [task.state, task.role, task.pending?.changedFiles ?? null];
+	};
+	const changed = ['a.txt', 'b.txt', 'gone.txt'];
+	assert.deepEqual(await ask('implementer'), ['input-required', 'implementer', changed]);
+	assert.deepEqual(await ask('scout'), ['completed', 'scout', null]);
+	assert.equal(runs().length, 2);
+	assert.deepEqual(await ask('implementor'), ['failed', 'implementor', null]);
+	assert.equal(runs().length, 2, 'a role that does not exist starts nothing');
+	stopDriver(store);
+});
+
 test('a reading task leaves the folder of the user alone, whatever the agent does', async () => {
 	const repo = repository('read');
 	const { store, cfg } = setup(edit, ['claude']);
-	const res = await runTaskWithIsolation(
+	const res = await runTask(
 		cfg,
 		{ ...base, role: 'scout', prompt: 'What is in a.txt?', cwd: repo },
 		{},
@@ -238,13 +283,13 @@ test('another CLI works when the first is not allowed or fails', async () => {
 	const repo = repository('fallback');
 	const blocked = setup(edit, ['copilot']);
 	const req = { ...base, role: 'scout', prompt: 'p', cwd: repo };
-	const other = await runTaskWithIsolation(blocked.cfg, req, {}, blocked.store);
+	const other = await runTask(blocked.cfg, req, {}, blocked.store);
 	assert.equal(other.handledBy, 'copilot');
 	assert.equal(blocked.runs().length, 1, 'nothing was submitted for the blocked one');
 	stopDriver(blocked.store);
 
 	const failing = setup((run) => (run.cli === 'claude' ? null : 'Done.'), ['claude', 'copilot']);
-	const second = await runTaskWithIsolation(failing.cfg, req, {}, failing.store);
+	const second = await runTask(failing.cfg, req, {}, failing.store);
 	assert.equal(second.handledBy, 'copilot');
 	assert.match(second.fallbackTrace?.join() ?? '', /ended with an error/);
 	stopDriver(failing.store);
@@ -276,6 +321,43 @@ test('work that nobody may do yet waits, the call returns, and the task is done 
 	stopDriver(store);
 });
 
+const repairs: Agent = (run, folder) => {
+	writeFileSync(join(folder, 'a.txt'), run.prompt.includes('REPAIR') ? 'right\n' : 'wrong\n');
+	return 'Done.';
+};
+const gated = { ...base, role: 'implementer', prompt: 'Change a.txt', runGate: true } as const;
+
+test('work that failed its checks is repaired once, with what the checks said', async () => {
+	const { store, cfg, runs } = setup(repairs, ['claude'], (_run, folder) => ({
+		lint: 'passed',
+		test: readFileSync(join(folder, 'a.txt'), 'utf8') === 'right\n' ? 'passed' : 'failed',
+	}));
+	const res = await runTask(cfg, { ...gated, cwd: repository('repair') }, {}, store);
+	assert.deepEqual([res.ok, res.gateReport?.passed, res.gateReport?.retried], [true, true, true]);
+	assert.match(res.diff ?? '', /\+right/);
+	assert.equal(runs().length, 2);
+	assert.match(runs()[1].prompt, /\[test\]\ntest said so/);
+	assert.doesNotMatch(runs()[1].prompt, /\[lint\]/);
+	assert.match(verifyOf(runs()[0]), /npm run lint[^]*npm run test/);
+	stopDriver(store);
+});
+
+test('checks that could not run cost no repair and are not called a failure of the work', async () => {
+	const { store, cfg, runs } = setup(edit, ['claude'], () => ({ lint: 'passed', test: 'not_run' }));
+	const res = await runTask(cfg, { ...gated, cwd: repository('not-run') }, {}, store);
+	assert.deepEqual([res.ok, res.gateReport?.passed, res.gateReport?.retried], [true, false, false]);
+	assert.deepEqual(
+		res.gateReport?.checks.map((c) => [c.outcome, c.outputTail]),
+		[
+			['passed', 'lint said so'],
+			['not_run', 'test said so'],
+		],
+	);
+	assert.equal(runs().length, 1);
+	assert.match(res.diff ?? '', /\+new/);
+	stopDriver(store);
+});
+
 test('a canceled task stops its run', async () => {
 	const { store, cfg, runs } = setup(edit, []);
 	const controller = new AbortController();
@@ -290,14 +372,25 @@ test('a canceled task stops its run', async () => {
 	stopDriver(store);
 });
 
-test('best-of-n without approval applies the winner', async () => {
+test('best-of-n judges every attempt in its VM and without approval applies the winner', async () => {
 	const repo = repository('contest');
-	const { store, cfg } = setup(edit, ['claude', 'copilot']);
-	const { task } = await runBestOfN(
+	const { store, cfg, runs } = setup(edit, ['claude', 'copilot'], (run) => ({
+		eval: run.cli === 'claude' ? 'failed' : 'passed',
+	}));
+	const { task, result } = await runBestOfN(
 		store,
 		cfg,
-		{ prompt: 'Change a.txt', evalCmd: 'true', n: 2, cwd: repo, requireApproval: false },
-		{ evalRunner: async () => ({ passed: true, exitCode: 0, output: '', durationMs: 1 }) },
+		{ prompt: 'Change a.txt', evalCmd: 'node --version', n: 2, cwd: repo, requireApproval: false },
+		{},
+	);
+	assert.ok(runs().every((run) => verifyOf(run).includes('node --version')));
+	assert.equal(result.winner?.agentId, 'copilot');
+	assert.deepEqual(
+		result.candidates.map((c) => [c.agentId, c.passed, c.exitCode]),
+		[
+			['copilot', true, 0],
+			['claude-sub', false, 1],
+		],
 	);
 	assert.equal(task?.state, 'completed');
 	assert.equal(readFileSync(join(repo, 'a.txt'), 'utf8'), 'new\n');
@@ -320,11 +413,10 @@ test('a finished DAG leaves refs and no folders', async () => {
 					role: 'implementer',
 					prompt: 'Change a.txt',
 					dependsOn: [],
-					isolate: true,
 				},
 			],
 		},
-		(req) => runTaskWithIsolation(cfg, { ...req, cwd: repo, runGate: false }, {}, store),
+		(req) => runTask(cfg, { ...req, cwd: repo, runGate: false }, {}, store),
 	);
 	const [node] = run.nodeResults;
 	assert.equal(node.workDir, undefined);

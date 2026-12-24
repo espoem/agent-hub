@@ -73,7 +73,7 @@ jobs:
             exit 1
           fi
           CHANGED_FILES="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
-          if grep -Eq '^(src/core/(sandbox|bestOfN|safeLaunch)|scripts/sandbox-smoke\.ts|\.github/workflows/|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
+          if grep -Eq '^(src/core/safeLaunch|\.github/workflows/|mise\.toml$|mise\.lock$|\.mise/locks/)' <<< "$CHANGED_FILES"; then
             echo "sandbox=true" >> "$GITHUB_OUTPUT"
           else
             echo "sandbox=false" >> "$GITHUB_OUTPUT"
@@ -90,8 +90,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    env:
-      MSB_VERSION: '0.8.4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,58 +151,3 @@ jobs:
             const res = JSON.parse(fs.readFileSync(0, "utf8"));
             if (res.valid !== true) throw new Error("Expected valid === true from --verify-chain");
           '
-      - name: Install Linux sandbox prerequisites
-        if: needs.changes.outputs.sandbox == 'true' && runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat ripgrep
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          shopt -s nullglob
-          for profile in /etc/apparmor.d/*bwrap*; do
-            if [[ -f "$profile" ]]; then
-              sudo apparmor_parser -R "$profile" || true
-            fi
-          done
-          if [[ -e /dev/kvm ]]; then
-            sudo chmod a+rw /dev/kvm
-          fi
-      - name: Install pinned Microsandbox CLI (msb)
-        if: needs.changes.outputs.sandbox == 'true'
-        env:
-          TARGET_OS: ${{ runner.os }}
-        run: |
-          set -euo pipefail
-          if [[ "$TARGET_OS" == "Linux" ]]; then
-            ASSET="microsandbox-linux-x86_64.tar.gz"
-          else
-            ASSET="microsandbox-darwin-aarch64.tar.gz"
-          fi
-          TMP_DIR="$(mktemp -d)"
-          trap 'rm -rf "$TMP_DIR"' EXIT
-          BASE_URL="https://github.com/superradcompany/microsandbox/releases/download/v${MSB_VERSION}"
-          curl --fail --silent --show-error --location --retry 3 "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
-          curl --fail --silent --show-error --location --retry 3 "$BASE_URL/checksums.sha256" -o "$TMP_DIR/checksums.sha256"
-          EXPECTED="$(awk -v file="$ASSET" '$2 == file { print $1 }' "$TMP_DIR/checksums.sha256")"
-          if [[ -z "$EXPECTED" ]]; then
-            echo "Checksum entry not found for $ASSET" >&2
-            exit 1
-          fi
-          if command -v sha256sum >/dev/null 2>&1; then
-            ACTUAL="$(sha256sum "$TMP_DIR/$ASSET" | awk '{ print $1 }')"
-          else
-            ACTUAL="$(shasum -a 256 "$TMP_DIR/$ASSET" | awk '{ print $1 }')"
-          fi
-          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
-            echo "Checksum mismatch for $ASSET: expected $EXPECTED got $ACTUAL" >&2
-            exit 1
-          fi
-          INSTALL_DIR="$HOME/.local/microsandbox"
-          rm -rf "$INSTALL_DIR"
-          mkdir -p "$INSTALL_DIR"
-          tar -xzf "$TMP_DIR/$ASSET" -C "$INSTALL_DIR"
-          chmod +x "$INSTALL_DIR/msb"
-          echo "$INSTALL_DIR" >> "$GITHUB_PATH"
-      - name: Run sandbox smoke verification
-        if: needs.changes.outputs.sandbox == 'true'
-        run: npx tsx scripts/sandbox-smoke.ts --require-ci-backends

@@ -279,7 +279,6 @@ export function HarnessesMcpView(props: HarnessesMcpViewProps) {
 				gitHook: jobTrigger() === 'git-hook' ? jobHook() : null,
 				role: jobRole(),
 				prompt: jobPrompt().trim(),
-				isolate: jobRole() === 'implementer',
 			});
 			setJobName('');
 			setJobPrompt('');

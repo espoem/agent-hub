@@ -49,9 +49,9 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 		id: 'system-context',
 		number: '01',
 		title: 'Agent Hub System Architecture & Layers',
-		subtitle: 'Clients, transport protocols, orchestration core, sandboxes, and SQLite WAL',
+		subtitle: 'Clients, transport protocols, orchestration core, isolation, and SQLite WAL',
 		description:
-			'Overview of all entry points (AI harnesses, Web UI, MCP App widget), transport protocols, src/core modules, and isolation backends.',
+			'Overview of all entry points (AI harnesses, Web UI, MCP App widget), transport protocols, src/core modules, and isolation.',
 		mermaid: `flowchart TB
   subgraph Clients["Client Harnesses & Interfaces"]
     CC["Claude Code"]
@@ -83,9 +83,9 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     SCH["Cron / Git Hook Scheduler + Sync + Plugin SDK"]
   end
 
-  subgraph Isolation["Isolation & Sandbox (src/core/sandbox.ts)"]
+  subgraph Isolation["Isolation (execution/, workspace.ts, safeLaunch.ts)"]
     WT["Git Worktree (Isolated Branches)"]
-    SB["Sandbox: srt · microsandbox · docker · podman · bwrap · seatbelt"]
+    SB["Virtual machine (devvm) · cplt or srt for reading on the host"]
   end
 
   subgraph Storage["Persistence (Node.js 26 node:sqlite)"]
@@ -121,14 +121,14 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 		title: 'Task Execution, Fallback & Human Approval Sequence',
 		subtitle: 'From dispatch through selective hunk application and audit trail',
 		description:
-			'End-to-end flow of a single task from Routing Policy DSL, two-layer Context Verifier, and ToS checks through Scout cache, predictive 85% pre-handoff, git worktree + sandbox isolation, High-Risk Triggers, Test & Lint Gate, and Compact Result Envelopes.',
+			'End-to-end flow of a single task from Routing Policy DSL, two-layer Context Verifier, and ToS checks through Scout cache, predictive 85% pre-handoff, virtual machine + git worktree, High-Risk Triggers, Test & Lint Gate, and Compact Result Envelopes.',
 		mermaid: `sequenceDiagram
   autonumber
   participant U as User / Harness
   participant API as REST / MCP / A2A / ACP
   participant POL as Routing Policy & ToS Guard
   participant RUN as Runner (EWMA + Breaker)
-  participant SB as Git Worktree + Sandbox
+  participant SB as Virtual Machine + Worktree
   participant GATE as Test & Lint Gate
   participant DB as SQLite WAL + Hash-Chain
 
@@ -138,12 +138,12 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     POL-->>API: Block + reason (tos_blocked)
     API-->>U: 400 / safe rejection without CLI spawn
   else Allowed
-    POL->>RUN: Effective Role Profile, isolation, Context Envelope
+    POL->>RUN: Effective Role Profile, approval, Context Envelope
     RUN->>DB: Check Scout Cache, FinOps budget & quotas (>= 85% pre-handoff)
     RUN->>DB: Load shared memory (FTS5 + hybrid) and handoff capsule
-    RUN->>SB: Create isolated worktree + wrap command (srt / msb / container)
+    RUN->>SB: Create worktree + submit the run to its virtual machine
     SB-->>RUN: Agent output + unified diff (on 429 -> breaker OPEN + fallback next agent)
-    opt Isolated write (role implementer / isolate=true)
+    opt Role that writes
       RUN->>GATE: Run test & lint on worktree + detect worktree conflicts + High-Risk Triggers
       GATE-->>RUN: VerificationGateReport + EscalationPayload (patch_approval / high_risk_gate)
       RUN->>DB: Persist input-required task + worker_runs + provenance_ledger in Coordinator Context
@@ -171,7 +171,7 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     [*] --> queued
     queued --> running : Runner starts
     running --> completed : Read-only / no approval required
-    running --> input_required : Isolated diff ready (post-Gate)
+    running --> input_required : Diff ready (post-Gate)
     running --> failed : All agents in chain failed
     input_required --> completed : Approved (all / selected hunks)
     input_required --> running : Revision requested with feedback
@@ -194,35 +194,25 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
 		],
 	},
 	{
-		id: 'sandbox-architecture',
+		id: 'where-a-task-runs',
 		number: '04',
-		title: 'Configurable Sandbox (srt, Microsandbox, Containers, OS)',
-		subtitle: 'Dynamic backend selection, network quarantine, and deterministic cleanup',
+		title: 'Where a Task Runs',
+		subtitle: 'Virtual machine or tested sandbox, decided by the hub',
 		description:
-			'Decision flow when wrapping an agent CLI command. Supports Anthropic Sandbox Runtime (srt), hardware microVM Microsandbox (msb), rootless Docker/Podman, Linux Bubblewrap, and macOS Seatbelt.',
+			'The hub decides from the role and from `place` of the backend. A request cannot change it.',
 		mermaid: `flowchart LR
-  REQ["Agent command + workDir + NetworkPolicy"] --> CFG["Load SandboxRuntimeConfig from SQLite"]
-  CFG --> MODE{"defaultMode / override"}
-  MODE -->|"auto"| PROBE["probeSandboxBackends() by autoPreference"]
-  MODE -->|"srt"| SRT
-  MODE -->|"microsandbox"| MSB
-  MODE -->|"docker / podman"| CTR
-  MODE -->|"bwrap"| BWRAP
-  MODE -->|"seatbelt"| SBX
-  MODE -->|"none"| NONE["Direct spawn without sandbox (shell: false)"]
-
-  PROBE -->|"1. available"| SRT["Anthropic srt"]
-  PROBE -->|"2. available"| MSB["Microsandbox (msb)"]
-  PROBE -->|"3. available"| BWRAP["Linux bwrap"]
-  PROBE -->|"4. available"| SBX["macOS sandbox-exec"]
-  PROBE -->|"5./6. available"| CTR["Docker / Podman"]
-
-  SRT --> SRT_OUT["Temp srt-settings.json (allow/deny domains, denyRead ~/.ssh/.env) + cleanup() on exit"]
-  MSB --> MSB_OUT["msb run --image --cpus --memory --volume workDir:/workspace + Sandboxfile YAML preview"]
-  CTR --> CTR_OUT["--rm --cap-drop=ALL --read-only --security-opt no-new-privileges --network=none|bridge"]`,
+  REQ["Task with a role"] --> WHERE{"Role may write, or place.read = vm?"}
+  WHERE -->|"yes"| SNAP["Snapshot of the folder, .gitignore respected"]
+  SNAP --> VM["Virtual machine of this run (devvm)"]
+  VM --> CHECK["Writing role: lint + test in the same machine"]
+  CHECK --> TREE["Changes in a worktree of the task, wait for approval"]
+  WHERE -->|"no, place.read = host"| TEST{"Live test of the sandbox"}
+  TEST -->|"cplt holds"| CPLT["CLI in cplt"]
+  TEST -->|"only srt holds"| SRT["CLI in srt"]
+  TEST -->|"neither"| NEXT["CLI does not start, next agent of the role"]`,
 		keyTakeaways: [
-			'Every backend validates binary paths, image names, and domains with strict Zod/regex rules and spawns processes without a shell (shell: false).',
-			'Temporary srt-settings.json files are created with 0600 permissions and deterministically deleted in runner.ts on process exit or spawn error.',
+			'Work that changes files happens only in the virtual machine of its run and waits for approval in a worktree.',
+			'A CLI that reads on this computer starts only in a sandbox that has just passed its test.',
 		],
 	},
 	{
@@ -380,11 +370,6 @@ export const ARCHITECTURE_DIAGRAMS: ArchitectureDiagramDoc[] = [
     text auth_env_var
     text last_status
   }
-  SANDBOX_CONFIG {
-    text id PK
-    text config_json
-    text updated_at
-  }
   GUARD_EVENTS {
     text id PK
     integer ts
@@ -433,7 +418,7 @@ export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> =
 	{
 		title: 'Context Firewall & Zero-Implicit-State',
 		detail:
-			'Worker transcripts, Provenance Ledger rows, Review Rounds, tasks, breakers, quotas, policies, sandbox configuration, DAG runs, and federated peers live in SQLite v3 WAL behind a Context Firewall; Root Sessions receive only Compact Result Envelopes or Escalation Payloads.',
+			'Worker transcripts, Provenance Ledger rows, Review Rounds, tasks, breakers, quotas, policies, DAG runs, and federated peers live in SQLite v3 WAL behind a Context Firewall; Root Sessions receive only Compact Result Envelopes or Escalation Payloads.',
 	},
 	{
 		title: 'Routing Policy Inside the Hub (ADR-0007)',
@@ -448,7 +433,7 @@ export const ARCHITECTURE_PRINCIPLES: Array<{ title: string; detail: string }> =
 	{
 		title: 'Defense-in-Depth for Code Writes',
 		detail:
-			'Every implementer write combines an isolated git worktree, configurable sandbox (srt / Microsandbox / container / OS), Test & Lint Gate, conflict detection, and mandatory human approval.',
+			'Every implementer write combines a virtual machine of its own, a git worktree, the Test & Lint Gate, conflict detection, and mandatory human approval.',
 	},
 	{
 		title: 'Standard Open Protocols',
@@ -489,8 +474,7 @@ export const RUNBOOK_CHECKS: RunbookSection[] = [
 	{
 		id: 'health',
 		title: 'Quick Diagnostics & Health Probes',
-		summary:
-			'Verify singleton daemon liveness, binary availability, sandbox readiness, and audit log integrity.',
+		summary: 'Verify singleton daemon liveness, binary availability, and audit log integrity.',
 		commands: [
 			{
 				label: 'HTTP health check and singleton daemon status',
@@ -583,22 +567,20 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 	{
 		id: 'INC-03',
 		severity: 'P1',
-		title: 'Sandbox Backend Failure (srt / microsandbox / docker / bwrap Unavailable)',
+		title: 'An Agent Does Not Start (Virtual Machine or Sandbox Unavailable)',
 		symptoms: [
-			'Running the implementer role fails because the selected binary is missing or network access is blocked inside the sandbox.',
-			'The sandbox probe reports the selected backend as unavailable.',
+			'A task stays `working` and says what it waits for, or ends with `workspace_unavailable`.',
+			'Antigravity ends with `was not started`: neither cplt nor srt passed its test.',
 		],
 		diagnostics: [
-			'Open Agents & Fallbacks -> Sandbox Configurator and click Probe Backends (`POST /api/sandbox/probe`).',
-			'Use Preview srt or Preview microsandbox (`POST /api/sandbox/preview`) to inspect generated srt-settings.json / Sandboxfile.',
+			'`npm run hub -- --runs` lists the runs, `npm run hub -- --trace <run>` shows each step of one.',
 		],
 		remediation: [
-			'Switch defaultMode to `auto` with an ordered `autoPreference` list so the hub selects an available backend safely.',
-			'If an agent must fetch packages, add the specific domain to `srt.allowedDomains` (e.g., registry.npmjs.org) instead of disabling the sandbox.',
-			'Go or Security-framework TLS clients (agy, copilot) reject srt’s MITM CA unless the backend sets `enableWeakerNetworkIsolation: true` (already set for both; ADR-0002 documents the trustd trade-off).',
+			'Run `mise install` in the hub folder.',
+			'Allow a CLI to work unattended with `npm run hub -- --allow-unattended <cli>`.',
+			'If a project needs another host to install its packages, add it to `defaults.unattended.hosts`.',
 		],
-		prevention:
-			'Verify `srt` (`@anthropic-ai/sandbox-runtime`) or `msb` (Microsandbox) installation in CI/production provisioning scripts.',
+		prevention: 'Run one small task per CLI after an update of the hub.',
 	},
 	{
 		id: 'INC-04',
@@ -676,16 +658,11 @@ export const RUNBOOK_INCIDENTS: RunbookIncident[] = [
 	{
 		id: 'INC-08',
 		severity: 'P3',
-		title: 'Exceeded FinOps Budget or Stuck Warm Daemon (opencode serve)',
-		symptoms: [
-			'FinOps panel reports a hard cap hit and switches to free/local tier, or `opencode` returns a connection error on 127.0.0.1:4096.',
-		],
-		diagnostics: [
-			'Inspect FinOps budgets (`GET /api/finops/budgets`) and `warmPool` status in `/api/overview`.',
-		],
+		title: 'Exceeded FinOps Budget',
+		symptoms: ['FinOps panel reports a hard cap hit and switches to free/local tier.'],
+		diagnostics: ['Inspect FinOps budgets (`GET /api/finops/budgets`).'],
 		remediation: [
 			'To raise a limit temporarily, adjust the daily/weekly cap in Agents & Fallbacks -> FinOps Budgets.',
-			'A clean server restart (SIGINT/SIGTERM) drains in-flight requests for up to 3s, then closes remaining connections and exits 0, terminating stuck warm daemons; otherwise check port 4096 (`lsof -i :4096`).',
 		],
 		prevention:
 			'Configure a conservative `softWarnRatio` (0.8) and keep `hardFallbackToFree` enabled so budgets never overrun unexpectedly.',
@@ -752,30 +729,24 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 		],
 	},
 	{
-		id: 'sandbox-srt-microsandbox',
+		id: 'where-agents-work',
 		number: '03',
-		title: 'Configuring the Sandbox (srt, Microsandbox, Containers)',
-		summary: 'Set isolation levels for spawned CLI agents and preview generated policy files.',
+		title: 'Where Agents Work',
+		summary: 'The hub picks the place of each task. There is nothing to choose per task.',
 		steps: [
 			{
-				heading: '1. Choose default mode and `auto` preference order',
+				heading: '1. Allow a CLI to work unattended',
 				detail:
-					'Open Agents & Fallbacks -> Sandbox Configurator. Select `auto` (picks the first available backend in `autoPreference`) or pin a specific backend (`srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`).',
+					'Run `npm run hub -- --allow-unattended claude`. Until then its tasks wait and say so.',
 			},
 			{
-				heading: '2. Configure Anthropic `srt` (network proxy + FS restrictions)',
+				heading: '2. Set the limits of a run',
 				detail:
-					'Specify allowed outbound domains (`allowedDomains`, e.g., `registry.npmjs.org`, `github.com`) and protected paths (`denyRead`: `~/.ssh`, `~/.aws`, `.env`). Click Preview srt to inspect the exact `srt-settings.json`.',
-			},
-			{
-				heading: '3. Configure Microsandbox (`msb` microVM)',
-				detail:
-					'Select a container/VM image (e.g., `node:26-trixie-slim`), CPU count, and RAM limit in MB. Preview microsandbox shows the resulting `msb` command and equivalent `Sandboxfile` (YAML). Save changes to persist them in SQLite.',
+					'`defaults.unattended` in `config/agents.json` holds memory, time, and the hosts that every run may reach.',
 			},
 		],
 		tips: [
 			'For your own work in the terminal, start `safe-claude`, `safe-opencode`, `safe-pi`, `safe-copilot`, or `safe-agy`. The CLI runs in cplt or srt after a live test, and its session id is kept in `supervised-runs.jsonl`.',
-			'Click Probe Backends to check PATH live and see exactly which sandbox backends are ready on your machine.',
 		],
 	},
 	{
@@ -792,7 +763,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			{
 				heading: '2. Automated Test & Lint Gate',
 				detail:
-					'Before handing off for review, the hub runs verification against the worktree. Gate results and any conflict warnings appear directly on the pending approval card.',
+					'Before handing off for review, the hub runs `npm run lint` and `npm run test` in the virtual machine of the agent. Gate results and any conflict warnings appear directly on the pending approval card.',
 			},
 			{
 				heading: '3. Selective hunk approval, revision, or rejection',
@@ -801,7 +772,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			},
 		],
 		tips: [
-			'Routing Policy DSL lets you enforce automatic rules — for example, any edit under `auth/**` can automatically require a sandbox, verification gate, and human approval.',
+			'Routing Policy DSL lets you enforce automatic rules — for example, any edit under `auth/**` can automatically require the verification gate and human approval.',
 		],
 	},
 	{
@@ -814,7 +785,7 @@ export const USER_GUIDE_CHAPTERS: UserGuideChapter[] = [
 			{
 				heading: '1. Hierarchical DAG Orchestrator, Lane Ownership & Best-of-N',
 				detail:
-					'In Overview & Dispatch, declare disjoint `owns` globs on parallel write nodes (`lane-check` rejects overlaps and blocks `bugfix`/`sequential_plan` parallelism). High-Risk Triggers automatically enforce cross-family review and `high_risk_gate`. Use `best_of_n` / `POST /api/best-of-n` to score competitive sandboxed `--eval` worktrees and stage only the winner.',
+					'In Overview & Dispatch, declare disjoint `owns` globs on parallel write nodes (`lane-check` rejects overlaps and blocks `bugfix`/`sequential_plan` parallelism). High-Risk Triggers automatically enforce cross-family review and `high_risk_gate`. Use `best_of_n` / `POST /api/best-of-n` to let an `--eval` command judge each attempt in its virtual machine and stage only the winner.',
 			},
 			{
 				heading: '2. A2A Multi-Hub Federation',
@@ -841,7 +812,7 @@ export function buildHubDocumentationBundle(): HubDocumentationBundle {
 				path: 'docs/ARCHITECTURE.md',
 				title: 'Architecture Documentation (6 Mermaid Diagrams)',
 				description:
-					'Complete reference covering layers, transports, orchestration, sandboxing, DAG execution, A2A federation, and SQLite WAL schema.',
+					'Complete reference covering layers, transports, orchestration, isolation, DAG execution, A2A federation, and SQLite WAL schema.',
 			},
 			{
 				path: 'docs/RUNBOOK.md',
@@ -853,7 +824,7 @@ export function buildHubDocumentationBundle(): HubDocumentationBundle {
 				path: 'docs/USER_GUIDE.md',
 				title: 'User Guide',
 				description:
-					'Step-by-step guide to configuring harnesses, sandboxes (srt/Microsandbox), hunk review, DAG workflows, and the CLI.',
+					'Step-by-step guide to configuring harnesses, unattended work, hunk review, DAG workflows, and the CLI.',
 			},
 			{
 				path: 'docs/THINK_TANK_ROUND_2.md',

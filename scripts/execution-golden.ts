@@ -4,9 +4,10 @@
  * Without a scenario it runs all of them, three at a time, and writes results.json for execution-metrics.ts.
  */
 import { execFileSync, fork, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { type CheckResult, checkScript, GATE, readChecks } from '../src/core/execution/check';
 import { buildImage, openDevvmHome } from '../src/core/execution/image';
 import { AGENT_CLIS, nextAttempt, type Run } from '../src/core/execution/run';
 import { EXECUTION_DDL, readRun, updateRun } from '../src/core/execution/schema';
@@ -37,8 +38,38 @@ const EXPECTED = {
 	'vm-mute': 'place_unavailable',
 	prepared: 'completed',
 	left: 'completed',
+	'check-pass': 'completed',
+	'check-fail': 'verify_failed',
+	'check-no-lock': 'completed',
+	'check-oom': 'completed',
+	'check-idle': 'completed',
 } as const;
 type Scenario = keyof typeof EXPECTED;
+
+/** The projects whose work the hub checks itself: their "test" script and what the checks have to say. */
+const CHECKED: Partial<Record<Scenario, { test: string; outcomes: CheckResult['outcome'][] }>> = {
+	'check-pass': { test: 'grep -q work w.txt', outcomes: ['passed', 'passed'] },
+	'check-fail': { test: 'grep other w.txt', outcomes: ['passed', 'failed'] },
+	'check-no-lock': { test: 'true', outcomes: ['not_run', 'not_run'] },
+	// Too much for the first VM, so only the check repeats in a bigger one.
+	'check-oom': { test: 'node ~/hungry.js', outcomes: ['passed', 'passed'] },
+	// The agent changes nothing, so there is nothing to check.
+	'check-idle': { test: 'false', outcomes: [] },
+};
+const DEPENDENCY = { ms: '2.1.3' };
+const LOCK = {
+	name: 'golden',
+	lockfileVersion: 3,
+	packages: {
+		'': { name: 'golden', dependencies: DEPENDENCY },
+		'node_modules/ms': {
+			version: '2.1.3',
+			resolved: 'https://registry.npmjs.org/ms/-/ms-2.1.3.tgz',
+			integrity:
+				'sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==',
+		},
+	},
+};
 const FAULTS: Scenario[] = ['vm-kill', 'vm-delete', 'agent-kill', 'hub-kill'];
 const ALL: [Scenario, Run['cli']][] = [
 	...AGENT_CLIS.flatMap((cli) =>
@@ -50,6 +81,7 @@ const ALL: [Scenario, Run['cli']][] = [
 	['vm-mute', 'claude'],
 	['prepared', 'pi'],
 	['left', 'opencode'],
+	...(Object.keys(CHECKED) as Scenario[]).map((s): [Scenario, Run['cli']] => [s, 'opencode']),
 ];
 
 const [rootArg = '', scenarioArg, cliArg = 'opencode', childId] = process.argv.slice(2);
@@ -72,6 +104,8 @@ type Result = {
 	toldCommand: boolean | null;
 	/** Told about an earlier attempt in the first one. */
 	toldWithoutReason: boolean;
+	/** Results of the checks of the hub itself. */
+	checks: string[];
 	vmGone: boolean;
 	recoverySeconds: number | null;
 	steps: { action: string; seconds: number; parts: unknown; error: string | null }[];
@@ -92,6 +126,14 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 			.trim();
 	git('init', '-q', '-b', 'main');
 	writeFileSync(join(repo, 'a.txt'), 'a\n');
+	const checked = CHECKED[scenario];
+	if (checked) {
+		const scripts = { lint: `node -e "require('ms')('1s')"`, test: checked.test };
+		const manifest = { name: 'golden', scripts, dependencies: DEPENDENCY };
+		writeFileSync(join(repo, 'package.json'), JSON.stringify(manifest));
+		if (scenario !== 'check-no-lock')
+			writeFileSync(join(repo, 'package-lock.json'), JSON.stringify(LOCK));
+	}
 	git('add', '-A');
 	git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'a');
 	const db = new DatabaseSync(dbPath);
@@ -108,10 +150,15 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		'verify-fails': quick,
 		prepared: quick,
 		left: quick,
+		'check-pass': quick,
+		'check-fail': quick,
+		'check-no-lock': quick,
+		'check-oom': quick,
+		'check-idle': 'RUN:true',
 		timeout: '',
 		allow: fetchPage,
 		deny: fetchPage,
-		// 1400 MB in the heap of node that hardly compress: too much for 1 GiB, enough for 2 GiB.
+		// 1100 MB in the heap of node that hardly compress: more than 1 GiB, with room to spare in 2 GiB.
 		oom: 'RUN:node ~/hungry.js && echo work > w.txt',
 	};
 	const checks: Partial<Record<Scenario, string>> = {
@@ -120,6 +167,7 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		allow: 'test -s page.html',
 		deny: 'test -s page.html',
 	};
+	const base = git('rev-parse', 'HEAD');
 	const id = createRun(db, home, {
 		taskId: 'golden',
 		repo,
@@ -128,7 +176,7 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 			`${scenario === 'dash' ? '- ' : ''}Remember KOLIBRI-4242. ${commands[scenario] ?? slow}`.trim(),
 		model: MODELS[cli],
 		effort: cli === 'agy' ? 'low' : null,
-		baseCommit: git('rev-parse', 'HEAD'),
+		baseCommit: base,
 		maxAttempts: 2,
 		memoryGiB: 1,
 		settings: {
@@ -136,10 +184,10 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 			timeoutSeconds: scenario === 'timeout' ? 3 : 60,
 			checkpointSeconds: scenario === 'vm-delete' ? 2 : 600,
 			setup: setupScript(scenario === 'timeout' ? 6000 : 0),
-			verify: checks[scenario] ?? 'test -f a.txt',
+			verify: checked ? checkScript(GATE, base) : (checks[scenario] ?? 'test -f a.txt'),
 			verifySeconds: 60,
 			secret: null,
-			hosts: [],
+			hosts: checked ? ['registry.npmjs.org'] : [],
 		},
 	});
 	const place = placeOf(db, home, id);
@@ -245,6 +293,8 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		execFileSync('sh', ['-c', 'grep -rlaF -- "$1" . | wc -l', 'sh', text], { cwd: session })
 			.toString()
 			.trim() !== '0';
+	const report = join(home.saves, `${id}.${run.verifiedAttempt}.verify.log`);
+	const said = checked ? readFileSync(report, 'utf8') : '';
 	const result: Result = {
 		scenario,
 		cli,
@@ -259,6 +309,7 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 				? inSession('was running at that moment') && inSession('sleep 10')
 				: null,
 		toldWithoutReason: run.attempt === 1 && inSession('Your previous attempt'),
+		checks: said === '' ? [] : readChecks(GATE, said).map((c) => c.outcome),
 		vmGone: (await vmName()) === undefined,
 		recoverySeconds: faultAt ? Math.round((performance.now() - faultAt) / 100) / 10 : null,
 		steps: traceJson(db, id, 200).steps.map(({ action, ms, parts, error }) => ({
@@ -280,9 +331,12 @@ function problems(r: Result): string[] {
 	need(r.end === EXPECTED[r.scenario], `ended as ${r.end}`);
 	need(r.vmGone !== muted, muted ? 'the VM with unsaved work was removed' : 'the VM is left');
 	need(muted || r.markKept !== false, 'work lost');
-	need(muted || r.scenario === 'timeout' || r.toolRuns >= 1, 'the agent did nothing');
+	const idle = r.scenario === 'timeout' || r.scenario === 'check-idle';
+	need(muted || idle || r.toolRuns >= 1, 'the agent did nothing');
 	need(!r.toldWithoutReason, 'the first attempt was told about an earlier one');
 	need(r.toldCommand !== false, 'the agent was not told what was interrupted');
+	const outcomes = CHECKED[r.scenario]?.outcomes ?? [];
+	need(r.checks.join() === outcomes.join(), `the checks said ${r.checks.join() || 'nothing'}`);
 	return found;
 }
 

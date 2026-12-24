@@ -399,11 +399,11 @@ export class DevvmPlace implements Place {
 	 * Checks the saved commit in a clean checkout, not the folder the agent left behind. A lost connection
 	 * throws: it says nothing about the work.
 	 */
-	async verify(run: Run, commit: string): Promise<boolean> {
+	async verify(run: Run, commit: string): Promise<'passed' | 'failed' | 'out_of_memory'> {
 		await this.#pushToVm(run, commit, 'verify');
 		await this.ssh('rm -rf ~/verify && git clone -q -b verify ~/save.git ~/verify');
 		const result = await this.ssh(
-			`cd ~/verify; timeout -k 3 ${this.#o.verifySeconds} bash -lc '${this.#o.verify.replaceAll("'", `'\\''`)}' >~/verify.log 2>&1; echo $?`,
+			`kills() { awk '$1 == "oom_kill" { print $2 }' /proc/vmstat; }; cd ~/verify; before=$(kills); ${NODE_HEAP} timeout -k 3 ${this.#o.verifySeconds} bash -lc '${this.#o.verify.replaceAll("'", `'\\''`)}' >~/verify.log 2>&1; echo $? $(($(kills) - before))`,
 			undefined,
 			(this.#o.verifySeconds + 30) * 1000,
 		);
@@ -411,7 +411,9 @@ export class DevvmPlace implements Place {
 		writeFileSync(join(this.#home.saves, `${run.id}.${run.attempt}.verify.log`), log, {
 			mode: 0o600,
 		});
-		return result.trim() === '0';
+		const [code, killed] = result.trim().split(' ');
+		if (code === '0') return 'passed';
+		return killed === '0' ? 'failed' : 'out_of_memory';
 	}
 
 	close(): Promise<unknown> {

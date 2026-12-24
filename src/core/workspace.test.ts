@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
-import { allowedWorkingRoots, confinePath } from './sandbox';
+import { allowedWorkingRoots, confinePath } from './workspace';
 
 function makeRoots(): { rootA: string; rootB: string; cleanup: () => void } {
 	const rootA = mkdtempSync(join(tmpdir(), 'agent-hub-confine-a-'));

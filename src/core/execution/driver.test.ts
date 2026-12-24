@@ -13,7 +13,8 @@ import { answerRun, cancelRun, statusOf } from './submit';
 import { createRun, type Request } from './unattended';
 
 const root = mkdtempSync(join(tmpdir(), 'driver-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+// A stopped driver may still finish a write.
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 const until = async (what: string, done: () => boolean) => {
 	const end = Date.now() + 5000;

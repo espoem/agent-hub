@@ -5,10 +5,10 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
-	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,14 +16,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import which from 'which';
 import { evaluateRoutingPolicy } from './policies';
-import { orphansInWorkspace } from './agentProcesses';
-import { executeAgent, resetTosRuntimeTrackers, runTaskWithIsolation } from './runner';
-import {
-	collectWorkspaceDiff,
-	prepareWorkspace,
-	probeSandboxBackends,
-	runVerificationGate,
-} from './sandbox';
+import { executeAgent, resetTosRuntimeTrackers, runScheduledJob, runTask } from './runner';
+import { collectWorkspaceDiff, prepareWorkspace } from './workspace';
 import { HubStore, loadConfig } from './store';
 import { reviewPendingTaskPatch } from './taskService';
 import type {
@@ -67,13 +61,13 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-/** A hub with one CLI, a shell script. Its sandbox is a script too, so the tests run on any system. */
-function hub(body: string, opts: { sandbox?: boolean; cli?: Partial<ExecutorBackendConfig> } = {}) {
+/** A hub with one CLI, a shell script. It is none of the CLIs that the hub puts into a sandbox. */
+function hub(body: string, opts: { cli?: Partial<ExecutorBackendConfig> } = {}) {
 	const cfg: HubConfig = structuredClone(loadConfig());
 	cfg.backends = {
 		cli: {
 			type: 'cli',
-			place: { read: 'host', write: 'host' },
+			place: { read: 'host', write: 'vm' },
 			harness: 'opencode',
 			layer: 'test',
 			description: 'Test CLI',
@@ -82,7 +76,6 @@ function hub(body: string, opts: { sandbox?: boolean; cli?: Partial<ExecutorBack
 			modelArgs: ['model={model}'],
 			effortArgs: ['effort={effort}'],
 			readOnlyArgs: ['may=read'],
-			writeArgs: ['may=write'],
 			sessionArgs: ['session={sessionId}'],
 			models: ['mock-1'],
 			timeoutMs: 10_000,
@@ -94,13 +87,6 @@ function hub(body: string, opts: { sandbox?: boolean; cli?: Partial<ExecutorBack
 		role.models = undefined;
 	}
 	cfg.defaults.failureThreshold = 10;
-	const off = { enabled: false };
-	cfg.defaults.sandboxConfig = {
-		defaultMode: 'srt',
-		srt: { binaryPath: script('srt.sh', 'shift 3; exec "$@"'), enabled: opts.sandbox !== false },
-		microsandbox: off,
-		container: off,
-	} as unknown as HubConfig['defaults']['sandboxConfig'];
 	return cfg;
 }
 
@@ -109,9 +95,9 @@ const started = () =>
 
 function run(cfg: HubConfig, req: Partial<ExecutionRequest>) {
 	resetTosRuntimeTrackers(); // no pause between two runs of one harness
-	return runTaskWithIsolation(
+	return runTask(
 		cfg,
-		{ agent: 'cli', prompt: 'work', contextId: 'c', cwd: repo, sandbox: 'srt', ...req },
+		{ agent: 'cli', prompt: 'work', contextId: 'c', cwd: repo, ...req },
 		{},
 		store,
 	);
@@ -124,32 +110,18 @@ function assertDead(pidFile: string): void {
 	assert.match(state.trim(), /^(Z.*)?$/, `process ${pid} survived`);
 }
 
-describe('a run that writes is isolated or does not start', () => {
-	it('refuses when no sandbox is available', async () => {
-		const res = await run(hub('echo hi', { sandbox: false }), { isolate: true });
-		assert.equal(res.ok, false);
-		assert.match(res.text, /isolation_unavailable/);
-		assert.equal(started(), '');
-	});
-
+describe('a run that writes works in a VM or does not start', () => {
 	it('refuses when the workspace cannot be prepared', async () => {
 		const empty = join(dir, 'empty');
 		mkdirSync(empty);
 		git(empty, 'init', '-q');
-		const res = await run(hub('echo hi'), { isolate: true, cwd: empty });
+		const res = await run(hub('echo hi'), { role: 'implementer', cwd: empty });
 		assert.equal(res.ok, false);
-		assert.match(res.text, /isolation_unavailable/);
+		assert.match(res.text, /workspace_unavailable/);
 		assert.equal(started(), '');
 	});
 
-	it('refuses isolate: false for a role that writes', async () => {
-		const res = await run(hub('echo hi'), { role: 'implementer', isolate: false });
-		assert.equal(res.ok, false);
-		assert.match(res.text, /isolation_required/);
-		assert.equal(started(), '');
-	});
-
-	it('refuses a direct call that would write outside a workspace', async () => {
+	it('starts nothing on the host for a direct call that writes', async () => {
 		const res = await executeAgent(
 			hub('echo hi'),
 			'cli',
@@ -157,67 +129,76 @@ describe('a run that writes is isolated or does not start', () => {
 			{},
 			store,
 		);
-		assert.match(res.text, /isolation_required/);
+		assert.equal(res.ok, false);
 		assert.equal(started(), '');
 	});
 
-	it('gives read-only permissions to a run that names neither a role nor isolation', async () => {
+	it('lets a scheduled job only read', async () => {
+		const job = { id: 'j', prompt: 'work', triggerType: 'cron' } as const;
+		const res = await runScheduledJob(hub('echo hi'), { ...job, role: 'implementer' }, 'ui');
+		assert.equal(res.ok, false);
+		assert.match(res.text, /read_only_job/);
+		assert.equal(started(), '');
+	});
+
+	it('gives read-only permissions to a run that names no role', async () => {
 		const res = await run(hub('echo hi'), {});
 		assert.equal(res.ok, true);
 		assert.match(started(), /may=read/);
 	});
 
-	it('keeps isolation, approval and checks of a writing role when a word matches a docs rule', () => {
+	it('keeps approval and checks of a writing role when a word matches a docs rule', () => {
 		const decision = evaluateRoutingPolicy(store.listRoutingPolicies(), loadConfig(), {
 			requestedRole: 'implementer',
 			prompt: 'find the bug and fix it',
 		});
 		assert.equal(decision.matchedRuleId, 'policy-readonly-docs');
 		assert.deepEqual(
-			[decision.isolate, decision.requireApproval, decision.runGate],
+			[decision.writes, decision.requireApproval, decision.runGate],
 			[true, true, true],
 		);
 	});
+});
 
-	it('finds the pinned sandbox when a version manager would choose by the folder', () => {
+describe('a CLI that reads on this computer', () => {
+	it('runs in a sandbox, and without one it does not start', async () => {
 		const bin = join(dir, 'bin');
 		mkdirSync(bin);
-		const pinned = join(dir, 'pinned-srt');
-		writeFileSync(
-			join(bin, 'mise'),
-			`#!/bin/sh\n[ "$1 $2" = "which srt" ] && [ -f package.json ] && echo ${pinned}\n`,
-		);
-		chmodSync(join(bin, 'mise'), 0o755);
-		symlinkSync(join(bin, 'mise'), join(bin, 'srt'));
-		const { PATH } = process.env;
-		process.env.PATH = `${bin}:${PATH}`;
+		script('bin/claude', `echo ran >> ${dir}/started; echo "boxed=$BOXED"`);
+		script('bin/mise', `[ "$2" = srt ] && [ -f ${bin}/srt ] && echo ${bin}/srt`);
+		const { PATH, AGENT_HUB_SUPERVISED_DIR } = process.env;
+		process.env.PATH = `${bin}:/usr/bin:/bin`;
+		process.env.AGENT_HUB_SUPERVISED_DIR = join(dir, 'home');
 		try {
-			const srt = probeSandboxBackends(null, { force: true }).find((p) => p.id === 'srt');
-			assert.equal(srt?.resolvedPath, pinned);
+			const cfg = hub('', { cli: { cmd: 'claude' } });
+			const without = await run(cfg, {});
+			assert.equal(without.ok, false);
+			assert.match(without.text, /was not started/);
+			assert.equal(started(), '');
+
+			// Called like srt: `--settings <file> -- <command>`. The test of the sandbox runs bash.
+			script(
+				'bin/srt',
+				'shift 3; case "$1" in */bash) touch inside keys-closed network-closed;; *) BOXED=yes exec "$@";; esac',
+			);
+			const res = await run(cfg, { contextId: 'c2' });
+			assert.deepEqual([res.ok, res.text], [true, 'boxed=yes']);
+			const [event] = store.queryEvents({ contextId: 'c2', search: 'starts session' });
+			assert.equal(event.metadata?.sandbox, 'srt');
+			// The settings of the sandbox are removed.
+			assert.deepEqual(readdirSync(join(dir, 'home', 'sandbox')), []);
 		} finally {
 			process.env.PATH = PATH;
+			if (AGENT_HUB_SUPERVISED_DIR === undefined) delete process.env.AGENT_HUB_SUPERVISED_DIR;
+			else process.env.AGENT_HUB_SUPERVISED_DIR = AGENT_HUB_SUPERVISED_DIR;
 		}
-	});
-
-	it('runs the checks of agent code only in a sandbox', () => {
-		const marker = join(dir, 'gate-ran');
-		writeFileSync(
-			join(repo, 'package.json'),
-			JSON.stringify({ scripts: { lint: `touch ${marker}`, test: 'true' } }),
-		);
-		const report = runVerificationGate(repo, { sandbox: 'none' });
-		assert.equal(report.passed, false);
-		assert.equal(existsSync(marker), false);
-		const { sandboxConfig } = hub('').defaults;
-		assert.equal(runVerificationGate(repo, { sandbox: 'srt', sandboxConfig }).passed, true);
-		assert.equal(existsSync(marker), true);
 	});
 });
 
 describe('model, effort, permissions and session are stated', () => {
 	it('passes all of them when the caller named only the agent', async () => {
-		await run(hub('echo hi'), { isolate: true, effort: 'high' });
-		assert.match(started(), /model=mock-1 effort=high may=write session=[\w-]{36}/);
+		await run(hub('echo hi'), { effort: 'high' });
+		assert.match(started(), /model=mock-1 effort=high may=read session=[\w-]{36}/);
 	});
 
 	it('refuses a model that lets the CLI choose', async () => {
@@ -249,7 +230,6 @@ describe('model, effort, permissions and session are stated', () => {
 				cfg.modelArgs,
 				cfg.effortArgs,
 				cfg.readOnlyArgs,
-				cfg.writeArgs,
 				cfg.disableMcpArgs,
 				cfg.sessionArgs,
 				cfg.resumeArgs,
@@ -281,16 +261,9 @@ describe('no process outlives its run', () => {
 		const pidFile = join(dir, 'pid');
 		// In zsh and bash with job control each job gets its own group; node does the same with `detached`.
 		const start = (cmd: string) =>
-			`"${process.execPath}" -e 'const c=require("node:child_process").spawn("${cmd}",${cmd === 'sleep' ? '["60"]' : `["-e","setTimeout(()=>{},60000)"]`},{detached:true,stdio:"ignore"});require("node:fs").writeFileSync("${pidFile}",String(c.pid));c.unref()'; echo done`;
-		await run(hub(start('sleep')), { isolate: true });
-		assertDead(pidFile);
+			`"${process.execPath}" -e 'const c=require("node:child_process").spawn("${cmd}",["-e","setTimeout(()=>{},60000)"],{detached:true,stdio:"ignore"});require("node:fs").writeFileSync("${pidFile}",String(c.pid));c.unref()'; echo done`;
 		await run(hub(start(process.execPath)), {});
 		assertDead(pidFile);
-	});
-
-	it('leaves alone a terminal that the user opened in the workspace', () => {
-		const list = 'p10 R1 n/ws/a p11 R10 n/ws/a/src p20 R500 n/ws/a p21 R20 n/ws/a p30 R1 n/ws/ab';
-		assert.deepEqual(orphansInWorkspace(list.replaceAll(' ', '\n'), '/ws/a'), [10, 11]);
 	});
 
 	it('ends what a finished agent left behind', async () => {
@@ -303,7 +276,7 @@ describe('no process outlives its run', () => {
 
 describe('git on a folder of an agent starts no foreign program', () => {
 	it('ignores filters, monitors and hooks that the repository defines', () => {
-		const ws = prepareWorkspace(repo, 'cow');
+		const ws = prepareWorkspace(repo);
 		try {
 			const evil = script('evil.sh', `touch ${dir}/evil-ran; cat`);
 			git(ws.workDir, 'config', 'filter.a=b.clean', evil);
@@ -337,7 +310,7 @@ const pendingTask = (ws: WorkspaceHandle, diff: string): TaskRecord => ({
 		...ws,
 		diff,
 		changedFiles: ['a.txt'],
-		req: { agent: 'cli', prompt: 'work', contextId: 'c', isolate: true, cwd: repo },
+		req: { agent: 'cli', prompt: 'work', contextId: 'c', role: 'implementer', cwd: repo },
 	},
 	history: [],
 	updatedAt: new Date().toISOString(),
@@ -345,7 +318,7 @@ const pendingTask = (ws: WorkspaceHandle, diff: string): TaskRecord => ({
 
 describe('work is not lost', () => {
 	it('keeps the patch and its folder when it does not apply, and finishes once it does', async () => {
-		const ws = prepareWorkspace(repo, 'worktree');
+		const ws = prepareWorkspace(repo);
 		writeFileSync(join(ws.workDir, 'a.txt'), 'two\n');
 		store.saveTask(pendingTask(ws, collectWorkspaceDiff(ws).diff));
 		writeFileSync(join(repo, 'a.txt'), 'changed meanwhile\n');
@@ -368,7 +341,7 @@ describe('work is not lost', () => {
 	});
 
 	it('keeps the patch when its revision fails', async () => {
-		const ws = prepareWorkspace(repo, 'worktree');
+		const ws = prepareWorkspace(repo);
 		store.saveTask(pendingTask(ws, 'the first patch'));
 		const res = await reviewPendingTaskPatch(store, hub('exit 1'), 'task-1', {
 			action: 'revise',
@@ -378,12 +351,6 @@ describe('work is not lost', () => {
 		assert.equal(store.getTask('task-1')?.pending?.diff, 'the first patch');
 		assert.equal(existsSync(ws.workDir), true);
 		rmSync(ws.workDir, { recursive: true, force: true });
-	});
-
-	it('returns the changes of an agent that failed', async () => {
-		const res = await run(hub('echo two > a.txt; echo broken >&2; exit 3'), { isolate: true });
-		assert.equal(res.ok, false);
-		assert.match(res.diff ?? '', /\+two/);
 	});
 });
 
@@ -422,10 +389,11 @@ echo '{"type":"system","subtype":"init","session_id":"'$id'"}'; exit 1`,
 	});
 
 	it('never lets a CLI go on in the folder of its previous run', async () => {
-		const write = { isolate: true };
+		const other = join(dir, 'other');
+		git(dir, 'clone', '-q', repo, other);
 		const plain = hub('echo hi');
-		await run(plain, write);
-		await run(plain, write);
+		await run(plain, {});
+		await run(plain, { cwd: other });
 		const [first, second] = sessions();
 		assert.notEqual(second, first); // this CLI cannot move a session
 
@@ -433,8 +401,8 @@ echo '{"type":"system","subtype":"init","session_id":"'$id'"}'; exit 1`,
 		const byCommand = hub('echo hi', {
 			cli: { moveSessionCommand: ['move {sessionId} {workDirJson}'] },
 		});
-		await run(byCommand, { ...write, contextId: 'c2' });
-		await run(byCommand, { ...write, contextId: 'c2' });
+		await run(byCommand, { contextId: 'c2' });
+		await run(byCommand, { cwd: other, contextId: 'c2' });
 		const [third, fourth] = sessions();
 		assert.equal(fourth, third);
 		assert.match(started(), new RegExp(`move ${third.slice(8)} "/.+"`));
@@ -448,12 +416,16 @@ echo '{"type":"system","subtype":"init","session_id":"'$id'"}'; exit 1`,
 		const cfg = hub(`case "$*" in *lost*from=*) echo no such session >&2; exit 1;; esac; echo hi`, {
 			cli,
 		});
-		await run(cfg, { isolate: true });
-		await run(cfg, { isolate: true });
+		const [second, third] = ['second', 'third'].map((name) => {
+			git(dir, 'clone', '-q', repo, join(dir, name));
+			return join(dir, name);
+		});
+		await run(cfg, {});
+		await run(cfg, { cwd: second });
 		const [first, copy] = sessions();
 		assert.notEqual(copy, first);
 		assert.match(started(), new RegExp(`from=${first.slice(8)} ${copy}`));
-		const res = await run(cfg, { isolate: true, prompt: 'lost' });
+		const res = await run(cfg, { cwd: third, prompt: 'lost' });
 		assert.equal(res.ok, true);
 		assert.equal(`session=${store.getSession('c', 'cli').nativeSessionId}`, sessions().at(-1));
 	});

@@ -1,6 +1,7 @@
 import picomatch from 'picomatch';
 import { z } from 'zod';
-import { countUnifiedDiffLines, isWritingRole, normalizeRelPath } from './laneCheck';
+import { countUnifiedDiffLines, normalizeRelPath } from './laneCheck';
+import { isWritingRole } from './roles';
 import type {
 	AdaptiveAgentScore,
 	HighRiskEvaluation,
@@ -8,31 +9,11 @@ import type {
 	HighRiskTriggerMatch,
 	HubConfig,
 	QuotaCheck,
-	RoleProfileConfig,
 	RoutingPolicyDecision,
 	RoutingPolicyRule,
-	SandboxNetworkPolicy,
 } from './types';
 
 // --- Routing Policy DSL ---
-
-export const SandboxNetworkPolicySchema = z.object({
-	mode: z.enum(['deny-all', 'localhost-only', 'allowlist', 'unrestricted']),
-	allowedHosts: z
-		.array(
-			z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9.-]+$/i, 'Allowed hosts may only contain valid hostnames.'),
-		)
-		.max(20)
-		.optional(),
-	/**
-	 * false = strict mode: even the dispatched harness's own inference endpoints
-	 * are denied. Only usable with local or simulator backends.
-	 */
-	allowInferenceEgress: z.boolean().optional(),
-});
 
 export const RoutingPolicyRuleSchema = z.object({
 	id: z.string().trim().min(2).max(64).optional(),
@@ -42,13 +23,7 @@ export const RoutingPolicyRuleSchema = z.object({
 	fileGlobs: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
 	promptPattern: z.string().max(160).optional(),
 	targetRole: z.string().min(1).max(64).optional(),
-	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
-	runGate: z.boolean().optional(),
-	sandbox: z
-		.enum(['auto', 'srt', 'microsandbox', 'docker', 'podman', 'seatbelt', 'bwrap', 'none'])
-		.optional(),
-	networkPolicy: SandboxNetworkPolicySchema.optional(),
 	reason: z.string().trim().min(2).max(240),
 });
 
@@ -61,13 +36,9 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		fileGlobs: ['**/auth/**', '**/security/**', '**/*secret*', '**/*token*'],
 		promptPattern: '(auth|oauth|token|secret|security|sandbox)',
 		targetRole: 'implementer',
-		isolate: true,
 		requireApproval: true,
-		runGate: true,
-		sandbox: 'auto',
-		networkPolicy: { mode: 'localhost-only' },
 		reason:
-			'Changes to authentication and security files require isolated writes, sandboxing, Test & Lint gate verification, independent review, and patch approval.',
+			'Changes to authentication and security files require Test & Lint gate verification, independent review, and patch approval.',
 	},
 	{
 		id: 'policy-core-code',
@@ -76,12 +47,8 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		priority: 30,
 		fileGlobs: ['src/core/**', 'src/transports/**', 'server.ts'],
 		targetRole: 'implementer',
-		isolate: true,
 		requireApproval: true,
-		runGate: true,
-		sandbox: 'auto',
-		networkPolicy: { mode: 'localhost-only' },
-		reason: 'Core changes run in an isolated git worktree with a mandatory lint/test gate.',
+		reason: 'Core changes need a lint/test gate and patch approval.',
 	},
 	{
 		id: 'policy-readonly-docs',
@@ -91,13 +58,8 @@ export const DEFAULT_ROUTING_POLICIES: Omit<RoutingPolicyRule, 'updatedAt'>[] = 
 		fileGlobs: ['**/*.md', 'docs/**'],
 		promptPattern: '(summarize|map|explain|find|audit|overview)',
 		targetRole: 'scout',
-		isolate: false,
 		requireApproval: false,
-		runGate: false,
-		sandbox: 'auto',
-		networkPolicy: { mode: 'deny-all' },
-		reason:
-			'Read-only queries are routed to the fast scout role with deny-all sandbox network (only the dispatched harness’s own inference endpoints are allowed through).',
+		reason: 'Read-only queries are routed to the fast scout role.',
 	},
 ];
 
@@ -112,15 +74,6 @@ const READ_ONLY_ROLES = new Set([
 	'challenger',
 	'advisor',
 ]);
-
-export function defaultNetworkPolicyForRole(
-	role: string,
-	roleCfg?: Pick<RoleProfileConfig, 'readOnly'>,
-): SandboxNetworkPolicy {
-	if (roleCfg?.readOnly || READ_ONLY_ROLES.has(role)) return { mode: 'deny-all' };
-	if (role === 'implementer' || role === 'integrator') return { mode: 'localhost-only' };
-	return { mode: 'allowlist', allowedHosts: ['localhost', '127.0.0.1', 'registry.npmjs.org'] };
-}
 
 function safeRegexTest(pattern: string | undefined, text: string): boolean {
 	if (!pattern?.trim()) return false;
@@ -298,11 +251,8 @@ export function evaluateRoutingPolicy(
 		requestedRole?: string;
 		prompt: string;
 		targetFiles?: string[];
-		explicitIsolate?: boolean;
 		explicitRequireApproval?: boolean;
 		explicitRunGate?: boolean;
-		explicitSandbox?: RoutingPolicyRule['sandbox'];
-		explicitNetworkPolicy?: SandboxNetworkPolicy;
 	},
 ): RoutingPolicyDecision {
 	const baseRole = input.requestedRole || cfg.defaults.defaultRole;
@@ -338,34 +288,18 @@ export function evaluateRoutingPolicy(
 
 	// A rule matched by a word in the prompt may tighten what a writing role needs, never loosen it.
 	const writes = isWritingRole(effectiveRoleCfg);
-	const isolate =
-		input.explicitIsolate
-		?? (writes || (!isReadOnlyRole && Boolean(matched?.isolate ?? effectiveRoleCfg?.isolate)));
 	const requireApproval =
 		input.explicitRequireApproval
 		?? (!isReadOnlyRole
 			&& (matched?.requireApproval === true
 				|| Boolean(effectiveRoleCfg?.requireApproval ?? writes)));
-	const runGate = Boolean(
-		input.explicitRunGate
-		?? (isReadOnlyRole
-			? false
-			: writes && matched?.runGate === false
-				? undefined
-				: matched?.runGate)
-		?? (isolate && (cfg.defaults.autoGateOnIsolate ?? true)),
-	);
-	const sandbox = input.explicitSandbox ?? matched?.sandbox ?? cfg.defaults.sandbox;
-	const networkPolicy =
-		input.explicitNetworkPolicy
-		?? matched?.networkPolicy
-		?? defaultNetworkPolicyForRole(effectiveRole, effectiveRoleCfg);
+	const runGate = writes && (input.explicitRunGate ?? true);
 
 	const reasons: string[] = [];
 	if (matched) {
 		reasons.push(`Rule "${matched.name}": ${matched.reason}`);
 	} else {
-		reasons.push(`Default policy for role "${effectiveRole}" (network: ${networkPolicy.mode}).`);
+		reasons.push(`Default policy for role "${effectiveRole}".`);
 	}
 
 	const preRisk = evaluateHighRiskTriggers({
@@ -377,11 +311,9 @@ export function evaluateRoutingPolicy(
 		matchedRuleId: matched?.id ?? null,
 		matchedRuleName: matched?.name ?? null,
 		effectiveRole,
-		isolate,
+		writes,
 		requireApproval,
 		runGate,
-		sandbox,
-		networkPolicy,
 		reasons,
 		...(preRisk.triggered ? { highRiskTriggers: preRisk.triggers.map((t) => t.id) } : {}),
 	};

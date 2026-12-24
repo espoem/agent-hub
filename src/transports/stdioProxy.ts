@@ -116,7 +116,7 @@ export async function forwardMcpJsonRpcToDaemon(
 /**
  * Thin MCP stdio-to-HTTP bridge.
  * Guarantees that stdio MCP clients reuse the single central HTTP daemon (sharing one
- * in-memory per-vendor FIFO queue, one WarmPool, one CronScheduler, and live Web UI SSE)
+ * in-memory per-vendor FIFO queue, one CronScheduler, and live Web UI SSE)
  * instead of spawning an isolated duplicate server process.
  */
 function writeJsonLine(output: NodeJS.WritableStream, obj: unknown): void {

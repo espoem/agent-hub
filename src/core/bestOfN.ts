@@ -1,10 +1,10 @@
-import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { toErrorMessage } from './errors';
 import { buildRootTaskEnvelope, stripProvenanceBanners } from './contextFirewall';
 import { resolveDirectBackendCandidate } from './dispatchPlanner';
+import { type Check, quote as shellQuote } from './execution/check';
 import { countUnifiedDiffLines } from './laneCheck';
 import { executeAgent } from './runner';
 import {
@@ -12,8 +12,7 @@ import {
 	cleanupWorkspace,
 	collectWorkspaceDiff,
 	prepareWorkspace,
-	wrapWithSandbox,
-} from './sandbox';
+} from './workspace';
 import type { HubStore } from './store';
 import type {
 	BestOfNCandidateScore,
@@ -33,7 +32,6 @@ export const MAX_BEST_OF_N = 5;
 export const MAX_BEST_OF_N_LARGE = 20;
 export const DEFAULT_EVAL_TIMEOUT_MS = 60_000;
 export const MAX_EVAL_TIMEOUT_MS = 300_000;
-export const MAX_EVAL_BUFFER_BYTES = 1024 * 1024;
 export const METRIC_TAIL_CHARS = 65_536;
 
 export const BestOfNInputSchema = z.object({
@@ -535,22 +533,6 @@ export function extractMetricFromOutput(
 	return null;
 }
 
-export function scrubEvalEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-	const clean: NodeJS.ProcessEnv = {};
-	for (const [k, v] of Object.entries(source)) {
-		if (v === undefined) continue;
-		if (
-			k === 'AGENT_HUB_TOKEN'
-			|| k === 'AGENT_HUB_RUN_TOKEN'
-			|| /(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIAL)$/i.test(k)
-		) {
-			continue;
-		}
-		clean[k] = v;
-	}
-	return clean;
-}
-
 export function rankBestOfNCandidates(
 	candidates: BestOfNCandidateScore[],
 	higherIsBetter = false,
@@ -569,101 +551,12 @@ export function rankBestOfNCandidates(
 	return sorted.map((c, idx) => ({ ...c, rank: idx + 1 }));
 }
 
-export interface EvalRunOutput {
-	passed: boolean;
-	exitCode: number | null;
-	output: string;
-	durationMs: number;
-}
-
-export type EvalRunnerFn = (params: {
-	workDir: string;
-	evalCmd: string;
-	timeoutMs: number;
-}) => Promise<EvalRunOutput> | EvalRunOutput;
-
 export type CandidateRunnerFn = (params: {
 	candidateId: string;
 	agentId: string;
 	workDir: string;
 	prompt: string;
 }) => Promise<ExecutionResult>;
-
-function defaultSandboxedEvalRunner(
-	cfg: HubConfig,
-	hubStore: HubStore,
-	baseWorkDir: string,
-): { runner: EvalRunnerFn; sandboxAvailable: boolean } {
-	const sandboxConfig = hubStore.getSandboxConfig(cfg.defaults.sandboxConfig);
-	const probe = wrapWithSandbox('true', [], {
-		workDir: baseWorkDir,
-		sandbox: sandboxConfig.defaultMode ?? cfg.defaults.sandbox,
-		networkPolicy: { mode: 'deny-all' },
-		sandboxConfig,
-	});
-	probe.cleanup?.();
-	const sandboxAvailable =
-		probe.sandboxUsed !== 'none' || process.env.AGENT_HUB_ALLOW_UNSANDBOXED_EVAL === '1';
-
-	const runner: EvalRunnerFn = ({ workDir, evalCmd, timeoutMs }) => {
-		const startedAt = Date.now();
-		const parsed = parseEvalCommand(evalCmd);
-		if (!parsed.ok) {
-			return {
-				passed: false,
-				exitCode: 2,
-				output: `Invalid --eval command: ${parsed.error}`,
-				durationMs: Math.max(1, Date.now() - startedAt),
-			};
-		}
-
-		const chunks: string[] = [];
-		let lastExitCode: number | null = 0;
-
-		for (const step of parsed.steps) {
-			const elapsed = Date.now() - startedAt;
-			const remainingMs = Math.max(100, timeoutMs - elapsed);
-			const wrapped = wrapWithSandbox(step.bin, step.args, {
-				workDir,
-				sandbox: sandboxConfig.defaultMode ?? cfg.defaults.sandbox,
-				networkPolicy: { mode: 'deny-all' },
-				sandboxConfig,
-			});
-			try {
-				const res = spawnSync(wrapped.cmd, wrapped.args, {
-					cwd: workDir,
-					env: scrubEvalEnv(),
-					encoding: 'utf8',
-					timeout: remainingMs,
-					maxBuffer: MAX_EVAL_BUFFER_BYTES,
-					shell: false,
-				});
-				const stepOut = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();
-				if (stepOut) chunks.push(stepOut);
-				lastExitCode = res.status ?? null;
-				if (res.status !== 0) {
-					return {
-						passed: false,
-						exitCode: lastExitCode,
-						output: chunks.join('\n'),
-						durationMs: Math.max(1, Date.now() - startedAt),
-					};
-				}
-			} finally {
-				wrapped.cleanup?.();
-			}
-		}
-
-		return {
-			passed: lastExitCode === 0,
-			exitCode: lastExitCode,
-			output: chunks.join('\n'),
-			durationMs: Math.max(1, Date.now() - startedAt),
-		};
-	};
-
-	return { runner, sandboxAvailable };
-}
 
 export interface RunBestOfNOutput {
 	ok: boolean;
@@ -673,8 +566,8 @@ export interface RunBestOfNOutput {
 }
 
 /**
- * Pattern 3 Best-of-N orchestrator: validates `--eval` and `N`, verifies OS sandbox availability,
- * enforces FinOps caps per candidate, evaluates all `N` isolated worktrees deterministically,
+ * Pattern 3 Best-of-N orchestrator: validates `--eval` and `N`, enforces FinOps caps per candidate,
+ * runs the evaluation in the VM of each candidate,
  * cleans up losing worktrees, and stages any winner via `review_patch` approval.
  */
 export async function runBestOfN(
@@ -683,7 +576,6 @@ export async function runBestOfN(
 	rawInput: BestOfNConfigInput,
 	deps: {
 		hooks?: ExecutionHooks;
-		evalRunner?: EvalRunnerFn;
 		candidateRunner?: CandidateRunnerFn;
 	} = {},
 ): Promise<RunBestOfNOutput> {
@@ -738,18 +630,11 @@ export async function runBestOfN(
 		return makeFailure(validated.message);
 	}
 
-	let evalRunner = deps.evalRunner;
-	if (!evalRunner) {
-		const { runner, sandboxAvailable } = defaultSandboxedEvalRunner(cfg, hubStore, repoDir);
-		if (!sandboxAvailable) {
-			return makeFailure(
-				'eval_sandbox_unavailable: no OS sandbox is available for safe --eval execution (set AGENT_HUB_ALLOW_UNSANDBOXED_EVAL=1 only for trusted local development).',
-				'eval_sandbox_unavailable',
-			);
-		}
-		evalRunner = runner;
-	}
-
+	const evaluation: Check = {
+		name: 'eval',
+		command: `timeout ${Math.ceil(validated.evalTimeoutMs / 1000)} bash -c ${shellQuote(validated.evalCmd)}`,
+		script: null,
+	};
 	const roleName = rawInput.role ?? 'implementer';
 	const roleCfg = cfg.roleProfiles[roleName];
 	const allowSim =
@@ -798,7 +683,7 @@ export async function runBestOfN(
 						isGit: false,
 						baseCommit: null,
 					}
-				: prepareWorkspace(repoDir, 'worktree');
+				: prepareWorkspace(repoDir);
 		workspaces.push({ id, agentId, ws });
 	}
 
@@ -829,7 +714,8 @@ export async function runBestOfN(
 					role: roleName,
 					prompt: `${rawInput.prompt}\n\n[Best-of-N candidate ${item.id}]`,
 					cwd: item.ws.workDir,
-					isolate: true,
+					readOnly: false,
+					checks: [evaluation],
 					contextId: `${contextId}-${item.id}`,
 					sourceHarness,
 					executionOrigin: 'shadow-benchmark',
@@ -876,12 +762,9 @@ export async function runBestOfN(
 			continue;
 		}
 
-		const evOut = await evalRunner({
-			workDir: item.ws.workDir,
-			evalCmd: validated.evalCmd,
-			timeoutMs: validated.evalTimeoutMs,
-		});
-		const metric = extractMetricFromOutput(evOut.output, validated.metricRegex);
+		const check = candRes.checks?.find(({ name }) => name === evaluation.name);
+		const passed = check?.outcome === 'passed';
+		const judged = passed || check?.outcome === 'failed';
 		scoredRaw.push({
 			item,
 			diff: collected.diff,
@@ -891,11 +774,13 @@ export async function runBestOfN(
 				id: item.id,
 				agentId: item.agentId,
 				workDir: item.ws.workDir,
-				passed: evOut.passed,
-				exitCode: evOut.exitCode,
-				metric,
+				passed,
+				exitCode: judged ? Number(!passed) : null,
+				metric:
+					check && judged ? extractMetricFromOutput(check.output, validated.metricRegex) : null,
 				diffLines,
 				durationMs: Math.max(1, Date.now() - candStart),
+				...(judged ? {} : { error: check?.output.slice(0, 200) ?? 'The attempt changed nothing.' }),
 			},
 		});
 	}

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { toErrorMessage } from '../core/errors';
-import { allowedWorkingRoots, confinePath } from '../core/sandbox';
+import { allowedWorkingRoots, confinePath } from '../core/workspace';
 import { loadConfig, store } from '../core/store';
 import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
 import type { HubConfig, TaskRecord } from '../core/types';
@@ -24,7 +24,10 @@ export interface AcpStdioOptions {
 
 interface DaemonOverviewSubset {
 	defaults?: { defaultRole?: string };
-	roleProfiles?: Record<string, { strategy?: string; description?: string; isolate?: boolean }>;
+	roleProfiles?: Record<
+		string,
+		{ strategy?: string; description?: string; requireApproval?: boolean }
+	>;
 	backends?: Array<{
 		id: string;
 		breaker?: { status?: string; remainingSec?: number };
@@ -146,7 +149,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 
 	async function loadRolesAndDefault(): Promise<{
 		defaultRole: string;
-		roles: Record<string, { strategy?: string; description?: string; isolate?: boolean }>;
+		roles: Record<string, { strategy?: string; description?: string; requireApproval?: boolean }>;
 		localCfg: HubConfig | null;
 	}> {
 		if (daemonUrl) {
@@ -342,7 +345,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 						const ctrl = new AbortController();
 						s.activeController = ctrl;
 
-						// --- Thin Daemon Bridge Path (default: shares single FIFO queue, WarmPool & Web UI) ---
+						// --- Thin Daemon Bridge Path (default: shares single FIFO queue & Web UI) ---
 						if (daemonUrl) {
 							sendNotification('session/update', {
 								sessionId: s.sessionId,
@@ -367,7 +370,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 											contextId: s.sessionId,
 											sourceHarness: 'acp',
 											cwd: s.cwd,
-											requireApproval: Boolean(roles[role]?.isolate),
+											requireApproval: Boolean(roles[role]?.requireApproval),
 										},
 										token: options.token,
 										signal: ctrl.signal,
@@ -395,7 +398,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 										update: {
 											sessionUpdate: 'tool_call',
 											toolCallId,
-											title: `Apply isolated patch (${changed.length} files)`,
+											title: `Apply patch (${changed.length} files)`,
 											kind: 'edit',
 											status: 'pending',
 											content: [{ type: 'text', text: task.diffText }],
@@ -495,9 +498,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 								cwd: safeCwd,
 								contextId: s.sessionId,
 								sourceHarness: 'acp',
-								requireApproval: Boolean(
-									cfgDoc.roleProfiles[role]?.requireApproval ?? cfgDoc.roleProfiles[role]?.isolate,
-								),
+								requireApproval: Boolean(cfgDoc.roleProfiles[role]?.requireApproval),
 							},
 							{
 								signal: ctrl.signal,
@@ -552,7 +553,7 @@ export function startAcpStdio(options: AcpStdioOptions = {}): Promise<void> {
 								update: {
 									sessionUpdate: 'tool_call',
 									toolCallId,
-									title: `Apply isolated patch (${changed.length} files)`,
+									title: `Apply patch (${changed.length} files)`,
 									kind: 'edit',
 									status: 'pending',
 									content: [{ type: 'text', text: task.diffText }],

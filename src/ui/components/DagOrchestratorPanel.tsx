@@ -9,9 +9,9 @@ interface DagOrchestratorPanelProps {
 
 export function DagOrchestratorPanel(props: DagOrchestratorPanelProps) {
 	const [objective, setObjective] = createSignal(
-		'Design and verify a safe sandbox backend migration to srt and Microsandbox including integration tests',
+		'Design and verify a safe migration of the task store including integration tests',
 	);
-	const [contextId, setContextId] = createSignal('ctx-dag-sandbox');
+	const [contextId, setContextId] = createSignal('ctx-dag-store');
 	const [abortOnFailure, setAbortOnFailure] = createSignal(true);
 	const [previewPlan, setPreviewPlan] = createSignal<DagPlan | null>(null);
 	const [busy, setBusy] = createSignal(false);

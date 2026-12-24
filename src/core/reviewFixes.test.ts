@@ -24,7 +24,6 @@ const TEST_CFG: HubConfig = {
 		maxCooldownMs: 120_000,
 		maxDepth: 2,
 		maxHistoryMessages: 20,
-		sandbox: 'none',
 		preHandoffThreshold: 0.85,
 		autoHandoffOnFallback: true,
 		dlpEnabled: true,
@@ -42,8 +41,6 @@ const TEST_CFG: HubConfig = {
 		implementer: {
 			strategy: 'fallback',
 			description: 'Test implementer',
-			isolate: true,
-			isolationMode: 'worktree',
 			requireApproval: true,
 			backends: ['local-simulator'],
 		},
@@ -187,7 +184,6 @@ describe('Code review hardening invariants', () => {
 				role: 'implementer',
 				prompt: 'Implement guard check',
 				sourceHarness: 'ui',
-				isolate: true,
 				requireApproval: true,
 			});
 			assert.equal(dispatched.ok, true);
@@ -249,7 +245,7 @@ describe('Code review hardening invariants', () => {
 					...TEST_CFG.backends,
 					'failing-cli': {
 						type: 'cli',
-						place: { read: 'host', write: 'host' },
+						place: { read: 'host', write: 'vm' },
 						harness: 'opencode',
 						layer: 'execution-fast',
 						description: 'Emits stdout chunk then exits 1',
@@ -262,7 +258,6 @@ describe('Code review hardening invariants', () => {
 						modelArgs: ['{model}'],
 						effortArgs: ['{effort}'],
 						readOnlyArgs: ['read'],
-						writeArgs: ['write'],
 						sessionArgs: ['{sessionId}'],
 						models: ['mock-1'],
 						timeoutMs: 5_000,

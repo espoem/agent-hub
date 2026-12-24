@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
+import { isWritingRole } from '../../core/roles';
 import type { HealthProbeItem } from '../../core/sync';
-import type { HarnessId, NetworkPolicyMode, RoutingPolicyDecision } from '../../core/types';
+import type { HarnessId, RoutingPolicyDecision } from '../../core/types';
 import {
 	deleteRoutingPolicyApi,
 	evaluateRoutingPolicyApi,
@@ -14,7 +15,6 @@ import {
 	tripBreaker,
 } from '../api';
 import { FederationPanel } from './FederationPanel';
-import { SandboxConfigPanel } from './SandboxConfigPanel';
 
 interface AgentsViewProps {
 	data: OverviewResponse;
@@ -44,7 +44,6 @@ export function AgentsView(props: AgentsViewProps) {
 	const [newRuleName, setNewRuleName] = createSignal('');
 	const [newRuleGlobs, setNewRuleGlobs] = createSignal('src/ui/**');
 	const [newRuleRole, setNewRuleRole] = createSignal('implementer');
-	const [newRuleNet, setNewRuleNet] = createSignal<NetworkPolicyMode>('localhost-only');
 	const [newRuleReason, setNewRuleReason] = createSignal('');
 	const [policyBusy, setPolicyBusy] = createSignal(false);
 
@@ -54,7 +53,7 @@ export function AgentsView(props: AgentsViewProps) {
 	);
 	const [benchAgentA, setBenchAgentA] = createSignal('local-simulator');
 	const [benchAgentB, setBenchAgentB] = createSignal('local-llm');
-	const [benchIsolate, setBenchIsolate] = createSignal(false);
+	const [benchRole, setBenchRole] = createSignal('scout');
 	const [benchBusy, setBenchBusy] = createSignal(false);
 
 	const handleTrip = async (agentId: string) => {
@@ -174,11 +173,7 @@ export function AgentsView(props: AgentsViewProps) {
 					.map((g) => g.trim())
 					.filter(Boolean),
 				targetRole: newRuleRole(),
-				isolate: newRuleRole() === 'implementer' || newRuleRole() === 'reviewer',
 				requireApproval: newRuleRole() === 'implementer' || newRuleRole() === 'reviewer',
-				runGate: newRuleRole() === 'implementer',
-				sandbox: 'auto',
-				networkPolicy: { mode: newRuleNet() },
 				reason: newRuleReason().trim(),
 			});
 			setNewRuleName('');
@@ -213,7 +208,7 @@ export function AgentsView(props: AgentsViewProps) {
 				prompt: benchPrompt().trim(),
 				agentA: benchAgentA(),
 				agentB: benchAgentB(),
-				isolate: benchIsolate(),
+				role: benchRole(),
 			});
 			setNotice(
 				`Shadow A/B Benchmark complete: winner ${res.benchmark.winner} — ${res.benchmark.verdict}`,
@@ -272,7 +267,6 @@ export function AgentsView(props: AgentsViewProps) {
 				<div class="divide-y divide-slate-100">
 					<For each={Object.entries(props.data.roleProfiles)} keyed={([roleId]) => roleId}>
 						{(entry) => {
-							const netPolicy = () => props.data.roleNetworkPolicies?.[entry()[0]];
 							const adaptive = () => props.data.adaptiveScores?.[entry()[0]] ?? [];
 							return (
 								<div class="px-6 py-4 space-y-2.5">
@@ -282,23 +276,13 @@ export function AgentsView(props: AgentsViewProps) {
 												<span class="font-semibold text-slate-900">{entry()[0]}</span>
 												<span class="text-slate-300">·</span>
 												<span class="font-mono text-xs text-blue-700">{entry()[1].strategy}</span>
-												<Show when={entry()[1].isolate}>
+												<Show when={isWritingRole(entry()[1])}>
 													<span class="text-slate-300">·</span>
-													<span class="text-xs text-slate-600">
-														git worktree ({entry()[1].isolationMode ?? 'worktree'})
-													</span>
+													<span class="text-xs text-slate-600">writes in a VM</span>
 												</Show>
 												<Show when={entry()[1].requireApproval}>
 													<span class="text-slate-300">·</span>
 													<span class="text-xs text-amber-700">INPUT_REQUIRED</span>
-												</Show>
-												<Show when={netPolicy()}>
-													{(np) => (
-														<>
-															<span class="text-slate-300">·</span>
-															<span class="font-mono text-xs text-slate-700">net: {np().mode}</span>
-														</>
-													)}
 												</Show>
 											</div>
 											<p class="text-xs text-slate-500 mt-1">{entry()[1].description}</p>
@@ -342,15 +326,14 @@ export function AgentsView(props: AgentsViewProps) {
 				</div>
 			</section>
 
-			{/* Routing Policy DSL & Sandbox Network Quarantine */}
+			{/* Routing Policy DSL */}
 			<section class="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
 				<div class="pb-4 border-b border-slate-100">
 					<h2 class="text-base font-semibold text-slate-900">
-						Routing Policy DSL &amp; Network Quarantine ({props.data.routingPolicies.length})
+						Routing Policy DSL ({props.data.routingPolicies.length})
 					</h2>
 					<p class="text-xs text-slate-500 mt-0.5">
-						Declarative rules (file path globs + prompt regex) determine role, isolation, Test &amp;
-						Lint Gate, and OS sandbox network policy
+						Declarative rules (file path globs + prompt regex) determine the role and patch approval
 					</p>
 				</div>
 
@@ -399,8 +382,8 @@ export function AgentsView(props: AgentsViewProps) {
 						<div class="p-3 text-xs bg-blue-50/70 border border-blue-200 rounded-md text-blue-950 font-mono space-y-1">
 							<div>
 								Match: <strong>{dec().matchedRuleName ?? 'default rule'}</strong> · role=
-								{dec().effectiveRole} · isolate={String(dec().isolate)} · gate=
-								{String(dec().runGate)} · net={dec().networkPolicy.mode}
+								{dec().effectiveRole} · writes={String(dec().writes)} · gate=
+								{String(dec().runGate)}
 							</div>
 							<div class="font-sans text-blue-900">{dec().reasons.join(' ')}</div>
 						</div>
@@ -413,8 +396,7 @@ export function AgentsView(props: AgentsViewProps) {
 							<tr class="border-b border-slate-200 bg-slate-50 font-medium text-slate-500">
 								<th class="py-2 px-3">Priority / Name</th>
 								<th class="py-2 px-3">Glob &amp; Pattern</th>
-								<th class="py-2 px-3">Target Role &amp; Gates</th>
-								<th class="py-2 px-3">Network Quarantine</th>
+								<th class="py-2 px-3">Target Role</th>
 								<th class="py-2 px-3 text-right">Actions</th>
 							</tr>
 						</thead>
@@ -436,11 +418,8 @@ export function AgentsView(props: AgentsViewProps) {
 											</Show>
 										</td>
 										<td class="py-2 px-3 font-mono text-slate-700">
-											{rule().targetRole ?? '-'} · {rule().isolate ? 'worktree' : 'direct'} ·{' '}
-											{rule().runGate ? 'gate' : 'no-gate'}
-										</td>
-										<td class="py-2 px-3 font-mono text-slate-800">
-											{rule().networkPolicy?.mode ?? 'default'}
+											{rule().targetRole ?? '-'}
+											{rule().requireApproval ? ' · approval' : ''}
 										</td>
 										<td class="py-2 px-3 text-right">
 											<button
@@ -502,22 +481,6 @@ export function AgentsView(props: AgentsViewProps) {
 							<option value="architect">architect</option>
 							<option value="scout">scout</option>
 							<option value="reviewer">reviewer</option>
-						</select>
-					</div>
-					<div class="md:col-span-2">
-						<label for="new-rule-net" class="block font-medium text-slate-700 mb-1">
-							Network
-						</label>
-						<select
-							id="new-rule-net"
-							value={newRuleNet()}
-							onChange={(e) => setNewRuleNet(e.currentTarget.value as NetworkPolicyMode)}
-							class="w-full h-8 px-2 font-mono bg-white border border-slate-300 rounded-md"
-						>
-							<option value="deny-all">deny-all</option>
-							<option value="localhost-only">localhost-only</option>
-							<option value="allowlist">allowlist</option>
-							<option value="unrestricted">unrestricted</option>
 						</select>
 					</div>
 					<div class="md:col-span-2">
@@ -611,16 +574,24 @@ export function AgentsView(props: AgentsViewProps) {
 							</For>
 						</select>
 					</div>
-					<div class="lg:col-span-1 flex items-center h-9">
-						<label class="flex items-center gap-1.5 text-slate-700 cursor-pointer">
-							<input
-								type="checkbox"
-								checked={benchIsolate()}
-								onChange={(e) => setBenchIsolate(e.currentTarget.checked)}
-								class="h-4 w-4 rounded border-slate-300 text-blue-700"
-							/>
-							<span>Worktree</span>
+					<div class="lg:col-span-1">
+						<label for="bench-role" class="block font-medium text-slate-700 mb-1">
+							Role
 						</label>
+						<select
+							id="bench-role"
+							value={benchRole()}
+							onChange={(e) => setBenchRole(e.currentTarget.value)}
+							class="w-full h-9 px-2 bg-white border border-slate-300 rounded-md"
+						>
+							<For each={Object.keys(props.data.roleProfiles)}>
+								{(role) => (
+									<option value={role} selected={benchRole() === role}>
+										{role}
+									</option>
+								)}
+							</For>
+						</select>
 					</div>
 					<div class="lg:col-span-2">
 						<button
@@ -694,8 +665,7 @@ export function AgentsView(props: AgentsViewProps) {
 						<div>
 							<h2 class="text-base font-semibold text-slate-900">Active Health Probe Results</h2>
 							<p class="text-xs text-slate-500 mt-0.5">
-								Verification of CLI binaries, warm daemons, local LLM (loopback), and HALF-OPEN
-								breaker recovery
+								Verification of CLI binaries, local LLM (loopback), and HALF-OPEN breaker recovery
 							</p>
 						</div>
 						<Show when={probeAt()}>
@@ -1051,12 +1021,6 @@ export function AgentsView(props: AgentsViewProps) {
 					</div>
 				</Show>
 			</section>
-
-			<SandboxConfigPanel
-				config={props.data.sandboxConfig}
-				probes={props.data.sandboxProbes}
-				onRefresh={props.onRefresh}
-			/>
 
 			<FederationPanel peers={props.data.federationPeers} onRefresh={props.onRefresh} />
 		</div>

@@ -56,7 +56,7 @@ export function setupScript(delayMs: number): string {
 		`echo '{"modelProvider":"gemini"}' > ~/.gemini/antigravity-cli/settings.json`,
 		`printf '${service(`MOCK_DELAY=${delayMs}`, 'node %%h/model.mjs 4555')}' > ${units}/mock.service`,
 		`printf '${service('CWD=%%h/work', 'node %%h/gemini.mjs 4600')}' > ${units}/gemini.service`,
-		`echo 'const a=[];for(let i=0;i<28;i++)a.push(Array.from({length:65e5},Math.random))' > ~/hungry.js`,
+		`echo 'const a=[];for(let i=0;i<22;i++)a.push(Array.from({length:65e5},Math.random))' > ~/hungry.js`,
 		`printf 'export GEMINI_API_KEY=mock GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4600 COPILOT_OFFLINE=true COPILOT_PROVIDER_BASE_URL=${url}/v1 COPILOT_PROVIDER_API_KEY=mock\\n' >> ~/.profile`,
 		'systemctl --user daemon-reload; systemctl --user enable -q --now mock gemini; sleep 1',
 	].join('\n');

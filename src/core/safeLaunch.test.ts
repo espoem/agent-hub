@@ -317,6 +317,7 @@ const input = () => ({
 	project,
 	settingsDir: join(dir, 'settings'),
 	openings: { allowRead: ['/ext'], localPorts: [3000] },
+	passEnv: ['AGENT_HUB_DEPTH'],
 });
 
 describe('sandbox command', () => {

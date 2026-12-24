@@ -11,6 +11,8 @@ import { OBSTACLES } from './obstacle';
 export const AGENT_CLIS = ['claude', 'opencode', 'pi', 'copilot', 'agy'] as const;
 /** VM sizes in GiB. A run that hits the ceiling gets the next one. */
 export const MEMORY_SIZES = [1, 2, 4, 8] as const;
+export const nextSize = (memoryGiB: Run['memoryGiB']) =>
+	MEMORY_SIZES.find((size) => size > memoryGiB);
 export const RUN_STATES = [
 	'queued',
 	'active',
@@ -204,7 +206,8 @@ export function decide(run: Run, seen: Observation): Action {
 		return seen.wait === null ? { do: 'open_place' } : { do: 'wait', for: seen.wait };
 	}
 	if (seen.place === 'stopped') return { do: 'start_place' };
-	if (verdict) return verdict;
+	// The checks ran out of memory, see `supervise`. The agent has ended, so the VM can restart.
+	if (verdict) return seen.tooSmall ? { do: 'resize_place' } : verdict;
 
 	switch (seen.agent) {
 		case 'not_started':
@@ -262,7 +265,5 @@ export const nextAttempt = (run: Run): Run => ({
 	undecidedBlocks: 0,
 	outOfMemory: false,
 	obstacle: null,
-	memoryGiB: run.outOfMemory
-		? (MEMORY_SIZES.find((size) => size > run.memoryGiB) ?? run.memoryGiB)
-		: run.memoryGiB,
+	memoryGiB: run.outOfMemory ? (nextSize(run.memoryGiB) ?? run.memoryGiB) : run.memoryGiB,
 });

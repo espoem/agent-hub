@@ -60,12 +60,7 @@ import {
 import { detectWorktreeConflicts, parseUnifiedDiffHunks } from './src/core/patchReview';
 import { discoverPlugins, invalidatePluginDiscoveryCache } from './src/core/plugins';
 import { createGracefulShutdown } from './src/core/shutdown';
-import {
-	defaultNetworkPolicyForRole,
-	evaluateRoutingPolicy,
-	RoutingPolicyRuleSchema,
-	SandboxNetworkPolicySchema,
-} from './src/core/policies';
+import { evaluateRoutingPolicy, RoutingPolicyRuleSchema } from './src/core/policies';
 import { recoverTasks } from './src/core/taskRecovery';
 import { ensureDriver, stopDriver } from './src/core/vmAgent';
 import { buildHubDocumentationBundle } from './src/core/docsData';
@@ -75,16 +70,9 @@ import {
 	getHarnessQueueSnapshot,
 	rankAllRolesAdaptive,
 	runShadowBenchmark,
-	runTaskWithIsolation,
-	warmPool,
+	runScheduledJob,
+	runTask,
 } from './src/core/runner';
-import {
-	invalidateSandboxProbeCache,
-	previewSandboxInvocation,
-	probeSandboxBackends,
-	SandboxModeSchema,
-	SandboxRuntimeConfigSchema,
-} from './src/core/sandbox';
 import { buildGitHookScript, CronScheduler, validateCronExpression } from './src/core/scheduler';
 import {
 	decryptMemoryBundle,
@@ -136,7 +124,6 @@ const DispatchSchema = z.object({
 	deliverable: z.string().max(500).optional(),
 	decisionIds: z.array(z.string().max(120)).max(30).optional(),
 	excludeAgents: z.array(z.string().max(64)).max(20).optional(),
-	isolate: z.boolean().optional(),
 	requireApproval: z.boolean().optional(),
 	runGate: z.boolean().optional(),
 	targetFiles: z.array(z.string().max(260)).max(20).optional(),
@@ -207,19 +194,7 @@ const ShadowBenchmarkSchema = z.object({
 	prompt: z.string().trim().min(3, 'Enter a prompt for A/B comparison.').max(4000),
 	agentA: z.string().min(1).max(64),
 	agentB: z.string().min(1).max(64),
-	isolate: z.boolean().optional(),
-});
-
-const SandboxPreviewSchema = z.object({
-	mode: SandboxModeSchema,
-	agentId: z.string().trim().min(1).max(64).optional(),
-	networkPolicy: SandboxNetworkPolicySchema.optional(),
-	sandboxConfig: SandboxRuntimeConfigSchema.optional(),
-	sampleCmd: z
-		.string()
-		.trim()
-		.regex(/^[a-zA-Z0-9._/-]{1,64}$/)
-		.optional(),
+	role: z.string().trim().min(1).max(64),
 });
 
 const DagValidateSchema = z.object({
@@ -243,7 +218,6 @@ const UpsertJobSchema = z.object({
 	gitHook: z.enum(['pre-commit', 'pre-push', 'post-merge']).nullable().optional(),
 	role: z.string().min(1).max(64),
 	prompt: z.string().trim().min(3).max(4000),
-	isolate: z.boolean().default(false),
 });
 
 const ToggleJobSchema = z.object({
@@ -420,19 +394,7 @@ async function startServer() {
 	const scheduler = new CronScheduler(
 		store,
 		async (job) => {
-			const cfg = loadConfig();
-			// Scheduled jobs run in place, where only a read-only role may run. Nobody would approve the
-			// diff of a writing role, so such a job ends with the reason instead of losing its work.
-			const res = await runTaskWithIsolation(cfg, {
-				role: job.role,
-				prompt: job.prompt,
-				contextId: `job-${job.id}`,
-				sourceHarness: 'ui',
-				executionOrigin: job.triggerType === 'git-hook' ? 'git-hook' : 'cron',
-				isolate: false,
-				requireApproval: false,
-			});
-			return { ok: res.ok, text: res.text };
+			return runScheduledJob(loadConfig(), job, 'ui');
 		},
 		30_000,
 	);
@@ -479,11 +441,10 @@ async function startServer() {
 		const now = Date.now();
 		const cfgStamp = getConfigVersionStamp();
 		const dbRev = store.getOverviewRevision();
-		const warmStatus = warmPool.getStatus();
 		const queueSnap = getHarnessQueueSnapshot();
 		const subsSnap = getMcpSubscriptionSnapshot();
 		const breakerBucket = cachedOverview?.hasOpenBreaker ? Math.floor(now / 1000) : 0;
-		const cacheKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${warmStatus.length}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${breakerBucket}`;
+		const cacheKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${breakerBucket}`;
 
 		if (cachedOverview && cachedOverview.key === cacheKey) {
 			res.setHeader('ETag', cachedOverview.etag);
@@ -548,13 +509,6 @@ async function startServer() {
 
 		const routingPolicies = store.listRoutingPolicies();
 		const adaptiveScores = rankAllRolesAdaptive(cfg, store, quotaMap);
-		const roleNetworkPolicies: Record<string, ReturnType<typeof defaultNetworkPolicyForRole>> = {};
-		for (const roleName of Object.keys(cfg.roleProfiles)) {
-			roleNetworkPolicies[roleName] = defaultNetworkPolicyForRole(
-				roleName,
-				cfg.roleProfiles[roleName],
-			);
-		}
 
 		const tosMode = store.getTosCoordinationMode(cfg.defaults.tosCoordinationMode);
 		const tosKey = `${cfgStamp}|${tosMode}|${process.env.OPENROUTER_API_KEY ? '1' : '0'}`;
@@ -567,7 +521,6 @@ async function startServer() {
 						return value;
 					})();
 
-		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
 		const payload = {
 			runtime: {
 				nodeVersion: process.version,
@@ -584,7 +537,6 @@ async function startServer() {
 			defaults: cfg.defaults,
 			roleProfiles: cfg.roleProfiles,
 			backends,
-			warmPool: warmStatus,
 			telemetry,
 			tasks,
 			pendingApprovals: tasks.filter((t) => t.state === 'input-required'),
@@ -601,7 +553,6 @@ async function startServer() {
 			checkpoints: store.listCheckpoints(20),
 			routingPolicies,
 			adaptiveScores,
-			roleNetworkPolicies,
 			scheduledJobs: store.listScheduledJobs(),
 			schedulerActive: scheduler.isRunning,
 			benchmarks: store.listBenchmarks(15),
@@ -609,15 +560,13 @@ async function startServer() {
 			mcpSubscriptions: subsSnap,
 			tosCompliance,
 			harnessQueue: queueSnap,
-			sandboxConfig,
-			sandboxProbes: probeSandboxBackends(sandboxConfig),
 			dagRuns: store.listDagRuns(15),
 			federationPeers: store.listFederationPeers(),
 		};
 
 		const body = Buffer.from(JSON.stringify(payload), 'utf8');
 		const etag = `W/"ov-${dbRev}-${cfgStamp}-${body.length}"`;
-		const finalKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${warmStatus.length}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${hasOpenBreaker ? Math.floor(now / 1000) : 0}`;
+		const finalKey = `${dbRev}|${cfgStamp}|${scheduler.isRunning ? 1 : 0}|${queueSnap.length}|${subsSnap.activeSubscriptions.length}|${hasOpenBreaker ? Math.floor(now / 1000) : 0}`;
 		cachedOverview = { key: finalKey, etag, body, hasOpenBreaker, builtAt: now };
 
 		res.setHeader('ETag', etag);
@@ -738,7 +687,6 @@ async function startServer() {
 			deliverable: input.deliverable,
 			decisionIds: input.decisionIds,
 			excludeAgents: input.excludeAgents,
-			isolate: input.isolate,
 			requireApproval: input.requireApproval,
 			runGate: input.runGate,
 			targetFiles: input.targetFiles,
@@ -799,7 +747,6 @@ async function startServer() {
 			files,
 			conflicts,
 			gateReport: task.pending?.gateReport ?? null,
-			networkPolicy: task.pending?.networkPolicy ?? null,
 		});
 	});
 
@@ -1027,6 +974,7 @@ async function startServer() {
 		if (!cfg.backends[data.agentA] || !cfg.backends[data.agentB]) {
 			throw new HttpError(400, 'Selected agent A or B does not exist in configuration.');
 		}
+		if (!cfg.roleProfiles[data.role]) throw new HttpError(400, `Unknown role "${data.role}".`);
 		const benchmark = await runShadowBenchmark(cfg, store, data);
 		res.status(201).json({ benchmark });
 	});
@@ -1357,63 +1305,6 @@ async function startServer() {
 		res.json(buildHubDocumentationBundle());
 	});
 
-	// --- Configurable Sandbox Runtime (srt, Microsandbox, Docker/Podman, Seatbelt, bwrap) ---
-	app.get('/api/sandbox/config', (_req, res) => {
-		const cfg = loadConfig();
-		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
-		res.json({
-			sandboxConfig,
-			probes: probeSandboxBackends(sandboxConfig),
-		});
-	});
-
-	app.put('/api/sandbox/config', requireAuth, (req, res) => {
-		const data = parseBody(
-			SandboxRuntimeConfigSchema,
-			req.body,
-			'Invalid sandbox configuration (srt / microsandbox / container).',
-		);
-		const saved = store.saveSandboxConfig(data);
-		invalidateSandboxProbeCache();
-		cachedOverview = null;
-		res.json({
-			ok: true,
-			sandboxConfig: saved,
-			probes: probeSandboxBackends(saved, { force: true }),
-		});
-	});
-
-	app.post('/api/sandbox/probe', requireAuth, (_req, res) => {
-		const cfg = loadConfig();
-		const sandboxConfig = store.getSandboxConfig(cfg.defaults.sandboxConfig);
-		invalidateSandboxProbeCache();
-		cachedOverview = null;
-		const probes = probeSandboxBackends(sandboxConfig, { force: true });
-		res.json({ ok: true, probes, checkedAt: new Date().toISOString() });
-	});
-
-	app.post('/api/sandbox/preview', requireAuth, (req, res) => {
-		const data = parseBody(SandboxPreviewSchema, req.body, 'Invalid sandbox preview parameters.');
-		const cfg = loadConfig();
-		const activeConfig = data.sandboxConfig ?? store.getSandboxConfig(cfg.defaults.sandboxConfig);
-		const backend = data.agentId ? cfg.backends[data.agentId] : undefined;
-		if (data.agentId && !backend) {
-			throw new HttpError(400, `Unknown agent "${data.agentId}".`);
-		}
-		const preview = previewSandboxInvocation({
-			mode: data.mode,
-			workDir: process.cwd(),
-			networkPolicy: data.networkPolicy,
-			sandboxConfig: activeConfig,
-			sampleCmd: data.sampleCmd,
-			allowWriteDirs: backend?.allowWriteDirs,
-			extraAllowedDomains: backend?.allowedDomains,
-			allowLocalBinding: Boolean(backend?.warm || backend?.allowLocalBinding),
-			enableWeakerNetworkIsolation: Boolean(backend?.enableWeakerNetworkIsolation),
-		});
-		res.json(preview);
-	});
-
 	// --- Hierarchical DAG Orchestrator ---
 	app.get('/api/dag/runs', (_req, res) => {
 		res.json({ runs: store.listDagRuns(20) });
@@ -1447,7 +1338,7 @@ async function startServer() {
 					abortOnFailure: data.abortOnFailure,
 					nodes: data.nodes,
 				},
-				(nodeReq) => runTaskWithIsolation(cfg, nodeReq),
+				(nodeReq) => runTask(cfg, nodeReq),
 			);
 			res.json({
 				ok: run.status === 'completed',
@@ -1562,7 +1453,7 @@ async function startServer() {
 				localFallback: data.fallbackToLocal
 					? async () => {
 							const cfg = loadConfig();
-							const localRes = await runTaskWithIsolation(cfg, {
+							const localRes = await runTask(cfg, {
 								role: data.role,
 								prompt: data.prompt,
 								contextId,
@@ -1741,7 +1632,6 @@ async function startServer() {
 		graceMs: 3_000,
 		cleanup: () => {
 			scheduler.stop();
-			warmPool.shutdownAll();
 			stopDriver(store);
 			store.close();
 			daemonLock.release();

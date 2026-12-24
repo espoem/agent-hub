@@ -83,7 +83,6 @@ test('Runbook and User Guide datasets cover all operational incidents and core w
 
 	const guideText = JSON.stringify(USER_GUIDE_CHAPTERS).toLowerCase();
 	assert.ok(guideText.includes('srt'));
-	assert.ok(guideText.includes('microsandbox'));
 	assert.ok(guideText.includes('dag'));
 	assert.ok(guideText.includes('a2a'));
 	assert.ok(guideText.includes('mcp app'));

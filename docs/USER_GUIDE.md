@@ -1,6 +1,6 @@
 # User Guide — Agent Hub Coordinator
 
-**Agent Hub Coordinator** unifies multiple AI developer tools (`Claude Code`, `Google Antigravity`, `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed ACP`, and local `Ollama`/`LM Studio`) under a single coordinator with shared memory, automatic fallbacks, sandbox isolation, and security-checked patch reviews.
+**Agent Hub Coordinator** unifies multiple AI developer tools (`Claude Code`, `Google Antigravity`, `OpenCode`, `Pi Agent`, `GitHub Copilot`, `Zed ACP`, and local `Ollama`/`LM Studio`) under a single coordinator with shared memory, automatic fallbacks, isolated runs, and security-checked patch reviews.
 
 ---
 
@@ -37,7 +37,7 @@ To start the daemon automatically on first MCP connect without managing an OS se
 2. Select one of the `15` **Role Profiles**:
    - **`scout`** — fast read-only repository exploration (with semantic cache, **Working-Tree Invariance**, and hedged race).
    - **`architect`** — deeper analysis and change design across a verified **Fallback Chain**.
-   - **`implementer`** — code edits in an isolated `git worktree` + sandbox with mandatory human approval. Writing roles always run isolated: without a usable sandbox or worktree the task ends with the reason `isolation_unavailable`, and `isolate: false` ends with `isolation_required`.
+   - **`implementer`** — code edits in a virtual machine of their own, with mandatory human approval.
    - **`reviewer`** / **`juror`** (`independent_review` or `blind_eval`) — cross-family anonymized evaluation via the **PoLL Jury** without author provenance leakage.
 3. Enter a prompt and click **Run Task**. The **Root Session** receives only a **Compact Result Envelope** or an **Escalation Payload**, while full **Worker Run** transcripts and the **Provenance Ledger** stay isolated in SQLite v4 **Coordinator Context** (inspectable via `task_inspect` and the Web UI). (If no external CLI tools are installed and simulator fallback is enabled, the hub can run `local-simulator` or local `Ollama`.)
 
@@ -48,7 +48,7 @@ To start the daemon automatically on first MCP connect without managing an OS se
 | Menu Section | What It Provides |
 | :--- | :--- |
 | **Overview & Dispatch** | Task dispatch, prompt template library, pending patch approvals (including selective hunks), **DAG Orchestrator**, and Cron/Git Hook scheduler. |
-| **Agents & Fallbacks** | Live agent status, quotas, circuit breakers, adaptive EWMA scores, **Sandbox Configurator (`srt` / `microsandbox` / containers)**, **A2A Federation**, FinOps budgets, Routing Policy DSL, and Shadow A/B benchmark. |
+| **Agents & Fallbacks** | Live agent status, quotas, circuit breakers, adaptive EWMA scores, **A2A Federation**, FinOps budgets, Routing Policy DSL, and Shadow A/B benchmark. |
 | **Unified Event Log** | Live SSE stream of all cross-harness events, DLP secret-redaction stats, SHA-256 hash-chain verification, and OTLP export. |
 | **Memory & Handoff** | Hybrid FTS5 + vector search, lifecycle tracking (TTL / stale-fact detection), handoff capsules, **Checkpoint & Replay**, and encrypted `.ahub` export/import. |
 | **Harnesses & MCP App** | One-click **CLI Sync** for 6+ harnesses, canonical `AGENTS.md` / `.agents/` instruction sync, interactive **MCP App** widget preview (for Google Antigravity, Claude Code, etc.), ToS Compliance audit, and Plugin SDK. |
@@ -82,23 +82,20 @@ npm run hub -- --sync-instructions --write
 
 ---
 
-## 4. Configuring the Sandbox (`srt` and `microsandbox`)
+## 4. Where Agents Work
 
-In **Agents & Fallbacks -> Sandbox Configurator**, you have full control over child-process isolation:
+You do not choose a sandbox. The role says whether a task may change files, and the hub picks the place:
 
-1. **Default Mode (`defaultMode`)**:
-   - `auto` — automatically selects the first available backend from `autoPreference`.
-   - Specific backend — pins `srt`, `microsandbox`, `docker`, `podman`, `bwrap`, `seatbelt`, or `none`.
-2. **Anthropic Sandbox Runtime (`srt`)**:
-   - Configure the binary path (`srt`), allowed outbound domains (`allowedDomains`, e.g., `registry.npmjs.org`, `github.com`), denied domains, and protected paths (`denyRead`: `~/.ssh`, `~/.aws`, `.env`).
-   - Click **Preview srt** to inspect the exact generated `srt-settings.json` (temporary settings files are automatically removed when the agent exits).
-3. **Microsandbox (`msb` hardware microVM)**:
-   - Configure the binary (`msb`), container/VM image (`node:26-trixie-slim`), CPU count, RAM limit in MB, and host workspace mount (`/workspace`).
-   - Click **Preview microsandbox** to view the exact `msb` command and equivalent `Sandboxfile` (YAML).
-4. **Live Probe (`Probe Backends`)**:
-   - Immediately checks `PATH` to see which sandbox runtimes are installed and ready on your machine.
+- **Work that changes files** runs in a small virtual machine of its own. Its changes wait for your approval.
+- **Reading** also runs in a virtual machine, except with Antigravity. That CLI reads on your computer, inside cplt or srt, and starts only if the sandbox has just passed a test.
 
----
+Each CLI needs your consent once before it works unattended:
+
+```bash
+npm run hub -- --allow-unattended claude
+```
+
+Without it the task waits and says so. The limits of all runs are in `defaults.unattended` in `config/agents.json`: memory, time for the agent (`timeoutSeconds`) and for the checks (`checkSeconds`), and `hosts` that every run may reach, by default only `registry.npmjs.org`.
 
 ### Working in the terminal yourself (`safe-<cli>`)
 
@@ -124,9 +121,9 @@ The optional `~/.agent-hub/supervised.json` opens paths for reading and local po
 
 ## 5. Safe Code Edits (Worktree, Gate, and Hunk Review)
 
-1. Dispatch a task in the **`implementer`** role (or enable isolation + approval).
-2. The agent edits files exclusively inside its own temporary `git worktree` branch.
-3. The hub automatically runs the **Test & Lint Gate** and checks for overlapping file edits across other pending tasks.
+1. Dispatch a task in the **`implementer`** role.
+2. The agent works in its own virtual machine. The hub brings its changes into a temporary `git worktree`, never directly into your folder.
+3. The hub runs the **Test & Lint Gate** (`npm run lint` and `npm run test`) in the same virtual machine. If a check fails, the agent gets one attempt to repair its work. A check that could not run, for example without a lock file, is reported as `not_run`. The hub also checks for overlapping file edits across other pending tasks.
 4. The task transitions to **`input-required`** with an **Escalation Payload** (`patch_approval` or `high_risk_gate`):
    - Inspect the diff split by hunks in the Web UI or directly inside chat via the **MCP App widget**.
    - Select specific hunks and click **Approve**, send feedback (**Request Revision**), or discard the change (**Reject**).
@@ -140,7 +137,7 @@ The optional `~/.agent-hub/supervised.json` opens paths for reading and local po
 2. Declare disjoint **`owns`** globs on concurrent write nodes — pre-spawn `lane-check` `plan` rejects overlapping globs or parallel fan-out on `bugfix` and `sequential_plan` scopes, and post-lane `audit` checks changed files against the immutable `baseCommit`.
 3. Changes touching **High-Risk Triggers** (`security_sensitive`, `public_contract`, `migration`, `architectural`, `broad_scope`, `ui_cli_behavior_change`, `> 300` diff lines, `> 5` files, or `unresolved_disagreement`) automatically enforce cross-family review and stage a `high_risk_gate` **Escalation Payload**.
 4. Keep **`abortOnFailure`** enabled (wave failures automatically clean up temporary worktrees) and click **Execute DAG**.
-5. For competitive candidates gated by a deterministic verification command, run a **Best-of-N Run** (`best_of_n` or `POST /api/best-of-n`, `2 <= N <= 5` or up to `20` with `allowLarge`), scoring worktrees under OS sandboxing and staging only the winning patch for human review.
+5. For competitive candidates gated by a deterministic verification command, run a **Best-of-N Run** (`best_of_n` or `POST /api/best-of-n`, `2 <= N <= 5` or up to `20` with `allowLarge`), judging each attempt in its own virtual machine and staging only the winning patch for human review.
 
 ### Delegating to a Remote Hub (A2A Federation)
 1. In **Agents & Fallbacks -> A2A Federation**, register a remote hub (HTTPS URL; plain HTTP is permitted only for `localhost`/`127.0.0.1`).
@@ -219,7 +216,7 @@ To start one run without a task, describe it in a file. Every field is required:
 | `npm run hub -- --sync-harnesses --write` | Generate/update MCP configurations for all supported harnesses. |
 | `npm run hub -- --sync-instructions --write` | Update managed blocks in `AGENTS.md`, `.github/copilot-instructions.md`, and `.opencode/instructions.md` from canonical `AGENTS.md` + `.agents/` + hub memory. |
 | `npm run hub -- --verify-chain` | Verify the cryptographic SHA-256 hash chain of the unified event log. |
-| `npm run hub -- --health-probe` | Run an active health probe across all agents and warm daemons. |
+| `npm run hub -- --health-probe` | Run an active health probe across all agents. |
 | `npm run hub -- --detect-stale` | Evaluate TTL and staleness of memory entries against git. |
 | `npm run hub -- --reset-breaker all` | Reset all open circuit breakers. |
 | `npm run hub -- --list-plugins` | List plugins loaded from `./plugins/`. |

@@ -8,7 +8,8 @@ import {
 	EffortLevelSchema,
 	ExecutionRouteSchema,
 } from '../core/orchestrationConfig';
-import { allowedWorkingRoots, cleanupWorkspace, confinePath } from '../core/sandbox';
+import { isWritingRole } from '../core/roles';
+import { allowedWorkingRoots, cleanupWorkspace, confinePath } from '../core/workspace';
 import { loadConfig, store } from '../core/store';
 import { dispatchAndPersistTask, reviewPendingTaskPatch } from '../core/taskService';
 import type {
@@ -92,7 +93,7 @@ export function buildAgentCard(cfgDoc: HubConfig, baseUrl: string) {
 			'role',
 			id,
 			r.strategy ?? 'fallback',
-			...(r.isolate ? ['isolated-write', 'human-in-the-loop'] : []),
+			...(isWritingRole(r) ? ['write', 'human-in-the-loop'] : []),
 		],
 		examples: [`@${id} Analyze the code and propose a solution.`],
 		inputModes: ['text/plain', 'application/json'],
@@ -166,7 +167,6 @@ function extractA2aPayload(params: Record<string, unknown>, cfgDoc: HubConfig) {
 	let role = String(structured.role || meta.role || meta.skillId || '');
 	let agent = String(structured.agent || meta.agent || '');
 	const cwd = (structured.cwd || meta.cwd) as string | undefined;
-	const isolate = (structured.isolate ?? meta.isolate) as boolean | undefined;
 	const requireApproval = (structured.requireApproval ?? meta.requireApproval) as
 		| boolean
 		| undefined;
@@ -252,7 +252,6 @@ function extractA2aPayload(params: Record<string, unknown>, cfgDoc: HubConfig) {
 		agent,
 		prompt,
 		cwd,
-		isolate,
 		requireApproval,
 		runGate,
 		excludeAgents,
@@ -754,7 +753,6 @@ function executeA2aTurn(
 					deliverable: payload.deliverable,
 					decisionIds: payload.decisionIds,
 					targetFiles: payload.targetFiles,
-					isolate: payload.isolate,
 					requireApproval: payload.requireApproval,
 					runGate: payload.runGate,
 					force: payload.force,

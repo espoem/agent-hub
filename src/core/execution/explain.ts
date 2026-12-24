@@ -73,7 +73,7 @@ const KEEPS_WORK = new Set<Run['failure']>(['place_unavailable', 'session_lost']
 export function explain(run: Run, action: Action | null): Explanation {
 	if (run.failure !== null)
 		return { now: FAILED[run.failure], needsUser: KEEPS_WORK.has(run.failure) };
-	if (run.state === 'completed') return { now: 'Done and checked.', needsUser: false };
+	if (run.state === 'completed') return { now: 'Done. No check failed.', needsUser: false };
 	if (run.state === 'canceled') return { now: 'Canceled.', needsUser: false };
 	// Whatever the hub last did, this state has one meaning.
 	if (run.state === 'needs_input') return waiting(run, 'answer');

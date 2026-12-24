@@ -53,7 +53,7 @@ const BUGS = {
 		fix: 'acc24e0',
 		tests: ['src/core/mFeatures.test.ts', 'src/core/runnerGovernance.test.ts'],
 		prompt: `Two defects:
-1. evaluateRoutingPolicy in src/core/policies.ts puts isolate, requireApproval, and runGate of a matched rule on read-only roles too. A reviewer whose prompt mentions security then gets write settings and is refused later. Read-only roles must not take these three from a rule. What the caller sets explicitly still counts.
+1. evaluateRoutingPolicy in src/core/policies.ts puts all three write settings of a matched rule on read-only roles too. A reviewer whose prompt mentions security then gets them and is refused later. Read-only roles must not take any of the three from a rule. What the caller sets explicitly still counts.
 2. The backend "antigravity" in config/agents.json ignores the chosen model and effort. Pass them to agy as "--model <model>" and "--effort <effort>", declared the same way as for the other backends.`,
 	},
 } as const;
@@ -80,12 +80,8 @@ for (const [backend, model] of Object.entries(MODELS)) {
 	const { vm } = cfg.backends[backend];
 	if (!vm) throw new Error(`${backend} has no settings for a VM.`);
 	cfg.backends[backend].models = [model];
-	vm.hosts.push('registry.npmjs.org');
 }
 cfg.defaults.allowedRoots = [root];
-// One run per case. The original tests judge the work, and a repair would be a second run.
-cfg.defaults.autoGateOnIsolate = false;
-cfg.defaults.autoRetryOnGateFail = false;
 writeFileSync(join(root, 'config', 'agents.json'), JSON.stringify(cfg));
 
 const AS = ['-c', 'user.name=trial', '-c', 'user.email=trial@example.invalid'];
@@ -189,9 +185,11 @@ async function work(job: Job) {
 			name: 'delegate_agent',
 			arguments: {
 				agent: job.backend,
+				role: 'implementer',
 				prompt: `${BUGS[job.bug].prompt}\n\nNothing is installed yet: "${TOOLS}" and then "${INSTALL}" does it. "${TEST} <test files>" runs tests. Add or change tests for what you fix.`,
 				cwd: job.repo,
-				isolate: true,
+				// One run per case. The original tests judge the work, and a repair would be a second run.
+				runGate: false,
 				tier: 'cheap',
 			},
 		},
@@ -285,7 +283,8 @@ async function judge(cases: { name: string; run: Run; bug: Bug; commit: string }
 		const place = placeFor(bug);
 		await place.observe(opened);
 		const id = randomUUID();
-		const passed = await place.verify({ ...run, id }, withTests(run.repo, commit, bug));
+		const verdict = await place.verify({ ...run, id }, withTests(run.repo, commit, bug));
+		const passed = verdict === 'passed';
 		const log = join(home.saves, `${id}.${run.attempt}.verify.log`);
 		verdicts[name] = { passed, log };
 		console.log(JSON.stringify({ judged: name, passed, log }));

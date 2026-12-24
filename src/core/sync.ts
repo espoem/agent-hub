@@ -19,7 +19,8 @@ import YAML from 'yaml';
 import { toErrorMessage } from './errors';
 import { listHarnessConfigs } from './harnesses';
 import { validateRepoOrchestrationOverride } from './orchestrationConfig';
-import { confinePath } from './sandbox';
+import { isWritingRole } from './roles';
+import { confinePath } from './workspace';
 import { assertSafeLocalLlmUrl, redactSecrets } from './security';
 import type { HubConfig, MemoryEntry, RoleProfileConfig } from './types';
 
@@ -980,7 +981,7 @@ function buildRoleProfileTable(cfg: HubConfig): string {
 	const rows = entries.map(([roleId, rc]) => {
 		const roleType = rc.roleType ?? rc.strategy;
 		const tierEffort = [rc.modelTier ?? '-', rc.effort ?? '-'].join(' / ');
-		const mode = rc.readOnly ? 'read-only' : rc.isolate ? 'isolated worktree' : 'workspace';
+		const mode = isWritingRole(rc) ? 'own worktree' : 'read-only';
 		return `| \`${roleId}\` | \`${roleType}\` | ${tierEffort} | ${mode} | ${summarizeRoleChain(rc)} |`;
 	});
 	return [
@@ -1032,7 +1033,7 @@ function buildHubManagedSection(
 		buildRoleProfileTable(cfg),
 		'',
 		'## Handoff, Governance & ToS Rules',
-		'- Read-only roles enforce Working-Tree Invariance; concurrent write lanes require disjoint Lane Ownership and an isolated git worktree.',
+		'- Read-only roles enforce Working-Tree Invariance; concurrent write lanes require disjoint Lane Ownership. The hub gives each writing task its own worktree and virtual machine.',
 		'- High-Risk Triggers (security-sensitive paths, migrations, public contracts, architectural changes, broad diffs) require cross-family review and human patch approval (`review_patch`).',
 		'- On >= 85% quota or harness switch, call `session_handoff` or `memory_write`; never extract OAuth tokens or route unattended cron jobs onto consumer subscriptions.',
 	);
@@ -1308,7 +1309,7 @@ export function applyProjectInstructionsSync(
 export interface HealthProbeItem {
 	agentId: string;
 	harness: string;
-	kind: 'cli' | 'warm-daemon' | 'openrouter' | 'local-llm' | 'simulator';
+	kind: 'cli' | 'openrouter' | 'local-llm' | 'simulator';
 	status: 'healthy' | 'degraded' | 'unavailable';
 	latencyMs: number;
 	detail: string;
@@ -1396,23 +1397,11 @@ export async function runActiveHealthProbes(
 			continue;
 		}
 
-		// CLI agent (+ optional warm daemon probe via cross-platform `which` package)
+		// CLI agent
 		const binPath = a.cmd ? await which(a.cmd, { nothrow: true }) : null;
 		const binFound = Boolean(binPath);
-		let warmNote = '';
-		let warmOk = true;
-		if (a.warm?.healthUrl) {
-			const warmPing = await pingLocalUrl(a.warm.healthUrl, 900);
-			warmOk = warmPing.ok;
-			warmNote = warmPing.ok
-				? ` | Warm daemon running (${a.warm.healthUrl})`
-				: ` | Warm daemon inactive (${a.warm.healthUrl})`;
-		}
-		// A half-open breaker only recovers on a genuinely healthy probe: binary
-		// presence alone must not erase exponential backoff while the warm daemon
-		// it depends on is still down or demanding credentials.
 		let recovered = false;
-		if (binFound && warmOk && breakerHalfOpen) {
+		if (binFound && breakerHalfOpen) {
 			onHalfOpenRecovered?.(agentId);
 			recovered = true;
 		}
@@ -1433,11 +1422,11 @@ export async function runActiveHealthProbes(
 		results.push({
 			agentId,
 			harness: a.harness,
-			kind: a.warm ? 'warm-daemon' : 'cli',
+			kind: 'cli',
 			status: capabilityStatus,
 			latencyMs: Math.max(1, Date.now() - t0),
 			detail: binFound
-				? `Binary "${a.cmd}" found (${binPath})${warmNote}${
+				? `Binary "${a.cmd}" found (${binPath})${
 						breakerOpen
 							? ` | Circuit breaker is OPEN (${String(brState)}) — recent failures recorded.`
 							: ''
@@ -1446,7 +1435,7 @@ export async function runActiveHealthProbes(
 							? ` | Configured models absent from live catalog for "${a.harness}": ${configuredModels.join(', ')}`
 							: ''
 					}`
-				: `Binary "${a.cmd}" not found in PATH${warmNote} — automatically falling back.`,
+				: `Binary "${a.cmd}" not found in PATH — automatically falling back.`,
 			breakerRecovered: recovered,
 		});
 	}

@@ -42,7 +42,6 @@ const SIMULATOR_CFG: HubConfig = {
 		maxDepth: 2,
 		defaultRole: 'implementer',
 		maxHistoryMessages: 20,
-		sandbox: 'none',
 		preHandoffThreshold: 0.85,
 		autoHandoffOnFallback: true,
 		dlpEnabled: true,
@@ -51,7 +50,7 @@ const SIMULATOR_CFG: HubConfig = {
 	backends: {
 		'claude-sub': {
 			type: 'cli',
-			place: { read: 'host', write: 'host' },
+			place: { read: 'host', write: 'vm' },
 			harness: 'claude-code',
 			layer: 'subscription',
 			description: 'Simulated primary CLI backend',
@@ -73,7 +72,6 @@ const SIMULATOR_CFG: HubConfig = {
 			roleType: 'implementer',
 			modelTier: 'standard',
 			effort: 'medium',
-			isolate: false,
 			requireApproval: false,
 			backends: ['claude-sub', 'local-simulator'],
 		},
@@ -470,12 +468,12 @@ describe('Issue #2 — Isolated Coordinator Context, Provenance Ledger & Context
 			const taskId = String(sc.taskId);
 
 			// Also verify delegate_agent, dag_execute, hub_status, session_handoff, task_list
+			const direct = { agent: 'local-simulator', prompt: 'Direct simulator run' };
+			const noRole = await client.callTool({ name: 'delegate_agent', arguments: direct });
+			assert.equal(noRole.isError, true, 'the hub does not guess whether the agent may write');
 			const agentRes = await client.callTool({
 				name: 'delegate_agent',
-				arguments: {
-					agent: 'local-simulator',
-					prompt: 'Direct simulator run',
-				},
+				arguments: { ...direct, role: 'scout' },
 			});
 			assert.equal(
 				(agentRes.structuredContent as Record<string, unknown> | undefined)?.kind,
