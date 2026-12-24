@@ -52,8 +52,6 @@ Following the completion of all **30/30 v1 roadmap capabilities** (spanning smal
 | **29** | Multi-Region A2A Geo-Routing with Latency and Load Peer Selection | Orchestration & Distribution | **8.7** | **7.2** | **8.10** | L | `src/core/federation.ts` · `src/core/runner.ts` |
 | **30** | Bidirectional LSP & IDE Diagnostics Bridge for MCP/ACP Clients | DX, Enterprise Integration & Governance | **8.1** | **7.9** | **8.02** | M | `src/transports/mcpServer.ts` · `src/transports/acpStdio.ts` |
 
-*(The live machine-sorted ranking is synchronized with `src/core/thinkTankRound2Data.ts` and browsable in the UI under **Roadmap -> Think Tank — Round 2**.)*
-
 ---
 
 ## Recommended Production Implementation Waves (v2.1 – v3.0)

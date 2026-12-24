@@ -1234,14 +1234,6 @@ export function buildProjectInstructionsPlan(
 	return { targets, sources: sources.summary };
 }
 
-export function buildProjectInstructions(
-	memories: MemoryEntry[],
-	cfg: HubConfig,
-	repoRoot: string = process.cwd(),
-): InstructionTarget[] {
-	return buildProjectInstructionsPlan(memories, cfg, repoRoot).targets;
-}
-
 export function applyProjectInstructionsSync(
 	memories: MemoryEntry[],
 	cfg: HubConfig,

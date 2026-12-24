@@ -1,10 +1,3 @@
-import type {
-	Council5Agent,
-	Council5Decision,
-	Council7Agent,
-	UserStoryItem,
-} from '../core/council5Data';
-import type { HubDocumentationBundle } from '../core/docsData';
 import type { FinOpsBudgetStatus, OtlpExportPayload, PreHandoffAssessment } from '../core/finops';
 import type { ChainVerificationReport, EncryptedMemoryBundle } from '../core/security';
 import type {
@@ -13,13 +6,11 @@ import type {
 	InstructionSourceSummary,
 	InstructionTarget,
 } from '../core/sync';
-import type { ProdCouncilIdea } from '../core/thinkTankRound2Data';
 import type { HarnessTosPolicy, HubTosAuditReport } from '../core/tosCompliance';
 import type {
 	AdaptiveAgentScore,
 	CheckpointRecord,
 	CheckpointReplayResult,
-	CouncilIdea,
 	DagNodeSpec,
 	DagPlan,
 	DagRunRecord,
@@ -151,30 +142,6 @@ export interface HarnessConfigItem {
 	tosPolicy: HarnessTosPolicy;
 }
 
-export interface RoadmapResponse {
-	council: Array<{ id: string; name: string; focus: string }>;
-	ideas: CouncilIdea[];
-	file: string;
-}
-
-export interface ThinkTankRound2Response {
-	council: Array<{ id: string; name: string; focus: string }>;
-	ideas: ProdCouncilIdea[];
-	file: string;
-}
-
-export type DocsBundleResponse = HubDocumentationBundle;
-
-export interface Council5Response {
-	agents: Council5Agent[];
-	decisions: Council5Decision[];
-	userStories: UserStoryItem[];
-	council7Agents?: Council7Agent[];
-	council7Decisions?: Council5Decision[];
-	council7Stories?: UserStoryItem[];
-	file: string;
-}
-
 export function toErrorMessage(err: unknown): string {
 	if (err instanceof Error) return err.message;
 	if (typeof err === 'string') return err;
@@ -246,28 +213,6 @@ export async function fetchOverview(signal?: AbortSignal): Promise<OverviewRespo
 		cachedOverviewData = data;
 	}
 	return data;
-}
-
-export function coordinateTaskApi(payload: {
-	prompt: string;
-	mode?: 'auto' | 'single' | 'dag' | 'best_of_n' | 'review';
-	role?: string;
-	contextId?: string;
-	requireApproval?: boolean;
-	autoVerify?: boolean;
-	owns?: string[];
-	evalCmd?: string;
-	n?: number;
-}) {
-	return requestJson<{
-		ok: boolean;
-		resolvedMode: 'single' | 'dag' | 'best_of_n';
-		resolvedRole: string;
-		envelope: Record<string, unknown>;
-	}>('/api/coordinate', {
-		method: 'POST',
-		body: JSON.stringify({ ...payload, sourceHarness: 'ui' }),
-	});
 }
 
 export function dispatchTask(payload: {
@@ -657,22 +602,6 @@ export function updateTosCoordinationModeApi(mode: TosCoordinationMode) {
 			body: JSON.stringify({ mode }),
 		},
 	);
-}
-
-export function fetchRoadmap(signal?: AbortSignal) {
-	return requestJson<RoadmapResponse>('/api/roadmap', { signal });
-}
-
-export function fetchThinkTankRound2(signal?: AbortSignal) {
-	return requestJson<ThinkTankRound2Response>('/api/think-tank-r2', { signal });
-}
-
-export function fetchDocsBundle(signal?: AbortSignal) {
-	return requestJson<DocsBundleResponse>('/api/docs', { signal });
-}
-
-export function fetchCouncil5(signal?: AbortSignal) {
-	return requestJson<Council5Response>('/api/council5', { signal });
 }
 
 // --- DAG Orchestrator and A2A Federation APIs ---

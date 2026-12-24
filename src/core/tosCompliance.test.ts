@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { executeAgent, resetTosRuntimeTrackers, runTask } from './runner';
+import { executeAgent, harnessQueue, runTask } from './runner';
 import { HubStore, loadConfig } from './store';
 import {
 	auditHubConfigTosCompliance,
@@ -287,7 +287,7 @@ test('Multi-harness config/agents.json passes ToS audit in cross-harness-officia
 });
 
 test('A cron job never starts a CLI on this computer: in a VM it needs consent, elsewhere the ToS guard stops it', async () => {
-	resetTosRuntimeTrackers();
+	harnessQueue.reset();
 	const s = new HubStore(':memory:');
 	const prevKeys = {
 		ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
@@ -373,7 +373,7 @@ test('A cron job never starts a CLI on this computer: in a VM it needs consent, 
 			if (v === undefined) delete process.env[k];
 			else process.env[k] = v;
 		}
-		resetTosRuntimeTrackers();
+		harnessQueue.reset();
 		s.close();
 	}
 });

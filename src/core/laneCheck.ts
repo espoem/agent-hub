@@ -11,17 +11,9 @@ import type {
 	LaneAuditResult,
 	LanePlanResult,
 	LaneTaskType,
-	LaneWriteCheckResult,
 	RoleProfileConfig,
 	StopCheckResult,
 } from './types';
-
-export const LANE_TASK_TYPES = [
-	'feature',
-	'refactor',
-	'bugfix',
-	'sequential_plan',
-] as const satisfies readonly LaneTaskType[];
 
 export const SHARED_MANIFEST_NAMES = [
 	'package.json',
@@ -573,48 +565,6 @@ function resolveCanonical(targetPath: string): string {
 	}
 	const realBase = existsSync(cur) ? realpathSync(cur) : cur;
 	return tail.length > 0 ? join(realBase, ...tail) : realBase;
-}
-
-/**
- * Checks whether writing `targetFile` under `repoRoot` stays strictly within canonical worktree boundaries
- * (preventing symlink escapes) and matches at least one `owns` glob.
- */
-export function checkLaneFileWrite(input: {
-	owns: string[];
-	targetFile: string;
-	repoRoot: string;
-}): LaneWriteCheckResult {
-	for (const glob of input.owns) {
-		const err = validateOwnsGlob(glob);
-		if (err) {
-			return { ok: false, relativePath: null, message: `lane-check: ${err}` };
-		}
-	}
-	const realRoot = resolveCanonical(input.repoRoot);
-	const resolvedTarget = isAbsolute(input.targetFile)
-		? input.targetFile
-		: resolve(realRoot, input.targetFile);
-	const realTarget = resolveCanonical(resolvedTarget);
-	const rel = normalizeRelPath(relative(realRoot, realTarget));
-
-	if (!rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) {
-		return {
-			ok: false,
-			relativePath: null,
-			message: `lane-check: blocked write to "${input.targetFile}" escaping root "${input.repoRoot}"`,
-		};
-	}
-
-	const match = compileMatcher(input.owns);
-	if (!match(rel)) {
-		return {
-			ok: false,
-			relativePath: rel,
-			message: `lane-check: blocked write to "${rel}" outside owns [${input.owns.join(', ')}]`,
-		};
-	}
-
-	return { ok: true, relativePath: rel };
 }
 
 function runGitZ(cwd: string, args: string[]): string[] {

@@ -1,6 +1,3 @@
-import { statSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
 import { RUNTIME_IDS, RuntimeIdSchema, toErrorMessage } from './errors';
@@ -114,8 +111,6 @@ export const ModelCatalogEntrySchema = z.object({
 	description: z.string().optional(),
 });
 
-export type ModelCatalogEntry = z.infer<typeof ModelCatalogEntrySchema>;
-
 export const ModelCandidateSpecSchema = z.object({
 	runtime: RuntimeIdSchema.optional(),
 	model: z.string().trim().min(1),
@@ -167,8 +162,6 @@ export const RuntimeOrchestrationConfigSchema = z.object({
 	enabled: z.boolean().optional(),
 	healthy: z.boolean().optional(),
 });
-
-export type RuntimeOrchestrationConfig = z.infer<typeof RuntimeOrchestrationConfigSchema>;
 
 export const OrchestrationEffortConfigSchema = z.object({
 	default: EffortLevelSchema,
@@ -1342,14 +1335,6 @@ export function hubRoleProfilesFromCatalog(
 	return profiles;
 }
 
-/**
- * Layer 1 Static Context Verifier: validates schema, catalog metadata, referential integrity,
- * capabilities, multi-family requirements, `can_nest` constraints, and non-empty fallback paths.
- */
-export function verifyOrchestrationConfig(input: unknown): OrchestrationConfig {
-	return OrchestrationConfigSchema.parse(input);
-}
-
 export interface HubConfigAlignmentIssue {
 	path: string;
 	message: string;
@@ -1422,75 +1407,8 @@ export function safeVerifyOrchestrationConfig(
 	};
 }
 
-export interface LoadOrchestrationConfigOptions {
-	repoRoot?: string;
-	homeDir?: string;
-	overridePaths?: string[];
-	bypassCache?: boolean;
-}
-
-interface CachedOrchestrationEntry {
-	files: Array<{ path: string; mtimeMs: number | null }>;
-	config: OrchestrationConfig;
-}
-
-const configCache = new Map<string, CachedOrchestrationEntry>();
-
-export function clearOrchestrationConfigCache(): void {
-	configCache.clear();
-}
-
 const MAX_OVERRIDE_FILE_BYTES = 256 * 1024;
 const MAX_ALLOWED_DEPTH = 5;
-
-interface OverrideCandidate {
-	path: string;
-	trusted: boolean;
-}
-
-function getOverrideCandidatePaths(options: LoadOrchestrationConfigOptions): OverrideCandidate[] {
-	if (options.overridePaths) {
-		return options.overridePaths.map((p) => {
-			const resolved = resolve(p);
-			return {
-				path: resolved,
-				trusted: !basename(resolved).startsWith('orchestration.local.'),
-			};
-		});
-	}
-	const home = resolve(options.homeDir ?? homedir());
-	const repo = resolve(options.repoRoot ?? process.cwd());
-	return [
-		{ path: join(home, '.agents', 'orchestrating.local.json'), trusted: true },
-		{ path: join(home, '.agents', 'orchestrating.local.yaml'), trusted: true },
-		{ path: join(repo, '.agents', 'orchestration.local.json'), trusted: false },
-		{ path: join(repo, '.agents', 'orchestration.local.yaml'), trusted: false },
-	];
-}
-
-function getFileMtimeMs(filePath: string): number | null {
-	try {
-		return statSync(filePath).mtimeMs;
-	} catch {
-		return null;
-	}
-}
-
-function parseOverrideFile(filePath: string): Record<string, unknown> {
-	const st = statSync(filePath);
-	if (st.size > MAX_OVERRIDE_FILE_BYTES) {
-		throw new Error(
-			`Orchestration override "${filePath}" exceeds maximum size of ${MAX_OVERRIDE_FILE_BYTES} bytes (${st.size} bytes).`,
-		);
-	}
-	const raw = readFileSync(filePath, 'utf8');
-	if (!raw.trim()) return {};
-	const parsed: unknown = filePath.endsWith('.json') ? JSON.parse(raw) : YAML.parse(raw);
-	if (!isPlainObject(parsed)) {
-		throw new Error(`Invalid orchestration override in "${filePath}": expected an object map.`);
-	}
-	return parsed;
-}
 
 function assertTrustedRepoOverride(
 	overrideObj: Record<string, unknown>,
@@ -1526,53 +1444,6 @@ function assertTrustedRepoOverride(
 			}
 		}
 	}
-}
-
-/**
- * Loads `DEFAULT_ORCHESTRATION_CONFIG` merged with user and repo overrides in strict order:
- * `DEFAULT_ORCHESTRATION_CONFIG < ~/.agents/orchestrating.local.{json,yaml} < <repoRoot>/.agents/orchestration.local.{json,yaml}`.
- * Cached by exact file `mtimeMs` tuple.
- */
-export function loadOrchestrationConfig(
-	options: LoadOrchestrationConfigOptions = {},
-): OrchestrationConfig {
-	const candidates = getOverrideCandidatePaths(options);
-	const cacheKey = candidates.map((c) => c.path).join('|');
-	const currentStats = candidates.map((c) => ({
-		path: c.path,
-		trusted: c.trusted,
-		mtimeMs: getFileMtimeMs(c.path),
-	}));
-
-	if (!options.bypassCache) {
-		const cached = configCache.get(cacheKey);
-		if (
-			cached
-			&& cached.files.length === currentStats.length
-			&& cached.files.every(
-				(f, idx) => f.path === currentStats[idx].path && f.mtimeMs === currentStats[idx].mtimeMs,
-			)
-		) {
-			return cached.config;
-		}
-	}
-
-	let merged: OrchestrationConfig = cloneValue(DEFAULT_ORCHESTRATION_CONFIG);
-	for (const stat of currentStats) {
-		if (stat.mtimeMs === null) continue;
-		const overrideObj = parseOverrideFile(stat.path);
-		if (!stat.trusted) {
-			assertTrustedRepoOverride(overrideObj, merged, stat.path);
-		}
-		merged = deepMergeOrchestration(merged, overrideObj) as OrchestrationConfig;
-	}
-
-	const verified = verifyOrchestrationConfig(merged);
-	configCache.set(cacheKey, {
-		files: currentStats.map(({ path, mtimeMs }) => ({ path, mtimeMs })),
-		config: verified,
-	});
-	return verified;
 }
 
 export interface RepoOrchestrationSummary {

@@ -24,7 +24,7 @@ import {
 	applyHarnessSync,
 	applyProjectInstructionsSync,
 	buildHarnessSyncPlan,
-	buildProjectInstructions,
+	buildProjectInstructionsPlan,
 	PROMPT_TEMPLATES,
 	runActiveHealthProbes,
 } from './sync';
@@ -393,7 +393,7 @@ test('Harness CLI Sync & Canonical Project Instructions Sync are idempotent in t
 				pinned: true,
 			});
 			const memories = s.queryMemories({ limit: 50 });
-			const targets = buildProjectInstructions(memories, cfg, dir);
+			const { targets } = buildProjectInstructionsPlan(memories, cfg, dir);
 			assert.deepEqual(
 				targets.map((t) => t.id),
 				['agents-md', 'copilot-md', 'opencode-md'],

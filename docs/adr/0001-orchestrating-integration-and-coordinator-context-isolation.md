@@ -37,6 +37,7 @@ Running `orchestrating` purely as an uncompiled markdown skill leaves enforcemen
    - `standard`: `antigravity/gemini-helium`, `antigravity/gemini-4-hydrogen`, `claude-code/claude-opus-5-5`, `opencode/muse-ember-1.1`, `copilot/gpt-6.1-sol`.
    - `cheap`: `claude-code/claude-haiku-5-5`, `antigravity/gemini-helium` (`low`), `antigravity/gemini-4-hydrogen` (`low`), `opencode/muse-ember-1.1`, `opencode/deepseek-v4.1-flash`.
    Operator allowlists narrow `antigravity` to `gemini-helium`, `gemini-4-neon`, and `gemini-4-hydrogen`, `claude-code` to `claude-opus-5-5` and `claude-haiku-5-5`, and `opencode` to `muse-ember-1.1` and `deepseek-v4.1-flash`; runtime fallbacks and role profiles reference only those models per runtime. Merge overrides in strict order: built-in defaults, `~/.agents/orchestrating.local.{yaml,json}`, then `.agents/orchestration.local.{yaml,json}` (deep-merge maps, replace arrays, cached by file mtime). Overrides may register custom models and custom or extended `RoleProfiles`.
+   *Amended 2026-12-24:* no version of the hub merged these overrides, so their unused loader is gone. Roles and backends are changed in `config/agents.json`. A repo-local `.agents/orchestration.local.{yaml,json}` is only checked and summarized in the synced instructions.
 
    | Profile | Tier | Default effort | Key flags | Ordered `{ runtime?, model, effort? }` candidates |
    | :--- | :--- | :--- | :--- | :--- |

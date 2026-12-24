@@ -57,8 +57,9 @@ describe('HarnessQueueManager — Per-Vendor FIFO Queue for Multi-Session Coordi
 				order.push('end:C');
 			});
 
-		assert.equal(q.getActiveCount('claude-code'), 1);
-		assert.equal(q.getQueuedCount('claude-code'), 2);
+		const [lane] = q.getSnapshot();
+		assert.equal(lane?.activeCount, 1);
+		assert.equal(lane?.queuedCount, 2);
 		assert.deepEqual(queuedEvents, [
 			{ agentId: 'claude-sub', position: 1 },
 			{ agentId: 'claude-sub', position: 2 },

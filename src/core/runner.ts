@@ -77,10 +77,6 @@ export function getHarnessQueueSnapshot(): HarnessQueueLaneSnapshot[] {
 	return harnessQueue.getSnapshot();
 }
 
-export function resetTosRuntimeTrackers(): void {
-	harnessQueue.reset();
-}
-
 // --- Claude Stream JSON Parser ---
 
 interface ClaudeStreamState {
@@ -2012,25 +2008,6 @@ export async function executeAgent(
 	}
 
 	return preHandoffTriggered ? { ...res, preHandoffTriggered: true } : res;
-}
-
-// --- Adaptive Role Ranking Helper (pure over store telemetry + quotas) ---
-
-export function getAdaptiveRoleRanking(
-	cfgDoc: HubConfig,
-	roleName: string,
-	hubStore: HubStore = defaultStore,
-): { ordered: string[]; scores: AdaptiveAgentScore[] } {
-	const roleCfg = cfgDoc.roleProfiles[roleName];
-	const baseAgents = roleCfg?.backends ?? roleCfg?.members ?? [];
-	if (baseAgents.length === 0) return { ordered: [], scores: [] };
-	const samples = hubStore.getRecentTelemetrySamples(60);
-	const quotaMap = new Map<string, QuotaCheck>();
-	for (const agentId of baseAgents) {
-		const aCfg = cfgDoc.backends[agentId];
-		if (aCfg) quotaMap.set(agentId, hubStore.checkQuota(agentId, aCfg.quota));
-	}
-	return rankAgentsAdaptive(baseAgents, samples, quotaMap);
 }
 
 /**
