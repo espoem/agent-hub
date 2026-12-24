@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { debugLog, type HubStore } from './store';
+import { debugLog } from './hubConfig';
+import type { HubStore } from './store';
 import { redactSecrets } from './security';
 import type { RuntimeCatalogModelEntry, RuntimeCatalogSnapshot, RuntimeId } from './types';
 
