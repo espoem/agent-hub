@@ -158,7 +158,7 @@ async function runScenario(scenario: Scenario, cli: Run['cli']): Promise<void> {
 		timeout: '',
 		allow: fetchPage,
 		deny: fetchPage,
-		// 1400 MB in the heap of node that hardly compress: too much for 1 GiB, enough for 2 GiB.
+		// 1100 MB in the heap of node that hardly compress: more than 1 GiB, with room to spare in 2 GiB.
 		oom: 'RUN:node ~/hungry.js && echo work > w.txt',
 	};
 	const checks: Partial<Record<Scenario, string>> = {

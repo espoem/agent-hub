@@ -10,3 +10,6 @@ echo zstd >/sys/block/zram0/comp_algorithm
 grep MemTotal /proc/meminfo | tr -dc 0-9 | sed 's/$/K/' >/sys/block/zram0/disksize
 mkswap /dev/zram0
 swapon /dev/zram0
+# A VM without memory could swap for minutes and answer nobody. Now the kernel ends the largest process as soon as
+# memory in use would leave within 100 ms. With 1000 ms it also ended jobs that fit into the compressed memory.
+echo 100 >/sys/kernel/mm/lru_gen/min_ttl_ms

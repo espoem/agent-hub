@@ -23,6 +23,7 @@ Until now a caller could choose the isolation of a task: `isolate`, one of six s
 
 - Five golden scenarios run the checks in real virtual machines: they pass, fail, cannot run without a lock file, run out of memory, and are left out when nothing changed.
 - `scripts/gate-trial.ts` gives real models a task without a rule that only lint knows. On 2026-12-24 Claude, OpenCode, and Pi each failed lint, got one repair, and passed.
+- A VM without memory now ends the process that needs too much instead of swapping (`min_ttl_ms` in `config/devvm/boot.sh`). Before, about 1 run in 15 with too much work for 1 GiB swapped until its time limit. In direct trials the kernel took 5 to 54 s without the setting (12 trials) and 5 to 7 s with it (10 trials). Two jobs of 1300 MB that compress well still finished in 1 GiB.
 
 ## Known limits
 
