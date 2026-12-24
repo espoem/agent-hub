@@ -531,6 +531,12 @@ function settleTask(
 		envelope?: RootTaskEnvelope;
 	} = {},
 ) {
+	const saved = store.getTask(record.id);
+	if (saved && TERMINAL_STATES.has(saved.state) && saved.state !== nextState) {
+		// Canceled, approved or rejected meanwhile: report that, not the late result.
+		settleTask(record, saved.state, saved);
+		return;
+	}
 	const nowIso = new Date().toISOString();
 	const msgId = randomUUID();
 	record.state = nextState;
@@ -953,6 +959,9 @@ export function mountA2aRoutes(app: Express, baseUrl: string): void {
 				case 'tasks/cancel': {
 					const record = getOrLoadTask(String(rpc.params?.id ?? ''));
 					if (!record) throw Object.assign(new Error('Task not found.'), { rpcCode: -32001 });
+					if (TERMINAL_STATES.has(store.getTask(record.id)?.state ?? record.state)) {
+						throw Object.assign(new Error('Task is already finished.'), { rpcCode: -32002 });
+					}
 					record.controller.abort();
 					if (record.pending) cleanupWorkspace(record.pending);
 					settleTask(record, 'canceled', { statusText: 'Canceled by client.', pending: null });
