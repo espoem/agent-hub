@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compactHandoffContext, estimateTokens } from '../finops';
 import { computeLocalEmbedding } from '../policies';
@@ -1015,17 +1015,23 @@ const GIT_DIFF_CACHE_MAX = 256;
 
 const gitDiffCache = new Map<string, Set<string>>();
 
+/** Where the `.git` file of a worktree points, or null for the `.git` folder of a clone. */
+function readGitPointer(dotGit: string): string | null {
+	try {
+		const text = readFileSync(dotGit, 'utf8').trim();
+		return text.startsWith('gitdir:') ? text.slice(7).trim() : null;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EISDIR') return null;
+		throw error;
+	}
+}
+
 function resolveGitHeadSha(repoDir: string): string | null {
 	try {
 		const dotGit = join(repoDir, '.git');
 		if (existsSync(dotGit)) {
-			let gitDir = dotGit;
-			if (statSync(dotGit).isFile()) {
-				const ptr = readFileSync(dotGit, 'utf8').trim();
-				if (ptr.startsWith('gitdir:')) {
-					gitDir = resolve(repoDir, ptr.slice(7).trim());
-				}
-			}
+			const pointer = readGitPointer(dotGit);
+			const gitDir = pointer === null ? dotGit : resolve(repoDir, pointer);
 			const headFile = join(gitDir, 'HEAD');
 			if (existsSync(headFile)) {
 				const headContent = readFileSync(headFile, 'utf8').trim();

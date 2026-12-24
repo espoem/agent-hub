@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -212,6 +213,76 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
 		assert.equal(s2.lastMigrationBackupPath, null);
 		s2.close();
 	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('loadConfig reads a config again after another file took its place', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'hub-config-'));
+	try {
+		const path = join(dir, 'agents.json');
+		const write = (file: string, timeoutMs: number) =>
+			writeFileSync(file, JSON.stringify({ defaults: { timeoutMs }, backends: {} }));
+		write(path, 1000);
+		const first = loadConfig(path);
+		assert.equal(first.defaults.timeoutMs, 1000);
+		assert.equal(loadConfig(path), first);
+
+		write(`${path}.new`, 20_000);
+		renameSync(`${path}.new`, path);
+		assert.equal(loadConfig(path).defaults.timeoutMs, 20_000);
+		rmSync(path);
+		assert.throws(() => loadConfig(path), { code: 'ENOENT' });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('A memory goes stale when its file changes, in a clone and in a worktree', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'hub-stale-'));
+	const s = new HubStore(':memory:');
+	try {
+		const clone = join(dir, 'clone');
+		const worktree = join(dir, 'worktree');
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync(
+				'git',
+				[
+					'-c',
+					'user.name=t',
+					'-c',
+					'user.email=t@example.com',
+					'-c',
+					'core.fsmonitor=false',
+					...args,
+				],
+				{ cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+			).trim();
+		const commit = (cwd: string, text: string): string => {
+			writeFileSync(join(cwd, 'a.txt'), text);
+			git(cwd, 'add', 'a.txt');
+			git(cwd, 'commit', '--no-gpg-sign', '-qm', text);
+			return git(cwd, 'rev-parse', 'HEAD');
+		};
+		git(dir, 'init', '-q', clone);
+		const base = commit(clone, 'one');
+		git(clone, 'worktree', 'add', '-q', '-b', 'other', worktree);
+
+		const { id } = s.addMemory({
+			sourceHarness: 'claude-code',
+			title: 'About a.txt',
+			content: 'It says one.',
+			boundFiles: ['a.txt'],
+			boundCommit: base,
+		});
+		assert.deepEqual(s.detectStaleMemories(clone).staleIds, []);
+		assert.deepEqual(s.detectStaleMemories(worktree).staleIds, []);
+
+		commit(worktree, 'two');
+		assert.deepEqual(s.detectStaleMemories(clone).staleIds, []);
+		assert.deepEqual(s.detectStaleMemories(worktree).staleIds, [id]);
+	} finally {
+		s.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
 });

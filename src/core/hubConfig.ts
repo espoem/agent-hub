@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { debuglog } from 'node:util';
 import { resolveHubPaths } from './daemon';
@@ -47,7 +47,17 @@ export function getConfigVersionStamp(configPath: string = getDefaultConfigPath(
 }
 
 export function loadConfig(configPath: string = getDefaultConfigPath()): HubConfig {
-	const st = statSync(configPath);
+	// One open file for the stamp and the text, so a file replaced in between cannot mix the two.
+	const file = openSync(configPath, 'r');
+	try {
+		return readConfig(configPath, file);
+	} finally {
+		closeSync(file);
+	}
+}
+
+function readConfig(configPath: string, file: number): HubConfig {
+	const st = fstatSync(file);
 	if (
 		cachedHubConfig
 		&& cachedHubConfig.path === configPath
@@ -56,7 +66,7 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): HubConf
 	) {
 		return cachedHubConfig.config;
 	}
-	const raw: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
+	const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		throw new Error(`Invalid agent configuration in "${configPath}": expected a JSON object.`);
 	}
