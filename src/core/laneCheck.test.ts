@@ -7,7 +7,6 @@ import test from 'node:test';
 import { executeDagPlan, validateAndPlanDag } from './dag';
 import {
 	auditLaneWorktree,
-	checkLaneFileWrite,
 	evaluateStopCheck,
 	globsOverlap,
 	isWriteDagNode,
@@ -218,13 +217,6 @@ test('auditLaneWorktree & sandbox catch sneaky git commits, escaping symlinks, p
 			// 3. Symlink escape inside owned path pointing outside workDir -> caught by canonical check
 			writeFileSync(outsideFile, 'secret\n', 'utf8');
 			symlinkSync(outsideFile, join(ws.workDir, 'src/a/escape-link.txt'));
-			const symlinkWriteCheck = checkLaneFileWrite({
-				owns: ['src/a/**'],
-				targetFile: 'src/a/escape-link.txt',
-				repoRoot: ws.workDir,
-			});
-			assert.equal(symlinkWriteCheck.ok, false);
-
 			const symlinkAudit = auditLaneWorktree({
 				laneId: 'lane-a',
 				owns: ['src/a/**'],

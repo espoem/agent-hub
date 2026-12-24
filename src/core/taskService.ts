@@ -40,82 +40,8 @@ import type {
 	PendingPatch,
 	RootTaskEnvelope,
 	TaskRecord,
-	TaskTransitionEvent,
 	WorktreeConflict,
 } from './types';
-
-/**
- * Pure, exhaustive TaskRecord state-machine transition function.
- * Guarantees terminal states (`completed` | `failed` | `canceled`) are immutable
- * and `state === 'input-required'` iff `pending !== null`.
- */
-export function transitionTask(
-	task: TaskRecord,
-	event: TaskTransitionEvent,
-	nowIso: string = new Date().toISOString(),
-): TaskRecord {
-	if (task.state === 'completed' || task.state === 'failed' || task.state === 'canceled') {
-		return task;
-	}
-	const base = {
-		id: task.id,
-		contextId: task.contextId,
-		role: task.role,
-		sourceHarness: task.sourceHarness,
-		handledBy: task.handledBy,
-		outputText: task.outputText,
-		diffText: task.diffText,
-		statusText: task.statusText,
-		history: task.history,
-		updatedAt: nowIso,
-	};
-	switch (event.type) {
-		case 'start':
-			return {
-				...base,
-				state: 'working',
-				pending: null,
-				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
-				statusText: event.statusText ?? base.statusText,
-			};
-		case 'stage_patch':
-			return {
-				...base,
-				state: 'input-required',
-				pending: event.pending,
-				outputText: event.outputText,
-				diffText: event.diffText,
-				statusText: event.statusText,
-				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
-			};
-		case 'complete':
-			return {
-				...base,
-				state: 'completed',
-				pending: null,
-				outputText: event.outputText,
-				diffText: event.diffText ?? base.diffText,
-				statusText: event.statusText,
-				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
-			};
-		case 'fail':
-			return {
-				...base,
-				state: 'failed',
-				pending: null,
-				outputText: event.outputText,
-				statusText: event.statusText,
-				handledBy: event.handledBy !== undefined ? event.handledBy : base.handledBy,
-			};
-		case 'cancel':
-			return {
-				...base,
-				state: 'canceled',
-				pending: null,
-				statusText: event.statusText,
-			};
-	}
-}
 
 export const CoordinateInputSchema = z.object({
 	prompt: z.string().trim().min(1, 'Prompt must not be empty.').max(12_000),
@@ -975,6 +901,12 @@ export async function reviewPendingTaskPatch(
 		hubStore,
 	);
 	const cleanRevisedText = stripProvenanceBanners(revised.text);
+	if (!hubStore.getTask(taskId)?.pending) {
+		throw new HttpError(
+			409,
+			'The patch was decided while the revision ran. The decision stays, the revision is dropped.',
+		);
+	}
 
 	if (revised.canceled) {
 		// The patch from before the revision is still valid and still waits for a decision.

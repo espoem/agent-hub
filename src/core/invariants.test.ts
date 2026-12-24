@@ -30,7 +30,6 @@ import {
 	MANAGED_BLOCK_START,
 	parseManagedBlock,
 } from './sync';
-import { transitionTask } from './taskService';
 import { classifyProviderError, parseQuotaResetMs } from './tosCompliance';
 import type {
 	DagNodeSpec,
@@ -39,7 +38,6 @@ import type {
 	PendingPatch,
 	TaskRecord,
 	TaskState,
-	TaskTransitionEvent,
 } from './types';
 
 // --- Zero-dependency seeded property-test harness with deterministic shrinking ---
@@ -787,10 +785,10 @@ test('Invariant [State-Machine]: BreakerCheck, ScheduledJobRecord, completeWorke
 	}
 });
 
-// --- 7. Stateful Oracles: TaskRecord transitionTask (1,000 cases) & HarnessQueueManager FIFO + Abort ---
+// --- 7. Stateful Oracles: saved tasks (1,000 cases) & HarnessQueueManager FIFO + Abort ---
 
-test('Invariant [State-Machine]: transitionTask enforces pending iff input-required and terminal immutability (1,000 cases)', () => {
-	const samplePatch: PendingPatch = {
+test('Invariant [State-Machine]: a saved task never leaves a final state and holds a patch only while it waits (1,000 cases)', () => {
+	const pending: PendingPatch = {
 		workDir: '/tmp/ws-sm',
 		repoDir: '/tmp/repo-sm',
 		mode: 'virtual',
@@ -799,70 +797,57 @@ test('Invariant [State-Machine]: transitionTask enforces pending iff input-requi
 		changedFiles: ['a.ts'],
 		req: { prompt: 'edit', contextId: 'ctx-sm' },
 	};
-	forAll({
-		name: 'task-record-state-machine',
-		cases: 1000,
-		seed: 0xaabbccdd,
-		gen: (rng) => {
-			const len = rng.int(1, 8);
-			const events: TaskTransitionEvent[] = [];
-			for (let i = 0; i < len; i++) {
-				const pick = rng.int(0, 4);
-				if (pick === 0) events.push({ type: 'start', statusText: 'running' });
-				else if (pick === 1)
-					events.push({
-						type: 'stage_patch',
-						pending: samplePatch,
-						outputText: 'staged',
-						diffText: samplePatch.diff,
-						statusText: 'awaiting approval',
-					});
-				else if (pick === 2)
-					events.push({ type: 'complete', outputText: 'done', statusText: 'completed' });
-				else if (pick === 3)
-					events.push({ type: 'fail', outputText: 'boom', statusText: 'failed' });
-				else events.push({ type: 'cancel', statusText: 'canceled' });
-			}
-			return events;
-		},
-		property: (events) => {
-			let cur: TaskRecord = {
-				id: 'task-sm',
-				contextId: 'ctx-sm',
-				role: 'implementer',
-				state: 'submitted',
-				sourceHarness: 'mcp',
-				handledBy: null,
-				outputText: '',
-				diffText: '',
-				statusText: 'submitted',
-				pending: null,
-				history: [],
-				updatedAt: '2026-12-09T00:00:00.000Z',
-			};
-			let enteredTerminal = false;
-			let terminalSnapshot: TaskRecord | null = null;
-			for (const ev of events) {
-				cur = transitionTask(cur, ev, '2026-12-09T00:00:01.000Z');
-				if (cur.state === 'input-required') {
-					assert.ok(cur.pending !== null, 'input-required must have non-null pending');
-				} else {
-					assert.equal(cur.pending, null, `state ${cur.state} must have pending === null`);
+	const base = {
+		contextId: 'ctx-sm',
+		role: 'implementer',
+		sourceHarness: 'mcp',
+		handledBy: null,
+		outputText: '',
+		diffText: '',
+		statusText: '',
+		history: [] as TaskRecord['history'],
+		updatedAt: '2026-12-09T00:00:00.000Z',
+	} as const;
+	const states = [
+		'submitted',
+		'working',
+		'input-required',
+		'completed',
+		'failed',
+		'canceled',
+	] as const;
+	const memStore = new HubStore(':memory:');
+	let taskNo = 0;
+	try {
+		forAll({
+			name: 'saved-task-state-machine',
+			cases: 1000,
+			seed: 0xaabbccdd,
+			gen: (rng) =>
+				Array.from({ length: rng.int(1, 8) }, () => states[rng.int(0, states.length - 1)]!),
+			property: (sequence) => {
+				const id = `task-sm-${taskNo++}`;
+				let expected: TaskRecord['state'] | null = null;
+				for (const state of sequence) {
+					const isFinal: boolean =
+						expected === 'completed' || expected === 'failed' || expected === 'canceled';
+					const written = memStore.saveTask(
+						state === 'input-required'
+							? { ...base, id, state, pending }
+							: { ...base, id, state, pending: null },
+					);
+					assert.equal(written, !isFinal || state === expected);
+					if (written) expected = state;
+					const saved = memStore.getTask(id);
+					assert.equal(saved?.state, expected);
+					assert.equal(saved?.pending !== null, expected === 'input-required');
 				}
-				if (enteredTerminal) {
-					assert.deepEqual(cur, terminalSnapshot, 'terminal task state must be immutable');
-				} else if (
-					cur.state === 'completed'
-					|| cur.state === 'failed'
-					|| cur.state === 'canceled'
-				) {
-					enteredTerminal = true;
-					terminalSnapshot = cur;
-				}
-			}
-			return true;
-		},
-	});
+				return true;
+			},
+		});
+	} finally {
+		memStore.close();
+	}
 });
 
 test('Invariant [Concurrency]: HarnessQueueManager preserves strict per-vendor FIFO order and leaks zero slots under aborts', async () => {

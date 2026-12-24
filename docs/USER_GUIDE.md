@@ -52,8 +52,6 @@ To start the daemon automatically on first MCP connect without managing an OS se
 | **Unified Event Log** | Live SSE stream of all cross-harness events, DLP secret-redaction stats, SHA-256 hash-chain verification, and OTLP export. |
 | **Memory & Handoff** | Hybrid FTS5 + vector search, lifecycle tracking (TTL / stale-fact detection), handoff capsules, **Checkpoint & Replay**, and encrypted `.ahub` export/import. |
 | **Harnesses & MCP App** | One-click **CLI Sync** for 6+ harnesses, canonical `AGENTS.md` / `.agents/` instruction sync, interactive **MCP App** widget preview (for Google Antigravity, Claude Code, etc.), ToS Compliance audit, and Plugin SDK. |
-| **Roadmap (30 Ideas)** | Complete overview of the v1 roadmap (30/30 done), **Think Tank — Round 2 (30 production proposals)**, and records from the 5-Agent UX Design Review and 7-Agent Architecture Review. |
-| **Documentation & Runbook** | Interactive architecture with live Mermaid diagrams, operational SRE runbook, and this user guide right inside the app. |
 
 ---
 

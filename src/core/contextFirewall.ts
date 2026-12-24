@@ -121,8 +121,6 @@ export const ContextEnvelopeInputSchema = z.discriminatedUnion('contextMode', [
 	BlindEvalInputSchema,
 ]);
 
-export type ContextEnvelopeInput = z.infer<typeof ContextEnvelopeInputSchema>;
-
 /**
  * Removes legacy provenance banners (`[handled by: ...]`, `[fallback log: ...]`) cleanly in O(n) time
  * without polynomial regex backtracking.
@@ -710,42 +708,6 @@ export const EscalationOptionSchema = z.object({
 	action: z.string(),
 	label: z.string(),
 	recommended: z.boolean().optional(),
-});
-
-export const CompactResultEnvelopeSchema = z.object({
-	kind: z.literal('compact_result'),
-	schemaVersion: z.number().int(),
-	taskId: z.string(),
-	contextId: z.string(),
-	dagRunId: z.string().nullable().optional(),
-	status: z.enum(['completed', 'failed', 'canceled', 'working']),
-	route: ExecutionRouteSchema,
-	roleType: z.string().nullable(),
-	summary: z.string(),
-	truncated: z.boolean(),
-	changedFiles: z.array(z.string()),
-	verification: EnvelopeVerificationSummarySchema,
-	artifactRefs: z.array(z.string()),
-});
-
-export const EscalationPayloadSchema = z.object({
-	kind: z.literal('escalation'),
-	schemaVersion: z.number().int(),
-	taskId: z.string(),
-	contextId: z.string(),
-	dagRunId: z.string().nullable().optional(),
-	status: z.enum(['input-required', 'failed']),
-	route: ExecutionRouteSchema,
-	roleType: z.string().nullable(),
-	reason: EscalationReasonSchema,
-	summary: z.string(),
-	changedFiles: z.array(z.string()),
-	options: z.array(EscalationOptionSchema),
-	recommendation: z.string(),
-	rollbackNote: z.string(),
-	conflictSummary: z.string().nullable(),
-	gateSummary: z.string().nullable(),
-	artifactRefs: z.array(z.string()),
 });
 
 /**

@@ -361,14 +361,6 @@ export class HarnessQueueManager {
 		});
 	}
 
-	getActiveCount(harness: HarnessId): number {
-		return this.#lanes.get(harness)?.active.length ?? 0;
-	}
-
-	getQueuedCount(harness: HarnessId): number {
-		return this.#lanes.get(harness)?.waiters.length ?? 0;
-	}
-
 	getSnapshot(): HarnessQueueLaneSnapshot[] {
 		const out: HarnessQueueLaneSnapshot[] = [];
 		for (const lane of this.#lanes.values()) {

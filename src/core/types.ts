@@ -166,12 +166,6 @@ export interface LaneAuditResult {
 	checked: number;
 }
 
-export interface LaneWriteCheckResult {
-	ok: boolean;
-	relativePath: string | null;
-	message?: string;
-}
-
 export interface StopCheckResult {
 	ok: boolean;
 	required: boolean;
@@ -709,16 +703,6 @@ export interface TaskHistoryMessage {
 	text: string;
 }
 
-export type TaskId = string & { readonly __brand: 'TaskId' };
-export type ContextId = string & { readonly __brand: 'ContextId' };
-export type WorkerRunId = string & { readonly __brand: 'WorkerRunId' };
-export type AgentId = string & { readonly __brand: 'AgentId' };
-
-export const asTaskId = (id: string): TaskId => id as TaskId;
-export const asContextId = (id: string): ContextId => id as ContextId;
-export const asWorkerRunId = (id: string): WorkerRunId => id as WorkerRunId;
-export const asAgentId = (id: string): AgentId => id as AgentId;
-
 export interface TaskRecordBase {
 	id: string;
 	contextId: string;
@@ -748,26 +732,6 @@ export type TerminalTaskRecord = TaskRecordBase & {
 };
 
 export type TaskRecord = ActiveTaskStateRecord | InputRequiredTaskRecord | TerminalTaskRecord;
-
-export type TaskTransitionEvent =
-	| { type: 'start'; statusText?: string; handledBy?: string | null }
-	| {
-			type: 'stage_patch';
-			pending: PendingPatch;
-			outputText: string;
-			diffText: string;
-			statusText: string;
-			handledBy?: string | null;
-	  }
-	| {
-			type: 'complete';
-			outputText: string;
-			diffText?: string;
-			statusText: string;
-			handledBy?: string | null;
-	  }
-	| { type: 'fail'; outputText: string; statusText: string; handledBy?: string | null }
-	| { type: 'cancel'; statusText: string };
 
 export interface UnifiedEvent {
 	id: number;
@@ -1281,30 +1245,4 @@ export interface TaskListItem {
 	runsCount: number;
 	blindReviewActive: boolean;
 	updatedAt: string;
-}
-
-export interface CouncilIdea {
-	rank: number;
-	id: string;
-	title: string;
-	category:
-		| 'Handoff & Memory'
-		| 'Routing & Fallback'
-		| 'Security & Sandbox'
-		| 'MCP & Harnesses'
-		| 'Observability & FinOps'
-		| 'Collaboration & Workflow';
-	description: string;
-	importance: number;
-	feasibility: number;
-	compositeScore: number;
-	effort: 'S' | 'M' | 'L';
-	implemented?: boolean;
-	councilVotes: {
-		architect: { importance: number; feasibility: number };
-		security: { importance: number; feasibility: number };
-		dx: { importance: number; feasibility: number };
-		finops: { importance: number; feasibility: number };
-	};
-	verdict: string;
 }

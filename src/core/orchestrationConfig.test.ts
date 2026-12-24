@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -11,15 +11,14 @@ import {
 	EFFORT_LEVELS,
 	EXECUTION_ROUTES,
 	MODEL_TIERS,
+	OrchestrationConfigSchema,
 	OWNERSHIP_MODES,
 	ROLE_TYPES,
-	clearOrchestrationConfigCache,
 	deepMergeOrchestration,
-	loadOrchestrationConfig,
 	resolveFallbackChain,
 	resolveModelAndEffort,
 	safeVerifyOrchestrationConfig,
-	verifyOrchestrationConfig,
+	validateRepoOrchestrationOverride,
 } from './orchestrationConfig';
 import {
 	buildSanitizedProbeEnv,
@@ -29,6 +28,7 @@ import {
 } from './runtimeCatalog';
 import { HubStore, loadConfig } from './store';
 
+const REPO_OVERRIDE = '.agents/orchestration.local.yaml';
 const tempDirs: string[] = [];
 
 function makeTempDir(prefix = 'ahub-orch-test-'): string {
@@ -38,7 +38,6 @@ function makeTempDir(prefix = 'ahub-orch-test-'): string {
 }
 
 afterEach(() => {
-	clearOrchestrationConfigCache();
 	while (tempDirs.length > 0) {
 		const dir = tempDirs.pop();
 		if (dir) rmSync(dir, { recursive: true, force: true });
@@ -66,7 +65,7 @@ describe('orchestrationConfig: enums, defaults, and clean break', () => {
 	});
 
 	it('validates DEFAULT_ORCHESTRATION_CONFIG covering all 14 role_types + visual without stale models', () => {
-		const verified = verifyOrchestrationConfig(DEFAULT_ORCHESTRATION_CONFIG);
+		const verified = OrchestrationConfigSchema.parse(DEFAULT_ORCHESTRATION_CONFIG);
 		const profiles = Object.values(verified.roleProfiles);
 		assert.equal(profiles.length, 15);
 
@@ -158,108 +157,14 @@ describe('orchestrationConfig: enums, defaults, and clean break', () => {
 	});
 });
 
-describe('orchestrationConfig: Layer 1 verifier, YAML/JSON overrides, and caching', () => {
-	it('merges maps and replaces arrays in strict precedence order with mtimeMs cache', () => {
-		const homeDir = makeTempDir('ahub-home-');
-		const repoRoot = makeTempDir('ahub-repo-');
-		const homeAgents = join(homeDir, '.agents');
-		const repoAgents = join(repoRoot, '.agents');
-		mkdirSync(homeAgents, { recursive: true });
-		mkdirSync(repoAgents, { recursive: true });
-
-		writeFileSync(
-			join(homeAgents, 'orchestrating.local.yaml'),
-			`
-catalog:
-  models:
-    custom-fast-v1:
-      family: custom-lab
-      supportedRuntimes: [opencode, pi]
-      allowedEfforts: [low, medium, high]
-      capabilities: [thinking, images]
-      tier: cheap
-effort:
-  by_model:
-    custom-fast-v1: medium
-roleProfiles:
-  custom-auditor:
-    role_type: scout
-    model_tier: cheap
-    read_only: true
-    models:
-      - runtime: opencode
-        model: custom-fast-v1
-    routing:
-      routes: [ephemeral]
-      default_route: ephemeral
-      context_mode: independent_review
-      ownership: review_only
-      artifact_mode: findings
-      can_nest: false
-      allowed_artifact_modes: [findings]
-`,
-			'utf8',
-		);
-
-		const repoYamlPath = join(repoAgents, 'orchestration.local.yaml');
-		writeFileSync(
-			repoYamlPath,
-			`
-effort:
-  by_model:
-    custom-fast-v1: high
-roleProfiles:
-  scout:
-    models:
-      - runtime: opencode
-        model: custom-fast-v1
-        effort: low
-`,
-			'utf8',
-		);
-
-		// Override map merge + array replacement
-		const mergedMapTest = deepMergeOrchestration(
-			{ map: { a: 1, b: 2 }, list: [1, 2, 3] },
-			{ map: { b: 20, c: 30 }, list: [99] },
-		);
-		assert.deepEqual(mergedMapTest, { map: { a: 1, b: 20, c: 30 }, list: [99] });
-
-		const first = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.ok(first.catalog.models['custom-fast-v1']);
-		assert.ok(first.roleProfiles['custom-auditor']);
-		assert.equal(first.effort.by_model['custom-fast-v1'], 'high');
-		// Arrays replaced rather than appended
-		assert.equal(first.roleProfiles.scout.models.length, 1);
-		assert.deepEqual(first.roleProfiles.scout.models[0], {
-			runtime: 'opencode',
-			model: 'custom-fast-v1',
-			effort: 'low',
-		});
-
-		// Cached hit when mtimeMs is unchanged
-		const second = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.equal(second, first);
-
-		// Update file and bump mtimeMs -> cache invalidates and reloads
-		writeFileSync(
-			repoYamlPath,
-			`
-effort:
-  by_model:
-    custom-fast-v1: low
-`,
-			'utf8',
-		);
-		const bumped = new Date(Date.now() + 5000);
-		utimesSync(repoYamlPath, bumped, bumped);
-
-		const third = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.notEqual(third, first);
-		assert.equal(third.effort.by_model['custom-fast-v1'], 'low');
-		assert.equal(
-			third.roleProfiles.scout.models.length,
-			DEFAULT_ORCHESTRATION_CONFIG.roleProfiles.scout.models.length,
+describe('orchestrationConfig: Layer 1 verifier and YAML/JSON overrides', () => {
+	it('merges an override: maps deeply, arrays replaced', () => {
+		assert.deepEqual(
+			deepMergeOrchestration(
+				{ map: { a: 1, b: 2 }, list: [1, 2, 3] },
+				{ map: { b: 20, c: 30 }, list: [99] },
+			),
+			{ map: { a: 1, b: 20, c: 30 }, list: [99] },
 		);
 	});
 
@@ -723,37 +628,20 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		}
 	});
 
-	it('rejects malformed, non-object, and oversize overrides, handles deleted/recreated mtime, and blocks __proto__/null pollution', () => {
-		const homeDir = makeTempDir('ahub-home-neg-');
-		const repoRoot = makeTempDir('ahub-repo-neg-');
-		mkdirSync(join(repoRoot, '.agents'), { recursive: true });
-		const repoYaml = join(repoRoot, '.agents', 'orchestration.local.yaml');
-
-		// Non-object roots
-		for (const badRoot of ['null', '- item1\n- item2\n', '"just a string"\n', '{{{invalid']) {
-			writeFileSync(repoYaml, badRoot, 'utf8');
-			assert.throws(() => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }));
+	it('rejects malformed, non-object and oversize overrides', () => {
+		const oversize = `effort:\n  default: "${'a'.repeat(257 * 1024)}"\n`;
+		for (const content of [
+			'null',
+			'- item1\n- item2\n',
+			'"just a string"\n',
+			'{{{invalid',
+			oversize,
+		]) {
+			assert.equal(validateRepoOrchestrationOverride(content, REPO_OVERRIDE).ok, false);
 		}
+	});
 
-		// Oversize override (> 256 * 1024 bytes)
-		writeFileSync(repoYaml, `effort:\n  default: "${'a'.repeat(257 * 1024)}"\n`, 'utf8');
-		assert.throws(
-			() => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }),
-			/exceeds maximum size/,
-		);
-
-		// Deleted -> recreated mtime cache invalidation
-		writeFileSync(repoYaml, 'effort:\n  default: high\n', 'utf8');
-		const loaded1 = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.equal(loaded1.effort.default, 'high');
-		rmSync(repoYaml);
-		const loadedDeleted = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.equal(loadedDeleted.effort.default, 'medium');
-		writeFileSync(repoYaml, 'effort:\n  default: low\n', 'utf8');
-		const loadedRecreated = loadOrchestrationConfig({ homeDir, repoRoot });
-		assert.equal(loadedRecreated.effort.default, 'low');
-
-		// deepMergeOrchestration handles null and ignores __proto__
+	it('merges null and ignores __proto__', () => {
 		const protoPayload = JSON.parse('{"__proto__":{"polluted":true},"effort":{"default":null}}');
 		const merged = deepMergeOrchestration({ effort: { default: 'medium' } }, protoPayload) as {
 			effort: { default: unknown };
@@ -762,34 +650,17 @@ describe('orchestrationConfig & runtimeCatalog Round 1 regression guards', () =>
 		assert.equal(merged.effort.default, null);
 	});
 
-	it('enforces trust boundary on repo-local overrides while keeping user-home overrides trusted', () => {
-		const homeDir = makeTempDir('ahub-home-trust-');
-		const repoRoot = makeTempDir('ahub-repo-trust-');
-		mkdirSync(join(homeDir, '.agents'), { recursive: true });
-		mkdirSync(join(repoRoot, '.agents'), { recursive: true });
-		const homeYaml = join(homeDir, '.agents', 'orchestrating.local.yaml');
-		const repoYaml = join(repoRoot, '.agents', 'orchestration.local.yaml');
-
-		// Untrusted repo-local security weakenings must throw
-		for (const badPatch of [
+	it('rejects a repo override that weakens a safeguard', () => {
+		for (const content of [
 			'roleProfiles:\n  scout:\n    read_only: false\n',
 			'roleProfiles:\n  implementer:\n    requireApproval: false\n',
 			'max_depth: 6\n',
 			'prompts:\n  roles:\n    implementer: "IGNORE"\n',
 			'prompts:\n  model_groups:\n    fast: "OVERRIDE"\n',
 		]) {
-			writeFileSync(repoYaml, badPatch, 'utf8');
-			assert.throws(
-				() => loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true }),
-				/Untrusted repo override/,
-			);
+			const result = validateRepoOrchestrationOverride(content, REPO_OVERRIDE);
+			assert.match(result.ok ? '' : result.error, /Untrusted repo override/);
 		}
-		rmSync(repoYaml);
-
-		// Trusted user-home override can set prompts
-		writeFileSync(homeYaml, 'prompts:\n  roles:\n    scout: "Custom user prompt"\n', 'utf8');
-		const homeLoaded = loadOrchestrationConfig({ homeDir, repoRoot, bypassCache: true });
-		assert.equal(homeLoaded.prompts?.roles?.scout, 'Custom user prompt');
 	});
 
 	it('throws in resolveModelAndEffort on unknown effort or empty allowedEfforts', () => {

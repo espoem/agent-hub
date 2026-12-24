@@ -3,38 +3,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { HarnessIdSchema, toErrorMessage } from './errors';
 import { confinePath } from './workspace';
-import type {
-	ExecutionHooks,
-	ExecutionRequest,
-	ExecutionResult,
-	HarnessId,
-	HarnessPluginManifest,
-	HubConfig,
-	PluginRegistrySnapshot,
-	StrategyType,
-} from './types';
-
-/**
- * Typed Plugin SDK interfaces for custom harness adapters and community orchestration strategies.
- */
-export interface HarnessPlugin {
-	id: string;
-	name: string;
-	version: string;
-	harness: HarnessId;
-	description: string;
-	capabilities: string[];
-	execute(req: ExecutionRequest, cfg: HubConfig, hooks?: ExecutionHooks): Promise<ExecutionResult>;
-}
-
-export interface StrategyPlugin {
-	id: string;
-	name: string;
-	version: string;
-	strategy: StrategyType | string;
-	description: string;
-	rankCandidates?(candidates: string[], req: ExecutionRequest): string[];
-}
+import type { HarnessPluginManifest, PluginRegistrySnapshot } from './types';
 
 export const PluginManifestSchema = z.object({
 	id: z

@@ -18,7 +18,6 @@ import {
 	applyManagedBlock,
 	applyProjectInstructionsSync,
 	buildHarnessSyncPlan,
-	buildProjectInstructions,
 	buildProjectInstructionsPlan,
 	MANAGED_BLOCK_END,
 	MANAGED_BLOCK_ESCAPED_END,
@@ -355,7 +354,9 @@ test('applyHarnessSync preserves .agents/mcp_config.json non-hub servers and fai
 		);
 		assert.equal(readFileSync(join(dir, '.agents', 'mcp_config.json'), 'utf8'), brokenRaw);
 		assert.equal(
-			buildProjectInstructions([], loadConfig(), dir).some((t) => t.targetFile === 'CLAUDE.md'),
+			buildProjectInstructionsPlan([], loadConfig(), dir).targets.some(
+				(t) => t.targetFile === 'CLAUDE.md',
+			),
 			false,
 		);
 	} finally {

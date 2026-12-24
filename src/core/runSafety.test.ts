@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import which from 'which';
 import { evaluateRoutingPolicy } from './policies';
-import { executeAgent, resetTosRuntimeTrackers, runScheduledJob, runTask } from './runner';
+import { executeAgent, harnessQueue, runScheduledJob, runTask } from './runner';
 import { collectWorkspaceDiff, prepareWorkspace } from './workspace';
 import { HubStore, loadConfig } from './store';
 import { reviewPendingTaskPatch } from './taskService';
@@ -94,7 +94,7 @@ const started = () =>
 	existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8') : '';
 
 function run(cfg: HubConfig, req: Partial<ExecutionRequest>) {
-	resetTosRuntimeTrackers(); // no pause between two runs of one harness
+	harnessQueue.reset(); // no pause between two runs of one harness
 	return runTask(
 		cfg,
 		{ agent: 'cli', prompt: 'work', contextId: 'c', cwd: repo, ...req },
@@ -351,6 +351,24 @@ describe('work is not lost', () => {
 		assert.equal(store.getTask('task-1')?.pending?.diff, 'the first patch');
 		assert.equal(existsSync(ws.workDir), true);
 		rmSync(ws.workDir, { recursive: true, force: true });
+	});
+
+	it('keeps a decision that was made while a revision ran', async () => {
+		for (const action of ['approve', 'reject'] as const) {
+			const ws = prepareWorkspace(repo);
+			writeFileSync(join(ws.workDir, 'a.txt'), `${action}\n`);
+			store.saveTask({ ...pendingTask(ws, collectWorkspaceDiff(ws).diff), id: action });
+			const revision = reviewPendingTaskPatch(store, hub('exit 1'), action, {
+				action: 'revise',
+				actorHarness: 'ui',
+			});
+			await reviewPendingTaskPatch(store, loadConfig(), action, { action, actorHarness: 'ui' });
+
+			await assert.rejects(revision, /decided while the revision ran/);
+			const task = store.getTask(action);
+			assert.equal(task?.state, action === 'approve' ? 'completed' : 'canceled');
+			assert.equal(task?.pending, null);
+		}
 	});
 });
 

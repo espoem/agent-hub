@@ -2,11 +2,6 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
-import {
-	COUNCIL_7_AGENTS,
-	COUNCIL_7_GROUP_L_DECISIONS,
-	COUNCIL_7_GROUP_L_STORIES,
-} from './council5Data';
 import { buildDefaultDagTemplate, executeDagPlan, validateAndPlanDag } from './dag';
 import {
 	assertSafeFederationUrl,
@@ -14,7 +9,6 @@ import {
 	FederationPeerInputSchema,
 	probeFederationPeer,
 } from './federation';
-import { ROADMAP_IDEAS } from './roadmapData';
 import { HubStore, loadConfig } from './store';
 import { evaluateAgentTosGuard } from './tosCompliance';
 import type { FederationPeerRecord } from './types';
@@ -248,15 +242,5 @@ describe('A2A Multi-Hub Federation', () => {
 		assert.equal(fallbackRes.ok, true);
 		assert.equal(fallbackRes.delegatedTo, 'local-fallback');
 		assert.match(fallbackRes.outputText, /locally/);
-	});
-});
-
-describe('7-Agent Architecture Review & Complete 30/30 Roadmap', () => {
-	it('marks all 30 roadmap ideas (S + M + L) as implemented and defines all 7 review panel members', () => {
-		assert.equal(ROADMAP_IDEAS.length, 30);
-		assert.equal(ROADMAP_IDEAS.filter((i) => i.implemented).length, 30);
-		assert.equal(COUNCIL_7_AGENTS.length, 7);
-		assert.equal(COUNCIL_7_GROUP_L_DECISIONS.length, 3);
-		assert.equal(COUNCIL_7_GROUP_L_STORIES.length, 3);
 	});
 });

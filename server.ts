@@ -6,14 +6,6 @@ import { z } from 'zod';
 import { runBestOfN } from './src/core/bestOfN';
 import { buildDagRootEnvelope } from './src/core/contextFirewall';
 import {
-	COUNCIL_5_AGENTS,
-	COUNCIL_5_UI_DECISIONS,
-	COUNCIL_5_USER_STORIES,
-	COUNCIL_7_AGENTS,
-	COUNCIL_7_GROUP_L_DECISIONS,
-	COUNCIL_7_GROUP_L_STORIES,
-} from './src/core/council5Data';
-import {
 	buildDefaultDagTemplate,
 	DagExecuteInputSchema,
 	DagNodeSpecSchema,
@@ -63,9 +55,6 @@ import { createGracefulShutdown } from './src/core/shutdown';
 import { evaluateRoutingPolicy, RoutingPolicyRuleSchema } from './src/core/policies';
 import { recoverTasks } from './src/core/taskRecovery';
 import { ensureDriver, stopDriver } from './src/core/vmAgent';
-import { buildHubDocumentationBundle } from './src/core/docsData';
-import { COUNCIL_MEMBERS, ROADMAP_IDEAS } from './src/core/roadmapData';
-import { PROD_COUNCIL_MEMBERS, THINK_TANK_ROUND_2_IDEAS } from './src/core/thinkTankRound2Data';
 import {
 	getHarnessQueueSnapshot,
 	rankAllRolesAdaptive,
@@ -1284,27 +1273,6 @@ async function startServer() {
 		});
 	});
 
-	// --- 30-Idea Council Roadmap, Think Tank Round 2 & Documentation Bundle ---
-	app.get('/api/roadmap', (_req, res) => {
-		res.json({
-			council: COUNCIL_MEMBERS,
-			ideas: ROADMAP_IDEAS,
-			file: 'ROADMAP_30_IDEAS.md',
-		});
-	});
-
-	app.get('/api/think-tank-r2', (_req, res) => {
-		res.json({
-			council: PROD_COUNCIL_MEMBERS,
-			ideas: THINK_TANK_ROUND_2_IDEAS,
-			file: 'docs/THINK_TANK_ROUND_2.md',
-		});
-	});
-
-	app.get('/api/docs', (_req, res) => {
-		res.json(buildHubDocumentationBundle());
-	});
-
 	// --- Hierarchical DAG Orchestrator ---
 	app.get('/api/dag/runs', (_req, res) => {
 		res.json({ runs: store.listDagRuns(20) });
@@ -1481,18 +1449,6 @@ async function startServer() {
 			},
 		});
 		res.json(result);
-	});
-
-	app.get('/api/council5', (_req, res) => {
-		res.json({
-			agents: COUNCIL_5_AGENTS,
-			decisions: COUNCIL_5_UI_DECISIONS,
-			userStories: COUNCIL_5_USER_STORIES,
-			council7Agents: COUNCIL_7_AGENTS,
-			council7Decisions: COUNCIL_7_GROUP_L_DECISIONS,
-			council7Stories: COUNCIL_7_GROUP_L_STORIES,
-			file: 'COUNCIL_5_UX_STORIES.md',
-		});
 	});
 
 	// --- Latest MCP Streamable HTTP Endpoint (/mcp) ---

@@ -19,15 +19,13 @@ import {
 } from './api';
 import { OverviewView } from './components/OverviewView';
 
-type TabId = 'overview' | 'agents' | 'events' | 'memory' | 'harnesses' | 'roadmap' | 'docs';
+type TabId = 'overview' | 'agents' | 'events' | 'memory' | 'harnesses';
 
 const TAB_LOADERS: Record<Exclude<TabId, 'overview'>, () => Promise<unknown>> = {
 	agents: () => import('./components/AgentsView'),
 	events: () => import('./components/EventLogView'),
 	memory: () => import('./components/MemoryHandoffView'),
 	harnesses: () => import('./components/HarnessesMcpView'),
-	roadmap: () => import('./components/RoadmapView'),
-	docs: () => import('./components/DocsView'),
 };
 
 const AgentsView = lazy(() =>
@@ -42,10 +40,6 @@ const MemoryHandoffView = lazy(() =>
 const HarnessesMcpView = lazy(() =>
 	import('./components/HarnessesMcpView').then((m) => ({ default: m.HarnessesMcpView })),
 );
-const RoadmapView = lazy(() =>
-	import('./components/RoadmapView').then((m) => ({ default: m.RoadmapView })),
-);
-const DocsView = lazy(() => import('./components/DocsView').then((m) => ({ default: m.DocsView })));
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; shortcut: string; keywords: string }> = [
 	{
@@ -77,18 +71,6 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; shortcut: string; keywords: s
 		label: 'Harnesses & MCP App',
 		shortcut: '5',
 		keywords: 'sync mcp a2a acp sandbox federation tos health',
-	},
-	{
-		id: 'roadmap',
-		label: 'Roadmap (30 + 30)',
-		shortcut: '6',
-		keywords: 'ideas council stories roadmap think tank',
-	},
-	{
-		id: 'docs',
-		label: 'Docs & Runbook',
-		shortcut: '7',
-		keywords: 'architecture mermaid diagrams guide runbook',
 	},
 ];
 
@@ -706,30 +688,6 @@ export function App() {
 									>
 										<Loading fallback={<ViewSkeleton />}>
 											<HarnessesMcpView data={data()} onRefresh={loadAll} />
-										</Loading>
-									</div>
-								</Show>
-
-								<Show when={visitedTabs().has('roadmap')}>
-									<div
-										class={`spa-view ${activeTab() === 'roadmap' ? '' : 'inactive'}`}
-										aria-hidden={activeTab() !== 'roadmap' ? 'true' : undefined}
-										inert={activeTab() !== 'roadmap' ? true : undefined}
-									>
-										<Loading fallback={<ViewSkeleton />}>
-											<RoadmapView />
-										</Loading>
-									</div>
-								</Show>
-
-								<Show when={visitedTabs().has('docs')}>
-									<div
-										class={`spa-view ${activeTab() === 'docs' ? '' : 'inactive'}`}
-										aria-hidden={activeTab() !== 'docs' ? 'true' : undefined}
-										inert={activeTab() !== 'docs' ? true : undefined}
-									>
-										<Loading fallback={<ViewSkeleton />}>
-											<DocsView />
 										</Loading>
 									</div>
 								</Show>

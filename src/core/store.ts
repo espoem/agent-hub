@@ -8,6 +8,7 @@ import { debuglog } from 'node:util';
 import { isWritingRole } from './roles';
 import { resolveHubPaths } from './daemon';
 import { checkPlaces } from './vmAgent';
+import { TERMINAL_STATES } from './execution/run';
 import { CONSENT_DDL, EXECUTION_DDL } from './execution/schema';
 import {
 	compactHandoffContext,
@@ -2915,7 +2916,8 @@ export class HubStore {
 
 	// --- Tasks Persistence ---
 
-	saveTask(record: TaskRecord): void {
+	/** Writes the task, unless that would change the state of a finished one. Returns whether it was written. */
+	saveTask(record: TaskRecord): boolean {
 		const outDlp = redactSecrets(record.outputText ?? '');
 		const statusDlp = redactSecrets(record.statusText ?? '');
 		let historyRedactions = 0;
@@ -2926,7 +2928,7 @@ export class HubStore {
 		});
 		const totalRedacted = outDlp.totalRedacted + statusDlp.totalRedacted + historyRedactions;
 
-		this.db
+		const { changes } = this.db
 			.prepare(`
         INSERT INTO tasks (id, context_id, state, role, source_harness, handled_by, output_text, diff_text, status_text, pending_json, history_json, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -2940,6 +2942,8 @@ export class HubStore {
           pending_json = excluded.pending_json,
           history_json = excluded.history_json,
           updated_at = excluded.updated_at
+        WHERE tasks.state NOT IN (${TERMINAL_STATES.map((state) => `'${state}'`).join(', ')})
+          OR tasks.state = excluded.state
       `)
 			.run(
 				record.id,
@@ -2955,6 +2959,7 @@ export class HubStore {
 				JSON.stringify(safeHistory),
 				record.updatedAt,
 			);
+		if (changes === 0) return false;
 
 		if (totalRedacted > 0) {
 			this.appendEvent({
@@ -2968,6 +2973,7 @@ export class HubStore {
 				extraDlpRedactions: totalRedacted,
 			});
 		}
+		return true;
 	}
 
 	getTask(id: string): TaskRecord | null {
@@ -4922,14 +4928,6 @@ export class HubStore {
 			models,
 			entries,
 		};
-	}
-
-	clearRuntimeCatalogCache(runtimeId?: RuntimeId): void {
-		if (runtimeId) {
-			this.db.prepare('DELETE FROM runtime_catalog_cache WHERE runtime_id = ?').run(runtimeId);
-		} else {
-			this.db.exec('DELETE FROM runtime_catalog_cache');
-		}
 	}
 }
 
