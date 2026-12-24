@@ -217,18 +217,26 @@ test('HubStore migrates legacy coder/council/pi-agent/github-copilot rows idempo
 	}
 });
 
+const writeConfig = (file: string, timeoutMs: number) =>
+	writeFileSync(file, JSON.stringify({ defaults: { timeoutMs }, backends: {} }));
+
+const git = (cwd: string, ...args: string[]) =>
+	execFileSync(
+		'git',
+		['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.fsmonitor=false', ...args],
+		{ cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+	).trim();
+
 test('loadConfig reads a config again after another file took its place', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'hub-config-'));
 	try {
 		const path = join(dir, 'agents.json');
-		const write = (file: string, timeoutMs: number) =>
-			writeFileSync(file, JSON.stringify({ defaults: { timeoutMs }, backends: {} }));
-		write(path, 1000);
+		writeConfig(path, 1000);
 		const first = loadConfig(path);
 		assert.equal(first.defaults.timeoutMs, 1000);
 		assert.equal(loadConfig(path), first);
 
-		write(`${path}.new`, 20_000);
+		writeConfig(`${path}.new`, 20_000);
 		renameSync(`${path}.new`, path);
 		assert.equal(loadConfig(path).defaults.timeoutMs, 20_000);
 		rmSync(path);
@@ -244,20 +252,6 @@ test('A memory goes stale when its file changes, in a clone and in a worktree', 
 	try {
 		const clone = join(dir, 'clone');
 		const worktree = join(dir, 'worktree');
-		const git = (cwd: string, ...args: string[]) =>
-			execFileSync(
-				'git',
-				[
-					'-c',
-					'user.name=t',
-					'-c',
-					'user.email=t@example.com',
-					'-c',
-					'core.fsmonitor=false',
-					...args,
-				],
-				{ cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-			).trim();
 		const commit = (cwd: string, text: string): string => {
 			writeFileSync(join(cwd, 'a.txt'), text);
 			git(cwd, 'add', 'a.txt');
